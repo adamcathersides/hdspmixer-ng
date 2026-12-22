@@ -20,6 +20,14 @@ add_library(core STATIC
 target_include_directories(core PUBLIC src)
 set_target_properties(core PROPERTIES AUTOMOC OFF)
 
+# Access to a card's mixer and meters.
+add_library(card STATIC
+    src/card/backend.h
+    src/card/gain_writer.cpp
+    src/card/sim_card.cpp
+)
+target_link_libraries(card PUBLIC core Qt6::Core)
+
 enable_testing()
 
 # hdsp_add_test(<name> [libraries...]) builds tests/<name>.cpp as a QtTest
@@ -33,3 +41,4 @@ endfunction()
 hdsp_add_test(tst_gain core)
 hdsp_add_test(tst_layout core)
 hdsp_add_test(tst_mixer core)
+hdsp_add_test(tst_card card)

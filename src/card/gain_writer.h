@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Writes only the gains that differ from what the card holds.
+#pragma once
+
+#include "card/backend.h"
+#include "core/mixer.h"
+
+#include <vector>
+
+namespace hdsp {
+
+class GainWriter {
+public:
+    explicit GainWriter(CardBackend &);
+
+    // What the card already holds. Replaces everything known before.
+    void seed(const std::vector<GainWrite> &atCard);
+    // Writes what differs or is unknown and returns how many writes succeeded.
+    // A failed one is tried again by the next flush.
+    int flush(const std::vector<GainWrite> &wanted);
+
+private:
+    // The known value of a crosspoint, or null if no card has it.
+    int *known(int src, int dst);
+
+    CardBackend &card_;
+    std::vector<int> known_; // by source, then destination
+};
+
+} // namespace hdsp
