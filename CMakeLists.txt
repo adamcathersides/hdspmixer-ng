@@ -9,6 +9,7 @@ set(CMAKE_AUTOMOC ON)
 add_compile_options(-Wall -Wextra)
 
 find_package(Qt6 6.6 REQUIRED COMPONENTS Core Test)
+find_package(ALSA REQUIRED)
 
 # Mixer rules. Links neither Qt nor ALSA.
 add_library(core STATIC
@@ -22,11 +23,16 @@ set_target_properties(core PROPERTIES AUTOMOC OFF)
 
 # Access to a card's mixer and meters.
 add_library(card STATIC
+    src/card/alsa_card.cpp
     src/card/backend.h
     src/card/gain_writer.cpp
     src/card/sim_card.cpp
 )
-target_link_libraries(card PUBLIC core Qt6::Core)
+target_link_libraries(card PUBLIC core Qt6::Core PRIVATE ALSA::ALSA)
+
+# Shows what the real card does. Only reads.
+add_executable(probe tools/probe.cpp)
+target_link_libraries(probe PRIVATE card)
 
 enable_testing()
 
@@ -42,3 +48,4 @@ hdsp_add_test(tst_gain core)
 hdsp_add_test(tst_layout core)
 hdsp_add_test(tst_mixer core)
 hdsp_add_test(tst_card card)
+hdsp_add_test(tst_alsa_convert card)

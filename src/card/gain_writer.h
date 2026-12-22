@@ -16,7 +16,7 @@ public:
     // What the card already holds. Replaces everything known before.
     void seed(const std::vector<GainWrite> &atCard);
     // Writes what differs or is unknown and returns how many writes succeeded.
-    // A failed one is tried again by the next flush.
+    // A failed one leaves the crosspoint unknown, so the next flush writes it.
     int flush(const std::vector<GainWrite> &wanted);
 
 private:

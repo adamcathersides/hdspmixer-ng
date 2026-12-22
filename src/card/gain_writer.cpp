@@ -37,10 +37,11 @@ int GainWriter::flush(const std::vector<GainWrite> &wanted)
     int written = 0;
     for (const GainWrite &g : wanted) {
         int *value = known(g.src, g.dst);
-        if (!value || *value == g.value || !card_.writeGain(g.src, g.dst, g.value))
+        if (!value || *value == g.value)
             continue;
-        *value = g.value;
-        ++written;
+        const bool ok = card_.writeGain(g.src, g.dst, g.value);
+        *value = ok ? g.value : kUnknown;
+        written += ok;
     }
     return written;
 }

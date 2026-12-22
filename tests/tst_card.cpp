@@ -277,6 +277,21 @@ private slots:
         QCOMPARE(card.readGain(26, 1), std::optional(32768));
     }
 
+    // After a failure nobody knows what the card holds, so even the old value
+    // must be written again.
+    void failedWriteForgetsTheOldValue()
+    {
+        SimCard card;
+        GainWriter writer(card);
+        writer.seed({ { 0, 0, 100 } });
+        card.failWrites(true);
+        QCOMPARE(writer.flush({ { 0, 0, 200 } }), 0);
+        card.failWrites(false);
+        QCOMPARE(writer.flush({ { 0, 0, 100 } }), 1);
+        QCOMPARE(card.readGain(0, 0), std::optional(100));
+        QCOMPARE(writer.flush({ { 0, 0, 100 } }), 0);
+    }
+
     void writerCoversHdspeNumbering()
     {
         WideCard card;

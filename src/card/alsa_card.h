@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// A real card, through ALSA's control and hwdep interfaces.
+#pragma once
+
+#include "card/backend.h"
+
+#include <QTimer>
+
+#include <memory>
+#include <span>
+
+struct _snd_ctl;
+struct _snd_hwdep;
+class QSocketNotifier;
+
+namespace hdsp {
+
+class AlsaCard : public CardBackend {
+    Q_OBJECT
+public:
+    // ReadOnly opens the card without write access, and writeGain always fails.
+    enum class Access { ReadWrite, ReadOnly };
+
+    // The first supported card, or null with the reason in error. If the card
+    // goes away later it is looked for again until it is back; speed and
+    // expansion may then differ, without speedChanged.
+    static std::unique_ptr<AlsaCard> openFirst(QString *error,
+                                               Access access = Access::ReadWrite);
+    ~AlsaCard() override;
+
+    QString identity() const override { return identity_; }
+    QString displayName() const override { return name_; }
+    CardType type() const override { return type_; }
+    Speed speed() const override { return speed_; }
+    Expansion expansion() const override { return expansion_; }
+    std::optional<int> readGain(int src, int dst) override;
+    bool writeGain(int src, int dst, int value) override;
+    bool readMeters(const Layout &, Meters &) override;
+
+private:
+    AlsaCard(Access, CardType, const QString &name, const QString &identity);
+
+    // These return 0 or a negative error code, as ALSA does.
+    int open(int index);
+    int readSpeed();
+
+    void close();
+    void poll();
+    void drainEvents();
+    void updateSpeed();
+    void checkGone(int err);
+    void lose();
+    void reopen();
+
+    const Access access_;
+    const CardType type_;
+    const QString name_, identity_;
+    Speed speed_ = Speed::Single;
+    Expansion expansion_;
+    _snd_ctl *ctl_ = nullptr; // both handles are null while the card is gone
+    _snd_hwdep *hwdep_ = nullptr;
+    std::unique_ptr<QSocketNotifier> events_;
+    QTimer timer_; // polls the speed, or looks for a lost card
+};
+
+// Conversions from the driver's meter values. Levels are 0..1.
+float peakToLinear(uint32_t raw);
+int overCount(uint32_t raw); // from a raw peak
+float rmsToLinear(uint64_t raw);
+
+// nullopt for a rate of 0 or less: the card has no clock.
+std::optional<Speed> speedFromRate(int rate);
+
+// A card's long name without its address and interrupt.
+QString cardName(const QString &longName);
+// devicePath is what /sys/class/sound/cardN/device points to.
+QString cardIdentity(const QString &longName, const QString &devicePath);
+// An HDSP whose I/O box is unknown because hdsploader has not run.
+bool lacksFirmware(const QString &longName);
+
+// Whether the card's mixer has this crosspoint. The driver does not check:
+// it would use another crosspoint instead.
+bool hasCrosspoint(CardType, int src, int dst);
+
+// One row of the driver's meters. rms is empty if the card does not measure
+// it; the peak is used instead.
+struct MeterRow {
+    std::span<const uint32_t> peaks;
+    std::span<const unsigned long long> rms;
+};
+// Channels outside the driver's arrays read as silent.
+void fillMeters(const Layout &, const MeterRow &inputs, const MeterRow &playbacks,
+                const MeterRow &outputs, Meters &);
+
+} // namespace hdsp
