@@ -132,6 +132,7 @@ void Engine::start()
                    QStringLiteral("hdspmixer is running too, so the card's current gains are "
                                   "used. Close it: both programs change the same gains."));
     keepPrevious_ = otherMixer && saved;
+    // Only here: later speed changes restore even if another mixer is running.
     enterSpeed(!otherMixer);
 }
 
@@ -304,13 +305,11 @@ bool Engine::syncWithCard()
     if (!cardPresent_ || mixer_.layout().pairs.empty())
         return false;
 
-    std::vector<GainWrite> atCard;
     bool complete = true;
     Mixer adopted = mixer_;
     adopted.adopt([&](int src, int dst) {
         const std::optional<int> value = complete ? card_.readGain(src, dst) : std::nullopt;
         complete = value.has_value();
-        atCard.push_back({ src, dst, value.value_or(0) });
         return value.value_or(0);
     });
     if (!complete) {
@@ -320,18 +319,17 @@ bool Engine::syncWithCard()
         return false;
     }
 
+    // Seeding with the gains as the model sees them, not as read, keeps those it
+    // cannot hold from being rewritten before the user changes them.
+    writer_.seed(adopted.gains());
     const bool adopt = sync_ == Sync::Adopt;
     sync_ = Sync::Done;
     if (adopt) {
-        // Seeding with the model's own gains keeps those that it cannot hold
-        // exactly from being rewritten before the user changes them.
         mixer_ = std::move(adopted);
-        writer_.seed(mixer_.gains());
         if (haveMix_) // the user asked to replace it
             scheduleSave();
         haveMix_ = true;
     } else {
-        writer_.seed(atCard);
         flushTimer_.start(0);
     }
     setWarning(Warning::Read, {});

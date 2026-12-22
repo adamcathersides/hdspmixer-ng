@@ -462,6 +462,46 @@ private slots:
         QCOMPARE(rig.card.gain(5, 1), kUnity / 2);
     }
 
+    void gainsTheModelCannotHoldSurviveARestart()
+    {
+        Rig rig;
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        rig.start().set(level(0), 1.0, 0);
+        rig.settle();
+        rig.stop();
+        QCOMPARE(rig.saved("single")["/input/6/send/1/level"].toDouble(), 2.0);
+
+        rig.card.attempts = 0;
+        Engine &e = rig.start();
+        QCOMPARE(rig.card.attempts, 0);
+        QCOMPARE(rig.card.gain(5, 0), 65535);
+        QCOMPARE(rig.card.gain(5, 1), 65535);
+
+        // The same holds when the mix is restored by a speed change.
+        rig.card.setSpeed(Speed::Double);
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(rig.card.attempts, 0);
+        QCOMPARE(e.mixer().get(level(5)), std::optional(2.0));
+    }
+
+    void savedLevelReplacesGainsTheModelCannotHold()
+    {
+        Rig rig;
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        rig.start().set(level(5), 0.5, 0);
+        rig.settle();
+        rig.stop();
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        rig.start();
+        QCOMPARE(rig.card.writes.size(), size_t(2));
+        QCOMPARE(rig.card.gain(5, 0), kUnity / 4);
+        QCOMPARE(rig.card.gain(5, 1), kUnity / 4);
+    }
+
     void failedWritesAreRetriedSlowly()
     {
         Rig rig;
