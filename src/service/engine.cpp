@@ -5,6 +5,7 @@
 #include <QFile>
 
 #include <algorithm>
+#include <cstdlib>
 #include <optional>
 #include <utility>
 
@@ -305,11 +306,13 @@ bool Engine::syncWithCard()
     if (!cardPresent_ || mixer_.layout().pairs.empty())
         return false;
 
+    std::vector<GainWrite> atCard;
     bool complete = true;
     Mixer adopted = mixer_;
     adopted.adopt([&](int src, int dst) {
         const std::optional<int> value = complete ? card_.readGain(src, dst) : std::nullopt;
         complete = value.has_value();
+        atCard.push_back({ src, dst, value.value_or(0) });
         return value.value_or(0);
     });
     if (!complete) {
@@ -321,7 +324,14 @@ bool Engine::syncWithCard()
 
     // Seeding with the gains as the model sees them, not as read, keeps those it
     // cannot hold from being rewritten before the user changes them.
-    writer_.seed(adopted.gains());
+    const std::vector<GainWrite> seen = adopted.gains();
+    writer_.seed(seen);
+    // Both lists hold each send's left and right side next to each other, in the
+    // same order.
+    const auto differs = [&](size_t i) { return std::abs(seen[i].value - atCard[i].value) > 1; };
+    for (size_t i = 0; i + 1 < seen.size(); i += 2)
+        if (differs(i) || differs(i + 1))
+            writer_.tie(seen[i].src, seen[i].dst, seen[i + 1].dst);
     const bool adopt = sync_ == Sync::Adopt;
     sync_ = Sync::Done;
     if (adopt) {

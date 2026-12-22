@@ -46,6 +46,15 @@ bool isGood(const QJsonObject &state)
            });
 }
 
+std::optional<QByteArray> readFile(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    const QByteArray data = file.readAll();
+    return file.error() == QFile::NoError ? std::optional(data) : std::nullopt;
+}
+
 // Leaves the target as it was if anything fails.
 bool writeFile(const QString &path, const QByteArray &data)
 {
@@ -82,12 +91,10 @@ QString Store::path(const QString &cardIdentity) const
 std::optional<QJsonObject> Store::load(const QString &cardIdentity, QString *warning) const
 {
     const QString file = path(cardIdentity);
-    QFile in(file);
-    if (!in.exists())
+    if (!QFile::exists(file))
         return std::nullopt;
-    if (in.open(QIODevice::ReadOnly)) {
-        const QJsonDocument document = QJsonDocument::fromJson(in.readAll());
-        in.close();
+    if (const std::optional<QByteArray> data = readFile(file)) {
+        const QJsonDocument document = QJsonDocument::fromJson(*data);
         if (document.isObject() && isGood(document.object()))
             return document.object();
     }
@@ -110,11 +117,22 @@ bool Store::save(const QString &cardIdentity, const QJsonObject &state) const
 
 bool Store::keepPrevious(const QString &cardIdentity) const
 {
-    QFile in(path(cardIdentity));
-    if (!in.open(QIODevice::ReadOnly))
+    const QString file = path(cardIdentity);
+    if (!QFile::exists(file))
+        return true;
+    const std::optional<QByteArray> data = readFile(file);
+    if (!data)
         return false;
-    const QByteArray data = in.readAll();
-    return in.error() == QFile::NoError && writeFile(in.fileName() + QLatin1String(".prev"), data);
+
+    const QString first = file + QLatin1String(".prev");
+    QString newest, next = first;
+    for (int n = 2; QFile::exists(next); ++n) {
+        newest = next;
+        next = first + QLatin1Char('.') + QString::number(n);
+    }
+    if (!newest.isEmpty() && readFile(newest) == data)
+        return true;
+    return writeFile(next, *data);
 }
 
 } // namespace hdsp

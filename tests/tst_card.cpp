@@ -266,6 +266,32 @@ private slots:
         QCOMPARE(writer.flush(kGains), 2);
     }
 
+    void tiedCrosspointsAreWrittenTogether()
+    {
+        SimCard card;
+        GainWriter writer(card);
+        std::vector<GainWrite> wanted = { { 0, 0, 100 }, { 0, 1, 0 }, { 26, 1, 32768 } };
+        writer.seed(wanted);
+        writer.tie(0, 0, 1);
+        QCOMPARE(writer.flush(wanted), 0);
+        wanted[2].value = 5; // another source
+        QCOMPARE(writer.flush(wanted), 1);
+
+        wanted[1].value = 7;
+        card.failWrites(true);
+        QCOMPARE(writer.flush(wanted), 0);
+        card.failWrites(false);
+        QCOMPARE(writer.flush(wanted), 2); // still both after a failure
+        QCOMPARE(card.readGain(0, 0), std::optional(100));
+        wanted[1].value = 8;
+        QCOMPARE(writer.flush(wanted), 1); // no longer tied
+
+        writer.tie(0, 0, 1);
+        writer.seed(wanted); // forgets the tie
+        wanted[1].value = 9;
+        QCOMPARE(writer.flush(wanted), 1);
+    }
+
     void failedWriteIsRetried()
     {
         SimCard card;

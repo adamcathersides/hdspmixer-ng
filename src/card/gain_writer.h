@@ -15,6 +15,10 @@ public:
 
     // What the card already holds. Replaces everything known before.
     void seed(const std::vector<GainWrite> &atCard);
+    // The card holds something else than seeded at these two crosspoints of one
+    // source. That is left alone until one of them is to change; then both are
+    // written. Lasts until the next seed.
+    void tie(int src, int dst1, int dst2);
     // Writes what differs or is unknown and returns how many writes succeeded.
     // A failed one leaves the crosspoint unknown, so the next flush writes it.
     int flush(const std::vector<GainWrite> &wanted);
@@ -26,8 +30,11 @@ private:
     int *known(int src, int dst);
     const int *known(int src, int dst) const;
 
+    static constexpr int kNone = -1;
+
     CardBackend &card_;
     std::vector<int> known_; // by source, then destination
+    std::vector<int> tied_;  // the destination each is tied to, or kNone
 };
 
 } // namespace hdsp

@@ -358,6 +358,47 @@ private slots:
         QCOMPARE(Rig::read(rig.file() + ".prev"), saved);
     }
 
+    void previousFilesAreNeverOverwritten()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        const QByteArray original = Rig::read(rig.file());
+        rig.otherMixer = true;
+        rig.start().set(level(0), 0.6, 0);
+        rig.stop();
+        const QByteArray second = Rig::read(rig.file());
+        rig.start().set(level(0), 0.7, 0);
+        rig.stop();
+        QCOMPARE(Rig::read(rig.file() + ".prev"), original);
+        QCOMPARE(Rig::read(rig.file() + ".prev.2"), second);
+
+        // The newest copy is not made twice.
+        rig.write(second);
+        rig.start().set(level(0), 0.8, 0);
+        rig.stop();
+        QVERIFY(Rig::read(rig.file()) != second);
+        QVERIFY(!QFile::exists(rig.file() + ".prev.3"));
+        rig.start().set(level(0), 0.9, 0);
+        rig.stop();
+        QVERIFY(QFile::exists(rig.file() + ".prev.3"));
+        QCOMPARE(Rig::read(rig.file() + ".prev"), original);
+    }
+
+    void vanishedFileDoesNotBlockSaving()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        QVERIFY(QFile::remove(rig.file()));
+        e.set(level(0), 0.75, 0);
+        rig.stop();
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.75);
+        QVERIFY(!QFile::exists(rig.file() + ".prev"));
+    }
+
     void findsTheStockMixerInProc()
     {
         QTemporaryDir proc;
@@ -500,6 +541,52 @@ private slots:
         QCOMPARE(rig.card.writes.size(), size_t(2));
         QCOMPARE(rig.card.gain(5, 0), kUnity / 4);
         QCOMPARE(rig.card.gain(5, 1), kUnity / 4);
+    }
+
+    // The card holds 65535 where the app shows 32768, so editing one side has
+    // to correct the other as well.
+    void editingOneSideCorrectsBoth()
+    {
+        Rig rig;
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        rig.card.poke(6, 0, 65535); // stays untouched
+        rig.card.poke(6, 1, 65535);
+        Engine &e = rig.start();
+        e.setCell(Row::Input, 5, 1, 0, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(5, 0), kUnity);
+        QCOMPARE(rig.card.gain(5, 1), 0);
+        QCOMPARE(rig.card.writes.size(), size_t(2));
+
+        rig.card.attempts = 0;
+        Engine &again = rig.start();
+        QCOMPARE(rig.card.attempts, 0);
+        QCOMPARE(rig.card.gain(5, 0), kUnity);
+        QCOMPARE(rig.card.gain(5, 1), 0);
+
+        // Only the edited side is written once both are right.
+        again.setCell(Row::Input, 5, 1, 0.5, 0);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(1));
+        QCOMPARE(rig.card.gain(5, 1), kUnity / 2);
+        QCOMPARE(rig.card.gain(6, 0), 65535);
+        QCOMPARE(rig.card.gain(6, 1), 65535);
+    }
+
+    void restoringOneSideCorrectsBoth()
+    {
+        Rig rig;
+        rig.start().set(level(5), 1.0, 0); // panned left: 32768 and 0
+        rig.engine->set(pan(5), 0.0, 0);
+        rig.settle();
+        rig.stop();
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        rig.start();
+        QCOMPARE(rig.card.gain(5, 0), kUnity);
+        QCOMPARE(rig.card.gain(5, 1), 0);
+        QCOMPARE(rig.card.writes.size(), size_t(2));
     }
 
     void failedWritesAreRetriedSlowly()

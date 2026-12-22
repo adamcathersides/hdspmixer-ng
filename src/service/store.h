@@ -21,7 +21,9 @@ public:
     std::optional<QJsonObject> load(const QString &cardIdentity, QString *warning) const;
     // Adds the version. The old file stays intact if this fails.
     bool save(const QString &cardIdentity, const QJsonObject &) const;
-    // Copies the card's file to <file>.prev, replacing an earlier copy.
+    // Copies the card's file to <file>.prev, or .prev.2, .prev.3 and so on if
+    // there are earlier copies, unless the newest of them is the same. True if
+    // nothing is left to keep, also when there is no file.
     bool keepPrevious(const QString &cardIdentity) const;
 
     // Safe as a file name, and different for every identity.
