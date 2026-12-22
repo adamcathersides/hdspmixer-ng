@@ -30,6 +30,13 @@ add_library(card STATIC
 )
 target_link_libraries(card PUBLIC core Qt6::Core PRIVATE ALSA::ALSA)
 
+# The background service's state and logic.
+add_library(service STATIC
+    src/service/engine.cpp
+    src/service/store.cpp
+)
+target_link_libraries(service PUBLIC core card Qt6::Core)
+
 # Shows what the real card does. Only reads.
 add_executable(probe tools/probe.cpp)
 target_link_libraries(probe PRIVATE card)
@@ -49,3 +56,4 @@ hdsp_add_test(tst_layout core)
 hdsp_add_test(tst_mixer core)
 hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
+hdsp_add_test(tst_engine service)

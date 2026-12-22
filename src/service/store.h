@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Keeps one JSON file per card:
+// {"version":1,"names":{"<row>/<channel id>":"Vox"},"speeds":{"single":{"<path>":value}}}
+#pragma once
+
+#include <QJsonObject>
+#include <QString>
+
+#include <optional>
+
+namespace hdsp {
+
+class Store {
+public:
+    explicit Store(QString dir = defaultDir());
+
+    static QString defaultDir(); // $XDG_CONFIG_HOME/hdspmixer-ng
+
+    // nullopt without a warning if there is no file. A file that is damaged or
+    // of another version is renamed to <file>.bad, with a warning.
+    std::optional<QJsonObject> load(const QString &cardIdentity, QString *warning) const;
+    // Adds the version. The old file stays intact if this fails.
+    bool save(const QString &cardIdentity, const QJsonObject &) const;
+    // Copies the card's file to <file>.prev, replacing an earlier copy.
+    bool keepPrevious(const QString &cardIdentity) const;
+
+    // Safe as a file name, and different for every identity.
+    QString path(const QString &cardIdentity) const;
+
+private:
+    QString dir_;
+};
+
+} // namespace hdsp

@@ -2,6 +2,7 @@
 #include "card/gain_writer.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace hdsp {
 namespace {
@@ -17,11 +18,16 @@ GainWriter::GainWriter(CardBackend &card)
 {
 }
 
-int *GainWriter::known(int src, int dst)
+const int *GainWriter::known(int src, int dst) const
 {
     if (src < 0 || src >= kSources || dst < 0 || dst >= kDestinations)
         return nullptr;
     return &known_[src * kDestinations + dst];
+}
+
+int *GainWriter::known(int src, int dst)
+{
+    return const_cast<int *>(std::as_const(*this).known(src, dst));
 }
 
 void GainWriter::seed(const std::vector<GainWrite> &atCard)
@@ -44,6 +50,15 @@ int GainWriter::flush(const std::vector<GainWrite> &wanted)
         written += ok;
     }
     return written;
+}
+
+// Crosspoints no card has are left out, as in flush.
+bool GainWriter::holds(const std::vector<GainWrite> &wanted) const
+{
+    return std::all_of(wanted.begin(), wanted.end(), [this](const GainWrite &g) {
+        const int *value = known(g.src, g.dst);
+        return !value || *value == g.value;
+    });
 }
 
 } // namespace hdsp

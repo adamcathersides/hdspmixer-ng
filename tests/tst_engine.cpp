@@ -1,0 +1,826 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "card/sim_card.h"
+#include "service/engine.h"
+#include "service/store.h"
+
+#include <QDir>
+#include <QJsonDocument>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <cmath>
+#include <limits>
+#include <optional>
+
+using namespace hdsp;
+
+namespace {
+
+constexpr int kUnity = 32768;
+constexpr int kPlayback = 26; // the 9652's playback source offset
+
+struct TestCard : SimCard {
+    QString id = QStringLiteral("RME HDSP 9652 pci-0000:0b:00.0");
+    QString label = QStringLiteral("HDSP 9652");
+    bool failReads = false;
+    int failSource = -1; // reads of this source fail
+    bool noLayout = false; // pretends to run at a speed the 9652 lacks
+    int attempts = 0; // writes, failed ones included
+    std::vector<GainWrite> writes;
+
+    QString identity() const override { return id; }
+    QString displayName() const override { return label; }
+    Speed speed() const override { return noLayout ? Speed::Quad : SimCard::speed(); }
+    std::optional<int> readGain(int src, int dst) override
+    {
+        if (failReads || src == failSource)
+            return std::nullopt;
+        return SimCard::readGain(src, dst);
+    }
+    bool writeGain(int src, int dst, int value) override
+    {
+        ++attempts;
+        if (!SimCard::writeGain(src, dst, value))
+            return false;
+        writes.push_back({ src, dst, value });
+        return true;
+    }
+
+    // Changes a gain behind the engine's back.
+    void poke(int src, int dst, int value) { QVERIFY(SimCard::writeGain(src, dst, value)); }
+    int gain(int src, int dst) { return SimCard::readGain(src, dst).value_or(-1); }
+    void setNoLayout(bool on)
+    {
+        noLayout = on;
+        emit speedChanged();
+    }
+};
+
+// One card and config directory; the engine can be restarted.
+struct Rig {
+    QTemporaryDir dir;
+    TestCard card;
+    Store store{ dir.path() };
+    bool otherMixer = false;
+    std::unique_ptr<Engine> engine;
+
+    Engine &start()
+    {
+        stop();
+        card.writes.clear();
+        engine = std::make_unique<Engine>(card, store, [this] { return otherMixer; });
+        engine->start();
+        settle();
+        return *engine;
+    }
+    void stop() { engine.reset(); } // saves what is pending
+    static void settle() { QCoreApplication::processEvents(); }
+
+    QString file() const { return store.path(card.id); }
+    static QByteArray read(const QString &path)
+    {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    void write(const QByteArray &text) const
+    {
+        QFile f(file());
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QCOMPARE(f.write(text), text.size());
+    }
+    QJsonObject json() const { return QJsonDocument::fromJson(read(file())).object(); }
+    QJsonObject saved(const char *speed) const
+    {
+        return json()[QLatin1String("speeds")][QLatin1String(speed)].toObject();
+    }
+};
+
+// JSON with ' for ". (moc cannot parse this file if it has raw strings.)
+QByteArray quoted(QByteArray json)
+{
+    return json.replace('\'', '"');
+}
+
+ParamId level(int ch, int pair = 0, Row row = Row::Input)
+{
+    return { Kind::SendLevel, row, ch, pair };
+}
+
+ParamId pan(int ch, int pair = 0, Row row = Row::Input)
+{
+    return { Kind::SendPan, row, ch, pair };
+}
+
+bool sameState(const Mixer &a, const Mixer &b)
+{
+    const auto x = a.all(), y = b.all();
+    return std::equal(x.begin(), x.end(), y.begin(), y.end(), [](const Change &l, const Change &r) {
+        return l.id == r.id && l.value == r.value;
+    });
+}
+
+} // namespace
+
+class TestEngine : public QObject {
+    Q_OBJECT
+private slots:
+    // --- Store
+
+    void storeRoundTrip()
+    {
+        QTemporaryDir dir;
+        const Store store(dir.filePath("made/when/needed"));
+        QString warning;
+        QVERIFY(!store.load("a", &warning));
+        QVERIFY(warning.isEmpty()); // no file is no problem
+        QVERIFY(store.save("a", { { "names", QJsonObject{ { "input/x", "Vox" } } } }));
+        const auto loaded = store.load("a", &warning);
+        QVERIFY(loaded);
+        QVERIFY(warning.isEmpty());
+        QCOMPARE((*loaded)["version"].toInt(), 1);
+        QCOMPARE((*loaded)["names"]["input/x"].toString(), QStringLiteral("Vox"));
+        QVERIFY(!store.load("b", nullptr));
+    }
+
+    void storeFileNamesAreSafeAndUnique()
+    {
+        const Store store("/nowhere");
+        QSet<QString> paths;
+        const QStringList ids = { "a b", "a/b", "a:b", "a_b", "a-b", "", "..", "../../x",
+                                  QString(400, 'x'), QString(401, 'x'), QStringLiteral("ä") };
+        const QRegularExpression safe("^[A-Za-z0-9_-][A-Za-z0-9._-]*\\.json$");
+        for (const QString &id : ids) {
+            const QString path = store.path(id);
+            QVERIFY(path.startsWith("/nowhere/"));
+            const QString name = path.mid(9);
+            QVERIFY2(safe.match(name).hasMatch(), qPrintable(name));
+            QVERIFY(name.size() < 200);
+            paths.insert(path);
+        }
+        QCOMPARE(paths.size(), ids.size());
+    }
+
+    void saveFailureIsReported()
+    {
+        Rig rig;
+        QFile blocker(rig.dir.filePath("file"));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        QVERIFY(!Store(blocker.fileName() + "/sub").save("a", {}));
+    }
+
+    // --- Start
+
+    void firstStartAdopts()
+    {
+        Rig rig;
+        rig.card.poke(3, 4, 12345);
+        Engine &e = rig.start();
+        QVERIFY(e.cardPresent());
+        QCOMPARE(e.warnings(), QStringList());
+        QCOMPARE(e.mixer().get(level(0, 0, Row::Playback)), std::optional(1.0));
+        QCOMPARE(e.mixer().get(level(3, 2)), std::optional(12345.0 / kUnity));
+        QCOMPARE(rig.card.attempts, 0);
+        rig.stop();
+        QVERIFY(!QFile::exists(rig.file())); // nothing changed, nothing to save
+    }
+
+    void savedStateEqualToTheCardWritesNothing()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.settle();
+        Engine &e = rig.start();
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.5));
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+    }
+
+    void savedStateDifferingInOneGainWritesIt()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.settle();
+        rig.stop();
+        rig.card.poke(0, 0, 77);
+        rig.start();
+        QCOMPARE(rig.card.writes.size(), size_t(1));
+        QVERIFY(rig.card.writes[0] == (GainWrite{ 0, 0, 16384 }));
+    }
+
+    void everyKindOfControlIsRestored()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.7, 0);
+        e.set(level(1), 0.3, 0);
+        e.set({ Kind::Link, Row::Input, 0 }, 1, 0); // strip 2 follows from here
+        e.set(level(1), 0.1234567890123, 0);
+        e.set(pan(0), 0.3, 0);
+        e.set({ Kind::Link, Row::Input, 2 }, 1, 0);
+        e.set({ Kind::Mute, Row::Input, 5 }, 1, 0);
+        e.set({ Kind::Link, Row::Input, 4 }, 1, 0); // mutes differ and stay so
+        e.set({ Kind::Solo, Row::Playback, 3 }, 1, 0);
+        e.set(pan(7, 3, Row::Playback), 0.0, 0);
+        e.set({ Kind::OutputLevel, Row::Output, 2 }, 0.25, 0);
+        e.set({ Kind::Link, Row::Output, 2 }, 1, 0);
+        e.set({ Kind::MuteMaster }, 0, 0);
+        const Mixer before = e.mixer();
+        rig.settle();
+        QVERIFY(sameState(rig.start().mixer(), before));
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+    }
+
+    void defaultsAreNotSaved()
+    {
+        Rig rig;
+        for (int ch = 0; ch < 26; ++ch)
+            rig.card.poke(kPlayback + ch, ch, 0);
+        Engine &e = rig.start();
+        e.set(level(0), 1.0, 0);
+        e.set(level(1), 1.0, 0);
+        e.set(level(1), 0.0, 0);
+        rig.stop();
+        QCOMPARE(rig.json()["version"].toInt(), 1);
+        QCOMPARE(rig.saved("single"), (QJsonObject{ { "/input/1/send/1/level", 1.0 } }));
+    }
+
+    void loadedValuesAreCheckedByTheMixer()
+    {
+        Rig rig;
+        rig.write(quoted("{'version':1,'speeds':{'single':{"
+                  "'/input/1/send/1/level':99, '/input/1/send/1/pan':-3, '/input/2/mute':0.9,"
+                  "'/input/99/mute':1, '/input/1/dim':1, 'rubbish':5}}}"));
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings(), QStringList());
+        QCOMPARE(e.mixer().get(level(0)), std::optional(2.0));
+        QCOMPARE(e.mixer().get(pan(0)), std::optional(0.0));
+        QCOMPARE(e.mixer().get({ Kind::Mute, Row::Input, 1 }), std::optional(1.0));
+        QVERIFY(QFile::exists(rig.file()));
+    }
+
+    // Review Focus 3
+    void stateFollowsIdentityNotDisplayName()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.settle();
+        rig.card.label = "HDSP 9652 (card 3)";
+        QCOMPARE(rig.start().mixer().get(level(0)), std::optional(0.5));
+        rig.stop();
+        rig.card.id = "another card";
+        rig.card.poke(0, 0, 0);
+        QCOMPARE(rig.start().mixer().get(level(0)), std::optional(0.0));
+    }
+
+    // Review Focus 4
+    void badFileIsKeptAside_data()
+    {
+        QTest::addColumn<QByteArray>("text");
+        QTest::newRow("empty") << QByteArray();
+        QTest::newRow("truncated") << quoted("{'version':1,'speeds':{'single':{'/inp");
+        QTest::newRow("array") << QByteArray("[]");
+        QTest::newRow("version 99") << quoted("{'version':99,'speeds':{'single':{}}}");
+        QTest::newRow("no version") << quoted("{'speeds':{'single':{}}}");
+        QTest::newRow("names type") << quoted("{'version':1,'names':[]}");
+        QTest::newRow("name type") << quoted("{'version':1,'names':{'input/adat1.1':3}}");
+        QTest::newRow("speeds type") << quoted("{'version':1,'speeds':3}");
+        QTest::newRow("speed type") << quoted("{'version':1,'speeds':{'single':[]}}");
+        QTest::newRow("other speed type") << quoted("{'version':1,'speeds':{'double':1}}");
+        QTest::newRow("value type")
+            << quoted("{'version':1,'speeds':{'single':{'/input/1/mute':'1'}}}");
+    }
+
+    void badFileIsKeptAside()
+    {
+        QFETCH(QByteArray, text);
+        Rig rig;
+        rig.write(text);
+        QFile old(rig.file() + ".bad"); // an earlier one is in the way
+        QVERIFY(old.open(QIODevice::WriteOnly));
+        old.write("old");
+        old.close();
+
+        Engine &e = rig.start();
+        QVERIFY(!QFile::exists(rig.file()));
+        QVERIFY(QFile::exists(rig.file() + ".bad"));
+        QCOMPARE(Rig::read(rig.file() + ".bad"), text);
+        QCOMPARE(e.warnings().size(), 1);
+        QCOMPARE(e.mixer().get(level(0, 0, Row::Playback)), std::optional(1.0));
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    // Review Focus 1
+    void otherMixerRunning()
+    {
+        Rig rig;
+        Engine &first = rig.start();
+        first.set(level(0), 0.5, 0);
+        first.setName(Row::Input, 0, "Vox", 0);
+        rig.settle();
+        rig.stop();
+        rig.card.poke(0, 0, 77);
+        const QByteArray saved = Rig::read(rig.file());
+
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings().size(), 1);
+        QVERIFY(e.warnings()[0].contains("hdspmixer"));
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(e.mixer().get(level(0)), std::optional(77.0 / kUnity));
+        QCOMPARE(e.name(Row::Input, 0), QStringLiteral("Vox"));
+
+        // Untouched until something changes; then the old mix is kept aside.
+        rig.stop();
+        QCOMPARE(Rig::read(rig.file()), saved);
+        QVERIFY(!QFile::exists(rig.file() + ".prev"));
+
+        rig.start().set(level(9), 1.0, 0);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(1));
+        rig.stop();
+        QCOMPARE(Rig::read(rig.file() + ".prev"), saved);
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 77.0 / kUnity);
+    }
+
+    void previousFileIsCopiedOnlyOnce()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        const QByteArray saved = Rig::read(rig.file());
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        for (double value : { 0.6, 0.7 }) {
+            const QByteArray before = Rig::read(rig.file());
+            e.set(level(0), value, 0);
+            QTRY_VERIFY_WITH_TIMEOUT(Rig::read(rig.file()) != before, 3000);
+        }
+        QCOMPARE(Rig::read(rig.file() + ".prev"), saved);
+    }
+
+    void findsTheStockMixerInProc()
+    {
+        QTemporaryDir proc;
+        const auto process = [&](const QString &pid, const QByteArray &comm) {
+            QVERIFY(QDir(proc.path()).mkpath(pid));
+            QFile f(proc.filePath(pid + "/comm"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(comm);
+        };
+        process("1", "systemd\n");
+        process("20", "hdspmixerd\n");
+        process("21", "hdspmixer-ng\n");
+        QVERIFY(!stockMixerRunning(proc.path()));
+        process("300", "hdspmixer\n");
+        QVERIFY(stockMixerRunning(proc.path()));
+    }
+
+    // --- Edits
+
+    void editsInOnePassAreOneWrite()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        for (int i = 1; i <= 100; ++i)
+            e.set(level(0), i / 100.0, 0);
+        QCOMPARE(rig.card.attempts, 0);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(1));
+        QVERIFY(rig.card.writes[0] == (GainWrite{ 0, 0, kUnity }));
+    }
+
+    void soloWritesOnlyWhatChanges()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set({ Kind::Solo, Row::Playback, 0 }, 1, 0);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(25)); // the other playbacks go silent
+        for (const GainWrite &w : rig.card.writes)
+            QVERIFY(w.value == 0 && w.src == kPlayback + w.dst && w.dst != 0);
+    }
+
+    void changedCarriesWhatTheMixerReports()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        std::vector<std::pair<std::vector<Change>, int>> seen;
+        connect(&e, &Engine::changed, this,
+                [&](const std::vector<Change> &c, int origin) { seen.push_back({ c, origin }); });
+
+        e.set({ Kind::Link, Row::Input, 0 }, 1, 7);
+        QCOMPARE(seen.size(), size_t(1)); // at once
+        QCOMPARE(seen[0].first.size(), size_t(2));
+        QCOMPARE(seen[0].second, 7);
+        e.set(level(0), 99, 8);
+        QCOMPARE(seen.size(), size_t(2));
+        QCOMPARE(seen[1].first.size(), size_t(2));
+        QCOMPARE(seen[1].first[0].value, 2.0);
+        QVERIFY(seen[1].first[1].id == level(1));
+
+        e.setCell(Row::Input, 4, 1, 0.5, 9);
+        QCOMPARE(seen.size(), size_t(3));
+        QCOMPARE(seen[2].second, 9);
+        rig.settle();
+        QCOMPARE(rig.card.gain(4, 1), kUnity / 2);
+        QCOMPARE(rig.card.gain(4, 0), 0);
+    }
+
+    void uselessEditsAreIgnored()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        int signalled = 0;
+        connect(&e, &Engine::changed, this, [&] { ++signalled; });
+        e.set(level(26), 1, 0);
+        e.set({ Kind::Mute, Row::Output, 0 }, 1, 0);
+        e.set(level(0), std::nan(""), 0);
+        e.set(level(0), std::numeric_limits<double>::infinity(), 0);
+        e.set(level(0), 0.0, 0); // as it was
+        e.setCell(Row::Input, 0, 99, 1, 0);
+        QCOMPARE(signalled, 0);
+        rig.stop();
+        QCOMPARE(rig.card.attempts, 0);
+        QVERIFY(!QFile::exists(rig.file()));
+    }
+
+    // The model holds at most 2.0 per send, so it cannot represent this.
+    void gainsTheModelCannotHoldStayUntilEdited()
+    {
+        Rig rig;
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        Engine &e = rig.start();
+        e.set(level(0), 1.0, 0);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(1));
+        QCOMPARE(rig.card.writes[0].src, 0);
+        QCOMPARE(rig.card.gain(5, 0), 65535);
+        e.set(level(5), 1.0, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(5, 0), kUnity / 2);
+        QCOMPARE(rig.card.gain(5, 1), kUnity / 2);
+    }
+
+    void failedWritesAreRetriedSlowly()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        rig.card.failWrites(true);
+        e.set(level(0), 1.0, 0);
+        QTest::qWait(300);
+        QCOMPARE(rig.card.attempts, 1);
+        QCOMPARE(e.warnings().size(), 1);
+        rig.card.failWrites(false);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.card.gain(0, 0), kUnity, 3000);
+        QCOMPARE(rig.card.attempts, 2);
+        QCOMPARE(e.warnings(), QStringList());
+    }
+
+    // --- Saving
+
+    void savesAfterTheLastChange()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        QElapsedTimer sinceLast;
+        for (int i = 1; i <= 4; ++i) {
+            e.set(level(0), i / 10.0, 0);
+            sinceLast.start();
+            QTest::qWait(200);
+            // On a stalled machine the timer may rightly have fired.
+            if (sinceLast.elapsed() < 400)
+                QVERIFY(!QFile::exists(rig.file()));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(rig.file()), 3000);
+        QVERIFY(sinceLast.elapsed() >= 450);
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.4);
+    }
+
+    void savesAtShutdown()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.5);
+    }
+
+    void saveFailureWarns()
+    {
+        Rig rig;
+        QFile blocker(rig.dir.filePath("file"));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        Store store(blocker.fileName() + "/sub");
+        Engine e(rig.card, store, [] { return false; });
+        e.start();
+        QSignalSpy status(&e, &Engine::statusChanged);
+        e.set(level(0), 0.5, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings().size(), 1, 3000);
+        QCOMPARE(status.count(), 1);
+    }
+
+    // --- Speed. Review Focus 2
+
+    void eachSpeedKeepsItsMix()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.5, 0);
+        e.set(level(20), 0.25, 0);
+        e.set({ Kind::Mute, Row::Playback, 2 }, 1, 0);
+        const Mixer single = e.mixer();
+        rig.settle();
+        rig.card.writes.clear();
+
+        QSignalSpy reset(&e, &Engine::reset);
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(reset.count(), 1);
+        QCOMPARE(e.mixer().layout().inputs.size(), size_t(14));
+        QCOMPARE(rig.card.writes.size(), size_t(0)); // first use adopts
+        const std::vector<GainWrite> gains = e.mixer().gains();
+        for (const GainWrite &g : gains)
+            QCOMPARE(g.value, rig.card.gain(g.src, g.dst));
+        e.set(level(0), 0.75, 0);
+        const Mixer twice = e.mixer();
+        rig.settle();
+
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(reset.count(), 2);
+        QVERIFY(sameState(e.mixer(), single));
+        rig.card.setSpeed(Speed::Double);
+        QVERIFY(sameState(e.mixer(), twice));
+
+        // Both are in the file, and the one not loaded survives a save.
+        QVERIFY(sameState(rig.start().mixer(), twice));
+        rig.engine->set(level(1), 0.1, 0);
+        rig.stop();
+        rig.card.setSpeed(Speed::Single);
+        QVERIFY(sameState(rig.start().mixer(), single));
+    }
+
+    void otherSpeedsArePreservedUntouched()
+    {
+        Rig rig;
+        rig.write(quoted("{'version':1,'speeds':{'double':{"
+                  "'/input/1/send/1/level':99, '/new/thing':3}}}"));
+        const QJsonObject before = rig.saved("double");
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        QCOMPARE(rig.saved("double"), before);
+        QVERIFY(!rig.saved("single").isEmpty());
+    }
+
+    void speedWithoutLayout()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.5, 0);
+        const Mixer single = e.mixer();
+        rig.settle();
+        rig.card.writes.clear();
+
+        rig.card.setNoLayout(true);
+        QCOMPARE(e.warnings().size(), 1);
+        e.set(level(0), 1.0, 0);
+        e.set({ Kind::MuteMaster }, 0, 0);
+        e.readFromCard();
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+
+        rig.card.setNoLayout(false);
+        rig.settle();
+        QCOMPARE(e.warnings(), QStringList());
+        QVERIFY(sameState(e.mixer(), single));
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        rig.stop();
+        QVERIFY(!rig.json()["speeds"].toObject().contains("quad"));
+    }
+
+    // --- Losing the card
+
+    void foundCardGetsTheFullState()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.5, 0);
+        rig.settle();
+        rig.card.writes.clear();
+        rig.card.attempts = 0;
+
+        QSignalSpy status(&e, &Engine::statusChanged);
+        rig.card.setPresent(false);
+        QVERIFY(!e.cardPresent());
+        QCOMPARE(status.count(), 1);
+        e.set(level(1), 1.0, 0);
+        e.readFromCard(); // there is nothing to read
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.5));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(rig.file()), 3000);
+        QCOMPARE(rig.saved("single")["/input/2/send/1/level"].toDouble(), 1.0);
+        QCOMPARE(rig.card.attempts, 0);
+
+        rig.card.setPresent(true); // all gains are 0 now
+        rig.settle();
+        QVERIFY(e.cardPresent());
+        QCOMPARE(rig.card.writes.size(), size_t(28)); // 26 playbacks and two inputs
+        for (const GainWrite &g : e.mixer().gains())
+            QCOMPARE(rig.card.gain(g.src, g.dst), g.value);
+    }
+
+    void foundAtAnotherSpeed()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        rig.card.setSpeed(Speed::Double);
+        e.set(level(0), 0.75, 0);
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        rig.card.setPresent(false);
+        {
+            const QSignalBlocker quiet(rig.card); // as AlsaCard does it
+            rig.card.setSpeed(Speed::Double);
+        }
+        QSignalSpy reset(&e, &Engine::reset);
+        rig.card.setPresent(true);
+        rig.settle();
+        QCOMPARE(reset.count(), 1);
+        QCOMPARE(e.mixer().layout().inputs.size(), size_t(14));
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.75));
+        for (const GainWrite &g : e.mixer().gains())
+            QCOMPARE(rig.card.gain(g.src, g.dst), g.value);
+    }
+
+    // --- Reads that fail
+
+    void failedReadIsNotAdoptedAsSilence()
+    {
+        Rig rig;
+        rig.card.failSource = 51; // almost everything could be read
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings().size(), 1);
+        e.set(level(0), 0.5, 0);
+        e.setName(Row::Input, 0, "Vox", 0);
+        rig.settle();
+        QCOMPARE(rig.card.attempts, 0);
+        // The mix is not known, so it must not be restored next time.
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(rig.file()), 3000);
+        QVERIFY(!rig.json()["speeds"].toObject().contains("single"));
+
+        rig.card.failSource = -1;
+        QSignalSpy reset(&e, &Engine::reset);
+        QTRY_COMPARE_WITH_TIMEOUT(reset.count(), 1, 3000);
+        rig.settle();
+        QCOMPARE(e.warnings(), QStringList());
+        QCOMPARE(e.mixer().get(level(0, 0, Row::Playback)), std::optional(1.0));
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.0));
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    void failedReadDelaysRestoring()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.settle();
+        rig.stop();
+        rig.card.poke(0, 0, 77);
+        rig.card.failReads = true;
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings().size(), 1);
+        e.set(level(1), 1.0, 0);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.5));
+
+        rig.card.failReads = false;
+        QTRY_COMPARE_WITH_TIMEOUT(rig.card.writes.size(), size_t(2), 3000);
+        QCOMPARE(rig.card.gain(0, 0), kUnity / 2);
+        QCOMPARE(e.warnings(), QStringList());
+    }
+
+    void failedReadKeepsTheSavedMixInTheFile()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        const QJsonObject before = rig.saved("single");
+        rig.otherMixer = true;
+        rig.card.failReads = true;
+        rig.start().setName(Row::Input, 0, "Vox", 0);
+        rig.stop();
+        QCOMPARE(rig.saved("single"), before);
+        QCOMPARE(rig.json()["names"].toObject().size(), 1);
+    }
+
+    void readFromCardAdoptsAndSaves()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.5, 0);
+        e.setName(Row::Input, 0, "Vox", 0);
+        rig.settle();
+        rig.card.poke(0, 0, kUnity);
+        rig.card.writes.clear();
+        QSignalSpy reset(&e, &Engine::reset);
+        e.readFromCard();
+        QCOMPARE(reset.count(), 1);
+        QCOMPARE(e.mixer().get(level(0)), std::optional(1.0));
+        QCOMPARE(e.name(Row::Input, 0), QStringLiteral("Vox"));
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        rig.stop();
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 1.0);
+    }
+
+    // The request must not make the engine adopt the silence of a card that
+    // was re-initialised in between.
+    void failedReadFromCardThenLost()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.5, 0);
+        rig.settle();
+        const Mixer before = e.mixer();
+        rig.card.failReads = true;
+        e.readFromCard();
+        QVERIFY(sameState(e.mixer(), before));
+        rig.card.setPresent(false);
+        QCOMPARE(e.warnings(), QStringList());
+        rig.card.failReads = false;
+        rig.card.setPresent(true);
+        rig.settle();
+        QVERIFY(sameState(e.mixer(), before));
+        QCOMPARE(rig.card.gain(0, 0), kUnity / 2);
+    }
+
+    // --- Names
+
+    void names()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        std::vector<std::pair<QString, int>> seen;
+        connect(&e, &Engine::nameChanged, this,
+                [&](Row row, int ch, const QString &name, int origin) {
+                    QVERIFY(row == Row::Input && ch == 2);
+                    seen.push_back({ name, origin });
+                });
+        const auto set = [&](const QString &name) {
+            e.setName(Row::Input, 2, name, 5);
+            return e.name(Row::Input, 2);
+        };
+        QCOMPARE(e.name(Row::Input, 2), QStringLiteral("ADAT1 3"));
+        QCOMPARE(set("  Vo\r\nx\n"), QStringLiteral("Vox"));
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(seen[0].first, QStringLiteral("Vox"));
+        QCOMPARE(seen[0].second, 5);
+        QCOMPARE(set("Vox"), QStringLiteral("Vox"));
+        QCOMPARE(seen.size(), size_t(1)); // no change
+        QCOMPARE(e.name(Row::Playback, 2), QStringLiteral("ADAT1 3"));
+
+        QCOMPARE(set(QString(65, 'x')), QString(64, 'x'));
+        const QString guitar = QStringLiteral("🎸");
+        QCOMPARE(set(guitar.repeated(70)), guitar.repeated(64));
+        QCOMPARE(set(QString(63, 'x') + guitar + 'y'), QString(63, 'x') + guitar);
+        QCOMPARE(set(QString(63, 'x') + " y"), QString(63, 'x'));
+        QCOMPARE(set(QStringLiteral("Gesang Ä 声")), QStringLiteral("Gesang Ä 声"));
+        QCOMPARE(set(" \n "), QStringLiteral("ADAT1 3"));
+        QCOMPARE(seen.back().first, QStringLiteral("ADAT1 3"));
+
+        const size_t count = seen.size();
+        e.setName(Row::Input, 26, "x", 0);
+        e.setName(Row::Input, -1, "x", 0);
+        QCOMPARE(e.name(Row::Input, 26), QString());
+        QCOMPARE(e.name(Row::Input, -1), QString());
+        QCOMPARE(seen.size(), count);
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    void namesSurviveSpeedAndRestart()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.setName(Row::Input, 2, QStringLiteral("声"), 0);       // adat1.3
+        e.setName(Row::Input, 6, "Only at 48k", 0);              // adat1.7
+        e.setName(Row::Output, 8, "Main L", 0);                  // adat2.1
+        rig.card.setSpeed(Speed::Double);
+        QCOMPARE(e.name(Row::Input, 2), QStringLiteral("声"));
+        QCOMPARE(e.name(Row::Output, 4), QStringLiteral("Main L"));
+        QCOMPARE(e.name(Row::Input, 6), QStringLiteral("ADAT2 3"));
+        Engine &again = rig.start();
+        QCOMPARE(rig.json()["names"].toObject(),
+                 (QJsonObject{ { "input/adat1.3", QStringLiteral("声") },
+                               { "input/adat1.7", "Only at 48k" },
+                               { "output/adat2.1", "Main L" } }));
+        QCOMPARE(again.name(Row::Input, 2), QStringLiteral("声"));
+        again.setName(Row::Input, 2, "", 0);
+        again.setName(Row::Input, 3, "", 0); // it had none
+        rig.card.setSpeed(Speed::Single);
+        QCOMPARE(again.name(Row::Input, 6), QStringLiteral("Only at 48k"));
+        rig.stop();
+        QCOMPARE(rig.json()["names"].toObject().size(), 2);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestEngine)
+#include "tst_engine.moc"

@@ -272,8 +272,10 @@ private slots:
         GainWriter writer(card);
         card.failWrites(true);
         QCOMPARE(writer.flush(kGains), 0);
+        QVERIFY(!writer.holds(kGains));
         card.failWrites(false);
         QCOMPARE(writer.flush(kGains), 3);
+        QVERIFY(writer.holds(kGains));
         QCOMPARE(card.readGain(26, 1), std::optional(32768));
     }
 

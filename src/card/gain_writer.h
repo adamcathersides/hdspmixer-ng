@@ -18,10 +18,13 @@ public:
     // Writes what differs or is unknown and returns how many writes succeeded.
     // A failed one leaves the crosspoint unknown, so the next flush writes it.
     int flush(const std::vector<GainWrite> &wanted);
+    // Whether the card is known to hold these. False after a failed write.
+    bool holds(const std::vector<GainWrite> &wanted) const;
 
 private:
     // The known value of a crosspoint, or null if no card has it.
     int *known(int src, int dst);
+    const int *known(int src, int dst) const;
 
     CardBackend &card_;
     std::vector<int> known_; // by source, then destination
