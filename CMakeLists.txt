@@ -14,6 +14,8 @@ find_package(Qt6 6.6 REQUIRED COMPONENTS Core Test)
 add_library(core STATIC
     src/core/gain.cpp
     src/core/layout.cpp
+    src/core/mixer.cpp
+    src/core/param.cpp
 )
 target_include_directories(core PUBLIC src)
 set_target_properties(core PROPERTIES AUTOMOC OFF)
@@ -30,3 +32,4 @@ endfunction()
 
 hdsp_add_test(tst_gain core)
 hdsp_add_test(tst_layout core)
+hdsp_add_test(tst_mixer core)
