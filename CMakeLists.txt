@@ -13,6 +13,7 @@ find_package(Qt6 6.6 REQUIRED COMPONENTS Core Test)
 # Mixer rules. Links neither Qt nor ALSA.
 add_library(core STATIC
     src/core/gain.cpp
+    src/core/layout.cpp
 )
 target_include_directories(core PUBLIC src)
 set_target_properties(core PROPERTIES AUTOMOC OFF)
@@ -28,3 +29,4 @@ function(hdsp_add_test name)
 endfunction()
 
 hdsp_add_test(tst_gain core)
+hdsp_add_test(tst_layout core)
