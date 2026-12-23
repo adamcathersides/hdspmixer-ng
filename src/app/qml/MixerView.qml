@@ -11,6 +11,11 @@ FocusScope {
     property color accent: Theme.hue(Mixer.selectedPair)
     Behavior on accent { ColorAnimation { duration: Theme.transition } }
 
+    readonly property alias stripMenu: menu
+    // How much of the width something hides, at the right. Everything stays where
+    // it is, but scrolls further, and no key acts on what is there.
+    property real covered: 0
+
     readonly property list<MixerRow> rows: [inputs, playbacks, outputs]
     property alias scrollX: scroll.x
     property alias scrollY: scroll.y
@@ -21,6 +26,13 @@ FocusScope {
         menu.close();
         folding.restart();
         rows[row].expanded = !rows[row].expanded;
+    }
+
+    // Whatever is being dragged stays where it is, until it is pressed again.
+    function endDrags() {
+        for (const row of rows)
+            for (let i = 0; i < row.list.count; ++i)
+                (row.list.itemAtIndex(i) as PairStrip)?.endDrags();
     }
 
     // --- Widths. Whole pixels, so that every strip is sharp.
@@ -40,9 +52,12 @@ FocusScope {
     readonly property int foldedHeight: 28
     readonly property bool narrow: width < Theme.labelWidth + 14 + gaps + pairs * (2 * Theme.minStripWidth + 1)
     readonly property int viewHeight: height - (narrow ? 14 : 6)
-    // Leaves a fader 90 px of travel.
+    // For the outputs' roles, if any has one
+    readonly property int badgeRoom: Mixer.mainPair >= 0 || Mixer.speakerBPair >= 0 || Mixer.phonesPairs.some(pair => pair >= 0) ? Theme.badgeHeight + 4 : 0
+    // Leaves a fader 90 px of travel. The badges take 6 px of that from each row, so that
+    // all still fits into 1280 x 720.
     function lowest(row: MixerRow): int {
-        return !row.expanded ? foldedHeight : row.output ? 187 : 210;
+        return !row.expanded ? foldedHeight : (row.output ? 187 + badgeRoom : 210) - badgeRoom / 3;
     }
     readonly property int contentHeight: lowest(inputs) + lowest(playbacks) + lowest(outputs) + 2 * gap
     readonly property real spare: Math.max(0, viewHeight - contentHeight)
@@ -55,6 +70,7 @@ FocusScope {
         id: scroll
         viewWidth: root.viewWidth
         viewHeight: root.viewHeight
+        covered: root.covered - root.rightMargin
         contentWidth: root.contentWidth
         contentHeight: root.contentHeight
     }
@@ -78,6 +94,7 @@ FocusScope {
         pairWidth: root.pairWidth
         accent: root.accent
         wheelAdjusts: !scroll.wheeling
+        badgeRoom: root.badgeRoom
         onToggled: (x, y) => {
             guard.cover(this, x, y);
             root.toggleRow(row);
@@ -134,9 +151,9 @@ FocusScope {
         id: horizontal
         x: root.labelWidth
         y: root.height - height - 1
-        width: root.viewWidth
+        width: scroll.seenWidth
         orientation: Qt.Horizontal
-        size: root.viewWidth / Math.max(root.contentWidth, 1)
+        size: scroll.seenWidth / Math.max(root.contentWidth, 1)
         position: root.scrollX / Math.max(root.contentWidth, 1)
         onPositionChanged: if (pressed) root.scrollX = position * root.contentWidth
     }
@@ -199,7 +216,7 @@ FocusScope {
     // dragged, any part of it will do.
     function inView(control: T.Control): bool {
         const at = control.mapToItem(root, 0, 0);
-        const w = Math.min(at.x + control.width, labelWidth + viewWidth) - Math.max(at.x, labelWidth);
+        const w = Math.min(at.x + control.width, labelWidth + scroll.seenWidth) - Math.max(at.x, labelWidth);
         const h = Math.min(at.y + control.height, viewHeight) - Math.max(at.y, 0);
         if ((control as Fader)?.dragging || (control as PanControl)?.dragging)
             return w > 0 && h > 0;
