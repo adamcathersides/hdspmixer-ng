@@ -18,11 +18,20 @@ double limited(Kind kind, double value)
     case Kind::SendLevel: return std::clamp(value, 0.0, kMaxLevel);
     case Kind::SendPan: return std::clamp(value, 0.0, 1.0);
     case Kind::OutputLevel: return std::clamp(value, 0.0, kMaxOutput);
+    case Kind::DimLevel:
+    case Kind::TalkbackLevel: return std::clamp(value, 0.0, 1.0);
     case Kind::Mute:
     case Kind::Solo:
     case Kind::Link:
     case Kind::MuteMaster:
-    case Kind::SoloMaster: break;
+    case Kind::SoloMaster:
+    case Kind::Dim:
+    case Kind::Mono:
+    case Kind::SpeakerB:
+    case Kind::Talkback:
+    case Kind::FaderGroup:
+    case Kind::MuteGroup:
+    case Kind::SoloGroup: break;
     }
     return value >= 0.5 ? 1.0 : 0.0;
 }
@@ -37,10 +46,10 @@ double defaultPan(int ch)
 Mixer::Mixer(Layout layout)
     : layout_(std::move(layout))
 {
-    reset();
+    resetMix();
 }
 
-void Mixer::reset()
+void Mixer::resetMix()
 {
     const size_t pairs = layout_.pairs.size();
     sources_.clear();
@@ -79,10 +88,20 @@ const double *Mixer::find(const ParamId &id) const
 {
     if (!isValid(id))
         return nullptr;
-    if (id.kind == Kind::MuteMaster)
-        return &muteMaster_;
-    if (id.kind == Kind::SoloMaster)
-        return &soloMaster_;
+    switch (id.kind) {
+    case Kind::MuteMaster: return &muteMaster_;
+    case Kind::SoloMaster: return &soloMaster_;
+    case Kind::Dim: return &monitor_.dim;
+    case Kind::DimLevel: return &monitor_.dimLevel;
+    case Kind::Mono: return &monitor_.mono;
+    case Kind::SpeakerB: return &monitor_.speakerB;
+    case Kind::Talkback: return &monitor_.talkback;
+    case Kind::TalkbackLevel: return &monitor_.talkbackLevel;
+    case Kind::FaderGroup: return &monitor_.faderGroups[size_t(id.ch)];
+    case Kind::MuteGroup: return &monitor_.muteGroups[size_t(id.ch)];
+    case Kind::SoloGroup: return &monitor_.soloGroups[size_t(id.ch)];
+    default: break; // a strip's, below
+    }
     if (size_t(id.ch) >= strips(id.row).size() || size_t(id.pair) >= layout_.pairs.size())
         return nullptr;
 
@@ -115,8 +134,8 @@ bool Mixer::assign(const ParamId &id, double value, std::vector<Change> &changes
     double &stored = const_cast<double &>(*find(id));
     if (stored == value)
         return false;
+    changes.push_back({ id, value, stored });
     stored = value;
-    changes.push_back({ id, value });
     return true;
 }
 
@@ -139,7 +158,7 @@ std::vector<Change> Mixer::set(const ParamId &id, double value)
         // Both strips share the stored value, so assign reports only one.
         if (!assign(id, value, changes))
             return changes;
-        changes.push_back({ partner, value });
+        changes.push_back({ partner, value, changes.front().before });
         if (value == 0.0)
             return changes;
         const int odd = id.ch & ~1; // the odd strip in 1-based numbering
@@ -154,7 +173,7 @@ std::vector<Change> Mixer::set(const ParamId &id, double value)
     }
 
     assign(id, value, changes);
-    if (id.kind == Kind::MuteMaster || id.kind == Kind::SoloMaster || !linked(id.row, id.ch))
+    if (!isStripControl(id.kind) || !linked(id.row, id.ch))
         return changes;
     if (id.kind != Kind::SendPan)
         assign(partner, value, changes);
@@ -258,20 +277,59 @@ bool Mixer::audible(Row row, int ch) const
     return row == Row::Output || audible(sources_[sourceIndex(row, ch)], anySolo());
 }
 
+bool Mixer::setRoles(const Roles &wanted)
+{
+    Roles roles = wanted;
+    std::vector<int> taken;
+    const auto check = [&](int &pair) {
+        if (pair < 0 || size_t(pair) >= layout_.pairs.size()
+            || std::find(taken.begin(), taken.end(), pair) != taken.end())
+            pair = -1;
+        else
+            taken.push_back(pair);
+    };
+    check(roles.main);
+    check(roles.speakerB);
+    for (int &pair : roles.phones)
+        check(pair);
+    if (roles.talkInput < 0 || size_t(roles.talkInput) >= layout_.inputs.size())
+        roles.talkInput = -1;
+    return std::exchange(roles_, roles) != roles;
+}
+
 std::vector<GainWrite> Mixer::gains() const
 {
     const size_t pairs = layout_.pairs.size();
     const bool solo = anySolo();
+    const bool talkback = monitor_.talkback != 0.0, mono = monitor_.mono != 0.0;
+    const double dim = talkback || monitor_.dim != 0.0 ? monitor_.dimLevel : 1.0;
+    const bool hasB = roles_.main >= 0 && roles_.speakerB >= 0;
+    const bool playsB = hasB && monitor_.speakerB != 0.0;
     std::vector<GainWrite> writes;
     writes.reserve(sends_.size() * 2);
     for (size_t s = 0; s < sources_.size(); ++s) {
         const Source &source = sources_[s];
         const bool on = audible(source, solo);
         for (size_t p = 0; p < pairs; ++p) {
-            const Send &send = sends_[s * pairs + p];
+            const bool isB = hasB && int(p) == roles_.speakerB;
+            const bool isMonitor = isB || int(p) == roles_.main;
+            // Speaker B plays Main's sends.
+            const Send &send = sends_[s * pairs + (isB ? size_t(roles_.main) : p)];
             const auto [hwLeft, hwRight] = layout_.pairs[p];
-            const int left = on ? crosspoint(send.level, outputs_[2 * p], 1.0 - send.pan) : 0;
-            const int right = on ? crosspoint(send.level, outputs_[2 * p + 1], send.pan) : 0;
+            const double outLeft = outputs_[2 * p], outRight = outputs_[2 * p + 1];
+            int left = 0, right = 0;
+            if (on && (!isMonitor || isB == playsB)) {
+                const double factor = isMonitor ? dim : 1.0;
+                const bool both = isMonitor && mono;
+                left = crosspoint(send.level, outLeft * factor, both ? 0.5 : 1.0 - send.pan);
+                right = crosspoint(send.level, outRight * factor, both ? 0.5 : send.pan);
+            }
+            // The inputs are the first sources.
+            if (talkback && int(s) == roles_.talkInput
+                && std::find(roles_.phones.begin(), roles_.phones.end(), int(p)) != roles_.phones.end()) {
+                left = std::max(left, crosspoint(monitor_.talkbackLevel, outLeft, 1.0));
+                right = std::max(right, crosspoint(monitor_.talkbackLevel, outRight, 1.0));
+            }
             writes.push_back({ source.hw, hwLeft, left });
             writes.push_back({ source.hw, hwRight, right });
         }
@@ -281,15 +339,19 @@ std::vector<GainWrite> Mixer::gains() const
 
 void Mixer::adopt(const std::function<int(int src, int dst)> &read)
 {
-    reset();
+    resetMix();
+    monitor_.dim = monitor_.mono = monitor_.speakerB = monitor_.talkback = 0.0;
     const size_t pairs = layout_.pairs.size();
     for (size_t s = 0; s < sources_.size(); ++s) {
         for (size_t p = 0; p < pairs; ++p) {
             const double left = std::max(0, read(sources_[s].hw, layout_.pairs[p].hwLeft));
             const double right = std::max(0, read(sources_[s].hw, layout_.pairs[p].hwRight));
             const double sum = left + right;
-            if (sum > 0.0)
-                sends_[s * pairs + p] = { std::min(sum / kHwUnity, kMaxLevel), right / sum };
+            if (sum <= 0.0)
+                continue;
+            sends_[s * pairs + p] = { std::min(sum / kHwUnity, kMaxLevel), right / sum };
+            if (int(p) == roles_.speakerB)
+                roles_.speakerB = -1; // it would be silent
         }
     }
 }
@@ -297,7 +359,7 @@ void Mixer::adopt(const std::function<int(int src, int dst)> &read)
 std::vector<Change> Mixer::all() const
 {
     std::vector<Change> values;
-    values.reserve(sends_.size() * 2 + sources_.size() * 3 + outputs_.size() * 2 + 2);
+    values.reserve(sends_.size() * 2 + sources_.size() * 3 + outputs_.size() * 2 + 8 + 3 * kGroups);
     const auto add = [&](const ParamId &id) {
         if (const double *value = find(id))
             values.push_back({ id, *value });
@@ -319,6 +381,12 @@ std::vector<Change> Mixer::all() const
     }
     add({ Kind::MuteMaster });
     add({ Kind::SoloMaster });
+    for (Kind kind : { Kind::Dim, Kind::DimLevel, Kind::Mono, Kind::SpeakerB, Kind::Talkback,
+                       Kind::TalkbackLevel })
+        add({ kind });
+    for (Kind kind : { Kind::FaderGroup, Kind::MuteGroup, Kind::SoloGroup })
+        for (int group = 0; group < kGroups; ++group)
+            add({ kind, {}, group });
     return values;
 }
 

@@ -329,6 +329,12 @@ private slots:
         QVERIFY(!error.isEmpty());
     }
 
+    void oldValuesAreNotSent()
+    {
+        QCOMPARE(buildEvent(Changed{ { { { Kind::Dim }, 1.0, 0.25 } } }, 0),
+                 quoted("{'ack':0,'c':[['/master/dim',1]],'t':'changed'}"));
+    }
+
     void eventsRoundTrip()
     {
         const QList<QByteArray> events = {

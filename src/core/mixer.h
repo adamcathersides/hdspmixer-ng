@@ -16,6 +16,15 @@ namespace hdsp {
 struct Change {
     ParamId id;
     double value;
+    double before = 0.0; // the old value; set by Mixer, never sent
+};
+
+// What outputs and an input are used for: output pairs and a strip, -1 for none.
+struct Roles {
+    int main = -1, speakerB = -1;
+    std::array<int, 4> phones{ -1, -1, -1, -1 };
+    int talkInput = -1;
+    bool operator==(const Roles &) const = default;
 };
 
 // One crosspoint in the card's own numbering, value 0..65535.
@@ -69,14 +78,23 @@ public:
     // Whether mute and solo let the strip through. Outputs have neither.
     bool audible(Row, int ch) const;
 
-    // Every crosspoint, in the card's numbering.
+    const Roles &roles() const { return roles_; }
+
+    // What the card lacks becomes -1, and so does a pair that has a role already,
+    // in the order of declaration. True if anything changed.
+    bool setRoles(const Roles &);
+
+    // Every crosspoint, in the card's numbering. The roles and monitor switches
+    // count here only: cell and audible know nothing of them.
     std::vector<GainWrite> gains() const;
 
-    // Replaces the whole state with what the card plays now. read gives the
-    // hardware value of a crosspoint.
+    // Replaces the mix with what the card plays now. read gives the hardware value
+    // of a crosspoint. So that gains gives the same, dim, mono, speaker B and
+    // talkback go off, and speaker B loses its role unless its pair is silent. The
+    // other roles, the levels and the group switches stay.
     void adopt(const std::function<int(int src, int dst)> &read);
 
-    // Every control with its value.
+    // Every control with its value, those of the mix first.
     std::vector<Change> all() const;
 
 private:
@@ -89,8 +107,19 @@ private:
         double level = 0.0;
         double pan = 0.0;
     };
+    // The controls that are not part of the mix
+    struct Monitor {
+        double dim = 0.0;
+        double dimLevel = 0.1;
+        double mono = 0.0;
+        double speakerB = 0.0;
+        double talkback = 0.0;
+        double talkbackLevel = 1.0;
+        std::array<double, kGroups> faderGroups{ 1.0, 1.0, 1.0, 1.0 };
+        std::array<double, kGroups> muteGroups = faderGroups, soloGroups = faderGroups;
+    };
 
-    void reset();
+    void resetMix();
     const std::vector<Channel> &strips(Row) const;
     size_t sourceIndex(Row, int ch) const;
     const double *find(const ParamId &) const;
@@ -106,6 +135,8 @@ private:
     std::array<std::vector<double>, 3> links_; // by Row, one per whole strip pair
     double muteMaster_ = 1.0;
     double soloMaster_ = 1.0;
+    Monitor monitor_;
+    Roles roles_;
 };
 
 } // namespace hdsp

@@ -79,7 +79,7 @@ std::optional<ParamId> stripControl(const Request &request)
     if (const auto *restore = std::get_if<RestoreSend>(&request))
         return ParamId{ Kind::SendLevel, restore->row, restore->ch, restore->pair };
     const auto *set = std::get_if<SetParam>(&request);
-    if (!set || set->id.kind == Kind::MuteMaster || set->id.kind == Kind::SoloMaster)
+    if (!set || !isStripControl(set->id.kind))
         return std::nullopt;
     return set->id;
 }

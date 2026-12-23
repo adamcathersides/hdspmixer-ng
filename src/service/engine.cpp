@@ -43,19 +43,20 @@ QString nameKey(Row row, const Channel &channel)
     return rowName + QLatin1Char('/') + QString::fromStdString(channel.id);
 }
 
-// The controls that are not at their default.
+// The controls of the mix that are not at their default.
 QJsonObject toJson(const Mixer &mixer)
 {
     const std::vector<Change> values = mixer.all();
     const std::vector<Change> defaults = Mixer(mixer.layout()).all(); // in the same order
     QJsonObject json;
     for (size_t i = 0; i < values.size(); ++i)
-        if (values[i].value != defaults[i].value)
+        if (isMixControl(values[i].id.kind) && values[i].value != defaults[i].value)
             json[QString::fromStdString(toPath(values[i].id))] = values[i].value;
     return json;
 }
 
-// The mixer must be new. It ignores controls it lacks and clamps the values.
+// The mixer must be new. It ignores controls it lacks and clamps the values. Those
+// that are not part of a mix are left alone.
 void restore(Mixer &mixer, const QJsonObject &json)
 {
     // Links come last: a linked strip would pass its values on to its partner,
@@ -64,7 +65,7 @@ void restore(Mixer &mixer, const QJsonObject &json)
     std::vector<Change> links;
     for (auto it = json.begin(); it != json.end(); ++it) {
         const std::optional<ParamId> id = fromPath(it.key().toStdString());
-        if (!id)
+        if (!id || !isMixControl(id->kind))
             continue;
         if (id->kind == Kind::Link)
             links.push_back({ *id, it->toDouble() });
@@ -252,9 +253,12 @@ void Engine::report(const std::vector<Change> &changes, int origin)
     if (changes.empty())
         return;
     flushTimer_.start(0);
-    onlySilence_ = false;
-    if (haveMix_)
-        scheduleSave();
+    if (std::any_of(changes.begin(), changes.end(),
+                    [](const Change &change) { return isMixControl(change.id.kind); })) {
+        onlySilence_ = false;
+        if (haveMix_)
+            scheduleSave();
+    }
     emit changed(changes, origin);
 }
 

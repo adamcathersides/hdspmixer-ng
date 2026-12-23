@@ -481,6 +481,8 @@ private slots:
         row("both of a pair",
             { kLink1 + "=1", kLevel1 + "=0.5", level2 + "=0.75", kLevel1 + "=0.25" });
         row("mute of the partner", { kLink1 + "=1", kLevel1 + "=0.5", mute2 + "=1", kLevel1 + "=0.25" });
+        row("dim around a link", { "/master/dim=1", kLink1 + "=1", "/master/dim=0" },
+            { "/master/dim=0", kLink1 + "=1" });
         row("both of two strips", { kLevel1 + "=0.5", level2 + "=0.75", kLevel1 + "=0.25" },
             { kLevel1 + "=0.25", level2 + "=0.75" });
         row("pan of the partner",

@@ -2,9 +2,24 @@
 #include "core/param.h"
 
 #include <charconv>
+#include <utility>
 
 namespace hdsp {
 namespace {
+
+// The controls that there is only one of.
+constexpr std::pair<Kind, std::string_view> kSingles[] = {
+    { Kind::MuteMaster, "/master/mute" },   { Kind::SoloMaster, "/master/solo" },
+    { Kind::Dim, "/master/dim" },           { Kind::DimLevel, "/master/dimLevel" },
+    { Kind::Mono, "/master/mono" },         { Kind::SpeakerB, "/master/speakerB" },
+    { Kind::Talkback, "/talkback/on" },     { Kind::TalkbackLevel, "/talkback/level" },
+};
+// The group's number follows.
+constexpr std::pair<Kind, std::string_view> kGroupPaths[] = {
+    { Kind::FaderGroup, "/group/fader/" },
+    { Kind::MuteGroup, "/group/mute/" },
+    { Kind::SoloGroup, "/group/solo/" },
+};
 
 constexpr std::string_view rowName(Row row)
 {
@@ -47,6 +62,35 @@ std::optional<Row> parseRow(std::string_view text)
 
 } // namespace
 
+bool isMixControl(Kind kind)
+{
+    return isStripControl(kind) || kind == Kind::MuteMaster || kind == Kind::SoloMaster;
+}
+
+bool isStripControl(Kind kind)
+{
+    switch (kind) {
+    case Kind::SendLevel:
+    case Kind::SendPan:
+    case Kind::Mute:
+    case Kind::Solo:
+    case Kind::Link:
+    case Kind::OutputLevel: return true;
+    case Kind::MuteMaster:
+    case Kind::SoloMaster:
+    case Kind::Dim:
+    case Kind::DimLevel:
+    case Kind::Mono:
+    case Kind::SpeakerB:
+    case Kind::Talkback:
+    case Kind::TalkbackLevel:
+    case Kind::FaderGroup:
+    case Kind::MuteGroup:
+    case Kind::SoloGroup: break;
+    }
+    return false;
+}
+
 bool isValid(const ParamId &id)
 {
     if (id.ch < 0 || id.pair < 0)
@@ -59,7 +103,16 @@ bool isValid(const ParamId &id)
     case Kind::Link: return id.pair == 0;
     case Kind::OutputLevel: return id.row == Row::Output && id.pair == 0;
     case Kind::MuteMaster:
-    case Kind::SoloMaster: return id == ParamId{ id.kind };
+    case Kind::SoloMaster:
+    case Kind::Dim:
+    case Kind::DimLevel:
+    case Kind::Mono:
+    case Kind::SpeakerB:
+    case Kind::Talkback:
+    case Kind::TalkbackLevel: return id == ParamId{ id.kind };
+    case Kind::FaderGroup:
+    case Kind::MuteGroup:
+    case Kind::SoloGroup: return id.ch < kGroups && id == ParamId{ id.kind, {}, id.ch };
     }
     return false;
 }
@@ -68,10 +121,12 @@ std::string toPath(const ParamId &id)
 {
     if (!isValid(id))
         return {};
-    if (id.kind == Kind::MuteMaster)
-        return "/master/mute";
-    if (id.kind == Kind::SoloMaster)
-        return "/master/solo";
+    for (const auto &[kind, path] : kSingles)
+        if (id.kind == kind)
+            return std::string(path);
+    for (const auto &[kind, path] : kGroupPaths)
+        if (id.kind == kind)
+            return std::string(path) + std::to_string(id.ch + 1);
 
     std::string path = "/";
     path += rowName(id.row);
@@ -88,18 +143,22 @@ std::string toPath(const ParamId &id)
     case Kind::Mute: path += "/mute"; break;
     case Kind::Solo: path += "/solo"; break;
     case Kind::Link: path += "/link"; break;
-    case Kind::MuteMaster:
-    case Kind::SoloMaster: break; // handled above
+    default: break; // handled above
     }
     return path;
 }
 
 std::optional<ParamId> fromPath(std::string_view path)
 {
-    if (path == "/master/mute")
-        return ParamId{ Kind::MuteMaster };
-    if (path == "/master/solo")
-        return ParamId{ Kind::SoloMaster };
+    for (const auto &[kind, single] : kSingles)
+        if (path == single)
+            return ParamId{ kind };
+    for (const auto &[kind, prefix] : kGroupPaths) {
+        if (!path.starts_with(prefix))
+            continue;
+        const std::optional<int> group = parseIndex(path.substr(prefix.size()));
+        return group && *group < kGroups ? std::optional(ParamId{ kind, {}, *group }) : std::nullopt;
+    }
 
     if (!path.starts_with('/'))
         return std::nullopt;

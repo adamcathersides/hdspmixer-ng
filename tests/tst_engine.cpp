@@ -300,6 +300,39 @@ private slots:
         edited.engine->set(level(0), 0.0, 0);
         edited.stop();
         QCOMPARE(edited.json()["speeds"].toObject().keys(), QStringList("single"));
+
+        // A monitor switch is no part of the mix.
+        Rig monitor;
+        monitor.reboot();
+        monitor.start().set({ Kind::Dim }, 1, 0);
+        QCOMPARE(monitor.engine->mixer().get({ Kind::Dim }), std::optional(1.0));
+        monitor.stop();
+        QVERIFY(!QFile::exists(monitor.file()));
+    }
+
+    void onlyMixControlsAreSaved()
+    {
+        Rig rig;
+        rig.reboot(); // all gains are 0
+        Engine &e = rig.start();
+        const QStringList others{ "/master/dim", "/master/dimLevel", "/master/mono", "/master/speakerB",
+                                  "/talkback/on", "/talkback/level", "/group/fader/1", "/group/mute/2",
+                                  "/group/solo/4" };
+        for (const QString &path : others) {
+            const ParamId id = fromPath(path.toStdString()).value();
+            e.set(id, e.mixer().get(id) == 0.0 ? 1.0 : 0.0, 0);
+        }
+        e.set(level(0), 0.5, 0);
+        rig.stop();
+        QCOMPARE(rig.saved("single"), (QJsonObject{ { "/input/1/send/1/level", 0.5 } }));
+
+        // Nor are they taken from a mix.
+        rig.write(quoted("{'version':1,'speeds':{'single':{'/talkback/on':1,'/master/dim':1,"
+                         "'/input/1/mute':1}}}"));
+        const Mixer &mixer = rig.start().mixer();
+        QCOMPARE(mixer.get({ Kind::Mute }), std::optional(1.0));
+        QCOMPARE(mixer.get({ Kind::Talkback }), std::optional(0.0));
+        QCOMPARE(mixer.get({ Kind::Dim }), std::optional(0.0));
     }
 
     void mixOfTheOtherMixerReplacesNoSavedOne()

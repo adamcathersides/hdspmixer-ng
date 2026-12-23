@@ -3,9 +3,11 @@
 
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
+#include <random>
 #include <set>
 #include <tuple>
 
@@ -72,6 +74,42 @@ bool origSilent(bool gmute, bool gsolo, bool gsolo_active, bool mute, bool solo)
     return (gmute && mute && !(solo && gsolo)) || (gsolo && gsolo_active && !solo);
 }
 
+// The card of the control room tests: source 0 to Main's left, 1 to its right.
+Mixer monitorMixer()
+{
+    Mixer m = mixer();
+    m.setRoles({ 0, 1, { 12, -1, -1, -1 }, 25 });
+    m.set({ SendLevel, Input, 0, 0 }, 1.0);
+    m.set({ SendLevel, Input, 1, 0 }, 1.0);
+    return m;
+}
+
+Mixer randomMixer(unsigned seed)
+{
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    Mixer m = mixer();
+    for (const Change &c : m.all()) {
+        switch (c.id.kind) {
+        case SendLevel: // half of them off; loud ones could not be adopted
+        case SendPan:
+        case OutputLevel: m.set(c.id, unit(random) < 0.5 ? unit(random) : c.value); break;
+        case Mute: m.set(c.id, unit(random) < 0.2); break;
+        case Solo: m.set(c.id, unit(random) < 0.7); break;
+        default: break;
+        }
+    }
+    return m;
+}
+
+// Whether all gains to other pairs are the same. (Hardware pair n is 2n, 2n + 1.)
+bool onlyPairsDiffer(const Matrix &a, const Matrix &b, const std::set<int> &pairs)
+{
+    return std::all_of(a.begin(), a.end(), [&](const auto &entry) {
+        return pairs.contains(entry.first.second / 2) || b.at(entry.first) == entry.second;
+    });
+}
+
 } // namespace
 
 class TestMixer : public QObject
@@ -90,6 +128,15 @@ private slots:
         QCOMPARE(toPath({ OutputLevel, Output, 4 }), "/output/5/level");
         QCOMPARE(toPath({ MuteMaster }), "/master/mute");
         QCOMPARE(toPath({ SoloMaster }), "/master/solo");
+        QCOMPARE(toPath({ Dim }), "/master/dim");
+        QCOMPARE(toPath({ DimLevel }), "/master/dimLevel");
+        QCOMPARE(toPath({ Mono }), "/master/mono");
+        QCOMPARE(toPath({ SpeakerB }), "/master/speakerB");
+        QCOMPARE(toPath({ Talkback }), "/talkback/on");
+        QCOMPARE(toPath({ TalkbackLevel }), "/talkback/level");
+        QCOMPARE(toPath({ FaderGroup, Input, 0 }), "/group/fader/1");
+        QCOMPARE(toPath({ MuteGroup, Input, 1 }), "/group/mute/2");
+        QCOMPARE(toPath({ SoloGroup, Input, 3 }), "/group/solo/4");
     }
 
     void pathsRoundTrip()
@@ -102,8 +149,11 @@ private slots:
             QVERIFY2(seen.insert(path).second, path.c_str());
         }
         // 52 sources with 13 levels, 13 pans, mute, solo and link; 26 outputs
-        // with level and link; two masters.
-        QCOMPARE(all.size(), size_t(52 * 29 + 26 * 2 + 2));
+        // with level and link; two masters; six monitor controls and 12 groups.
+        const size_t mix = 52 * 29 + 26 * 2 + 2;
+        QCOMPARE(all.size(), mix + 6 + 12);
+        for (size_t i = 0; i < all.size(); ++i)
+            QVERIFY2(isMixControl(all[i].id.kind) == (i < mix), toPath(all[i].id).c_str());
     }
 
     void badPaths_data()
@@ -117,7 +167,10 @@ private slots:
                "/input/1/send/2/", "/input/1/send/0/level", "/input/1/send/x/level",
                "/input/1/send/2/mute", "/input/1/send/2/level/x", "/output/1/mute",
                "/output/1/solo", "/output/1/send/1/level", "/output/1/pan", "/master/link",
-               "/master/1/mute", "/master", "/other/1/mute", "/Input/1/mute", " /input/1/mute" })
+               "/master/1/mute", "/master", "/other/1/mute", "/Input/1/mute", " /input/1/mute",
+               "/group/fader/5", "/group/fader/0", "/group/fader", "/group/fader/1/", "/group/link/1",
+               "/group", "/talkback/1", "/talkback", "/talkback/on/1", "/master/dim/1",
+               "/master/dimlevel", "/input/1/dim" })
             QTest::addRow("'%s'", path) << QByteArray(path);
     }
     void badPaths()
@@ -155,6 +208,12 @@ private slots:
         add("master with a row", { MuteMaster, Playback });
         add("master with a channel", { SoloMaster, Input, 1 });
         add("master with a pair", { MuteMaster, Input, 0, 1 });
+        add("dim with a row", { Dim, Output });
+        add("talkback with a channel", { Talkback, Input, 1 });
+        add("group 5", { FaderGroup, Input, 4 });
+        add("group -1", { SoloGroup, Input, -1 });
+        add("group with a row", { MuteGroup, Playback, 0 });
+        add("group with a pair", { MuteGroup, Input, 0, 1 });
     }
     void invalidIds()
     {
@@ -178,8 +237,12 @@ private slots:
             double expected = 0.0;
             if (c.id.kind == SendPan)
                 expected = c.id.ch % 2;
-            else if (c.id.kind == OutputLevel || c.id.kind == MuteMaster || c.id.kind == SoloMaster)
+            else if (c.id.kind == OutputLevel || c.id.kind == MuteMaster || c.id.kind == SoloMaster
+                     || c.id.kind == TalkbackLevel || c.id.kind == FaderGroup || c.id.kind == MuteGroup
+                     || c.id.kind == SoloGroup)
                 expected = 1.0;
+            else if (c.id.kind == DimLevel)
+                expected = 0.1;
             QVERIFY2(c.value == expected, toPath(c.id).c_str());
             QVERIFY2(m.get(c.id) == c.value, toPath(c.id).c_str());
         }
@@ -683,6 +746,323 @@ private slots:
         m.adopt([](int src, int dst) { return src == 26 + 3 && dst == 9 ? 16384 : 0; });
         QCOMPARE(value(m, { SendLevel, Playback, 1, 2 }), 0.5);
         QCOMPARE(gain(m, 26 + 3, 9), 16384);
+    }
+
+    // --- Old values
+
+    void changesHoldTheValueBefore()
+    {
+        Mixer m = mixer();
+        std::map<std::string, double> model = byPath(m.all());
+        // Follows the changes: each must start from the value we know.
+        const auto follow = [&](const std::vector<Change> &changes, size_t count) {
+            if (changes.size() != count)
+                return false;
+            for (const Change &c : changes) {
+                if (model.at(toPath(c.id)) != c.before || c.before == c.value)
+                    return false;
+                model[toPath(c.id)] = c.value;
+            }
+            return model == byPath(m.all());
+        };
+        QVERIFY(follow(m.set({ SendLevel, Input, 2, 0 }, 0.5), 1));
+        QVERIFY(follow(m.set({ SendLevel, Input, 2, 0 }, 0.75), 1));
+        QVERIFY(follow(m.set({ SendLevel, Input, 3, 0 }, 0.25), 1));
+        QVERIFY(follow(m.set({ OutputLevel, Output, 2 }, 0.5), 1));
+        QVERIFY(follow(m.set({ Dim }, 1.0), 1));
+        QVERIFY(follow(m.set({ DimLevel }, 0.3), 1));
+        QVERIFY(follow(m.set({ FaderGroup, Input, 1 }, 0.0), 1));
+        QVERIFY(follow(m.set({ Link, Input, 3 }, 1.0), 3));
+        QVERIFY(follow(m.set({ Link, Output, 3 }, 1.0), 3));
+        QVERIFY(follow(m.set({ SendLevel, Input, 3, 0 }, 1.0), 2));
+        QVERIFY(follow(m.set({ SendPan, Input, 2, 0 }, 0.25), 2));
+        QVERIFY(follow(m.set({ Mute, Input, 2 }, 1.0), 2));
+        const SendState saved = m.send(Input, 2, 0).value();
+        QVERIFY(follow(m.setCell(Input, 2, 0, 0.1), 4));
+        QVERIFY(follow(m.restore(Input, 2, 0, saved).value(), 4));
+        QVERIFY(follow(m.set({ Link, Input, 2 }, 0.0), 2));
+    }
+
+    // --- Roles and monitor switches
+
+    void monitorControls()
+    {
+        for (const Layout &layout : { *layoutFor(CardType::H9652, Speed::Single), Layout{} }) {
+            Mixer m(layout);
+            // Not mistaken for a control of the first strips.
+            m.set({ Link, Input, 0 }, 1.0);
+            for (Kind kind : { Dim, Mono, SpeakerB, Talkback }) {
+                QCOMPARE(m.set({ kind }, 0.7).size(), size_t(1));
+                QCOMPARE(value(m, { kind }), 1.0);
+            }
+            for (Kind kind : { DimLevel, TalkbackLevel }) {
+                QCOMPARE(m.set({ kind }, 0.25).size(), size_t(1));
+                QCOMPARE(value(m, { kind }), 0.25);
+                m.set({ kind }, 5.0);
+                QCOMPARE(value(m, { kind }), 1.0);
+                m.set({ kind }, -5.0);
+                QCOMPARE(value(m, { kind }), 0.0);
+                QVERIFY(m.set({ kind }, kNan).empty());
+            }
+            for (Kind kind : { FaderGroup, MuteGroup, SoloGroup }) {
+                for (int group = 0; group < 4; ++group) {
+                    QCOMPARE(m.set({ kind, Input, group }, 0.0).size(), size_t(1));
+                    for (int other = 0; other < 4; ++other)
+                        QCOMPARE(value(m, { kind, Input, other }), other > group ? 1.0 : 0.0);
+                }
+            }
+            QVERIFY(m.store({ Dim }, 0.0));
+            QCOMPARE(value(m, { Dim }), 0.0);
+        }
+        QCOMPARE(Mixer(Layout{}).all().size(), size_t(2 + 6 + 12));
+    }
+
+    void rolesAreChecked()
+    {
+        Mixer m = mixer();
+        QVERIFY(m.roles() == Roles{});
+        QVERIFY(!m.setRoles({}));
+        QVERIFY(m.setRoles({ 0, 12, { 1, 2, 3, 4 }, 25 }));
+        QVERIFY(m.roles() == (Roles{ 0, 12, { 1, 2, 3, 4 }, 25 }));
+        QVERIFY(!m.setRoles({ 0, 12, { 1, 2, 3, 4 }, 25 }));
+        QVERIFY(m.setRoles({ 13, -2, { 13, 99, 5, -7 }, 26 }));
+        QVERIFY(m.roles() == (Roles{ -1, -1, { -1, -1, 5, -1 }, -1 }));
+        // The first one wins. An input may have the number of a pair.
+        QVERIFY(m.setRoles({ 3, 3, { 3, 5, 5, 6 }, 3 }));
+        QVERIFY(m.roles() == (Roles{ 3, -1, { -1, 5, -1, 6 }, 3 }));
+        QVERIFY(!m.setRoles({ 3, 3, { 3, 5, 5, 6 }, 3 }));
+        Mixer none{ Layout{} };
+        QVERIFY(!none.setRoles({ 0, 1, { 2, 3, 4, 5 }, 0 }));
+        QVERIFY(none.roles() == Roles{});
+    }
+
+    void mono()
+    {
+        Mixer m = monitorMixer();
+        m.set({ SendLevel, Input, 2, 0 }, 0.8);
+        m.set({ SendPan, Input, 2, 0 }, 0.5);
+        m.set({ SendLevel, Input, 2, 5 }, 1.0);
+        const Matrix before = matrix(m);
+        QCOMPARE(gain(m, 0, 0), 32768);
+        QCOMPARE(gain(m, 0, 1), 0);
+        QCOMPARE(gain(m, 1, 0), 0);
+        QCOMPARE(gain(m, 1, 1), 32768);
+        m.set({ Mono }, 1.0);
+        for (int src : { 0, 1 })
+            for (int dst : { 0, 1 })
+                QCOMPARE(gain(m, src, dst), 16384);
+        QCOMPARE(gain(m, 2, 0), before.at({ 2, 0 })); // centred: as it was
+        QCOMPARE(gain(m, 2, 1), before.at({ 2, 1 }));
+        QVERIFY(onlyPairsDiffer(before, matrix(m), { 0 }));
+        // Each side keeps its own output level.
+        m.set({ OutputLevel, Output, 1 }, 0.5);
+        QCOMPARE(gain(m, 0, 0), 16384);
+        QCOMPARE(gain(m, 0, 1), 8192);
+        m.set({ Mute, Input, 0 }, 1.0);
+        QCOMPARE(gain(m, 0, 0), 0);
+    }
+
+    void dim()
+    {
+        Mixer m = monitorMixer();
+        m.set({ SendLevel, Input, 0, 5 }, 1.0);
+        const Matrix before = matrix(m);
+        m.set({ Dim }, 1.0);
+        QCOMPARE(gain(m, 0, 0), 3277);
+        QCOMPARE(gain(m, 1, 1), 3277);
+        QVERIFY(onlyPairsDiffer(before, matrix(m), { 0 }));
+        m.set({ Talkback }, 1.0);
+        QCOMPARE(gain(m, 0, 0), 3277); // not twice
+        m.set({ Dim }, 0.0);
+        QCOMPARE(gain(m, 0, 0), 3277);
+        m.set({ DimLevel }, 0.5);
+        QCOMPARE(gain(m, 0, 0), 16384);
+        m.set({ OutputLevel, Output, 0 }, 0.5);
+        QCOMPARE(gain(m, 0, 0), 8192);
+        m.set({ Mono }, 1.0);
+        QCOMPARE(gain(m, 0, 0), 4096);
+        m.set({ DimLevel }, 0.0);
+        QCOMPARE(gain(m, 0, 0), 0);
+        m.set({ Mono }, 0.0);
+        m.set({ Talkback }, 0.0);
+        QCOMPARE(gain(m, 0, 0), 16384);
+    }
+
+    void speakerB()
+    {
+        Mixer m = monitorMixer();
+        m.set({ SendLevel, Input, 0, 1 }, 1.0); // to B itself: never heard
+        m.set({ SendLevel, Input, 5, 1 }, 2.0);
+        m.set({ SendLevel, Input, 0, 5 }, 1.0);
+        for (int src = 0; src < 52; ++src)
+            for (int dst : { 2, 3 })
+                QCOMPARE(gain(m, src, dst), 0);
+        QCOMPARE(gain(m, 0, 0), 32768);
+        const Matrix toMain = matrix(m);
+
+        m.set({ SpeakerB }, 1.0);
+        for (int src = 0; src < 52; ++src)
+            for (int dst : { 0, 1 }) {
+                QCOMPARE(gain(m, src, dst), 0);
+                QCOMPARE(gain(m, src, 2 + dst), toMain.at({ src, dst }));
+            }
+        QVERIFY(onlyPairsDiffer(toMain, matrix(m), { 0, 1 }));
+        m.set({ OutputLevel, Output, 0 }, 0.25); // Main's own does not count
+        m.set({ OutputLevel, Output, 2 }, 0.5);
+        QCOMPARE(gain(m, 0, 2), 16384);
+        QCOMPARE(gain(m, 1, 3), 32768);
+        m.set({ Dim }, 1.0);
+        QCOMPARE(gain(m, 0, 2), 1638);
+        QCOMPARE(gain(m, 1, 3), 3277);
+        m.set({ Mono }, 1.0);
+        QCOMPARE(gain(m, 0, 2), 819);
+        QCOMPARE(gain(m, 0, 3), 1638);
+        QCOMPARE(gain(m, 0, 0), 0);
+        m.set({ Mute, Input, 0 }, 1.0);
+        QCOMPARE(gain(m, 0, 2), 0);
+    }
+
+    void speakerBNeedsBothPairs()
+    {
+        Mixer m = monitorMixer();
+        m.set({ SendLevel, Input, 0, 1 }, 1.0);
+        m.setRoles({ .main = 0 });
+        const Matrix plain = matrix(m);
+        QCOMPARE(gain(m, 0, 2), 32768);
+        m.set({ SpeakerB }, 1.0);
+        QVERIFY(matrix(m) == plain); // Main plays on
+        m.setRoles({ .speakerB = 1 });
+        m.set({ Dim }, 1.0);
+        m.set({ Mono }, 1.0);
+        QVERIFY(matrix(m) == plain);
+        m.set({ SpeakerB }, 0.0);
+        QVERIFY(matrix(m) == plain);
+    }
+
+    void talkback()
+    {
+        Mixer m = monitorMixer();
+        m.setRoles({ 0, 1, { 12, 7, -1, -1 }, 25 });
+        m.set({ SendLevel, Input, 25, 0 }, 1.0);
+        m.set({ SendLevel, Input, 24, 12 }, 1.0);
+        m.set({ SendLevel, Input, 25, 5 }, 1.0);
+        const Matrix off = matrix(m);
+        QCOMPARE(gain(m, 25, 24), 0);
+        m.set({ Talkback }, 1.0);
+        for (int dst : { 24, 25, 14, 15 })
+            QCOMPARE(gain(m, 25, dst), 32768);
+        QCOMPARE(gain(m, 25, 1), 3277); // as any other source to Main
+        QCOMPARE(gain(m, 25, 11), 32768);
+        QCOMPARE(gain(m, 24, 24), 32768); // the phones' own mix goes on
+        QVERIFY(onlyPairsDiffer(off, matrix(m), { 0, 7, 12 }));
+
+        m.set({ OutputLevel, Output, 24 }, 0.5);
+        m.set({ TalkbackLevel }, 0.5);
+        QCOMPARE(gain(m, 25, 24), 8192);
+        QCOMPARE(gain(m, 25, 25), 16384);
+        // Its own gain counts where it is larger, on each side.
+        m.set({ SendLevel, Input, 25, 12 }, 0.75);
+        QCOMPARE(gain(m, 25, 24), 8192);
+        QCOMPARE(gain(m, 25, 25), 24576);
+
+        // Mute and solo silence its own gains, not the talkback.
+        m.set({ Mute, Input, 25 }, 1.0);
+        QCOMPARE(gain(m, 25, 24), 8192);
+        QCOMPARE(gain(m, 25, 25), 16384);
+        QCOMPARE(gain(m, 25, 1), 0);
+        QCOMPARE(gain(m, 25, 11), 0);
+        m.set({ Mute, Input, 25 }, 0.0);
+        m.set({ Solo, Playback, 0 }, 1.0);
+        QCOMPARE(gain(m, 25, 25), 16384);
+        QCOMPARE(gain(m, 24, 24), 0);
+        QCOMPARE(gain(m, 25, 1), 0);
+
+        // Without Main there is no dim, without an input nobody talks.
+        m.set({ Solo, Playback, 0 }, 0.0);
+        m.setRoles({ .phones = { 12, -1, -1, -1 }, .talkInput = 25 });
+        QCOMPARE(gain(m, 25, 24), 8192);
+        QCOMPARE(gain(m, 0, 0), 32768);
+        m.setRoles({ .main = 0, .phones = { 12, -1, -1, -1 } });
+        QCOMPARE(gain(m, 25, 24), 0);
+        QCOMPARE(gain(m, 0, 0), 3277);
+    }
+
+    // Strip and pair numbers are not the card's.
+    void talkbackUsesHardwareNumbering()
+    {
+        Mixer m = mixer(CardType::Aio);
+        m.setRoles({ .phones = { 7, -1, -1, -1 }, .talkInput = 2 });
+        m.set({ Talkback }, 1.0);
+        const int src = m.layout().inputs[2].hw;
+        const OutputPair phones = m.layout().pairs[7];
+        for (const GainWrite &g : m.gains())
+            QCOMPARE(g.value, g.src == src && (g.dst == phones.hwLeft || g.dst == phones.hwRight) ? 32768 : 0);
+    }
+
+    // The rules of gains() without roles, written out once more.
+    void switchesDoNothingWithoutRoles()
+    {
+        Mixer m = randomMixer(1);
+        for (Kind kind : { Dim, Mono, SpeakerB, Talkback })
+            m.set({ kind }, 1.0);
+        const Matrix gains = matrix(m);
+        for (Row row : { Input, Playback })
+            for (int ch = 0; ch < 26; ++ch)
+                for (int out = 0; out < 26; ++out) {
+                    const double level = m.audible(row, ch)
+                        ? m.cell(row, ch, out) * value(m, { OutputLevel, Output, out }) : 0.0;
+                    const int src = (row == Playback ? 26 : 0) + ch;
+                    QVERIFY(std::abs(gains.at({ src, out }) - std::min(level * 32768, 65535.0)) <= 0.5001);
+                }
+    }
+
+    void adoptWithRoles_data()
+    {
+        QTest::addColumn<bool>("playingB");
+        QTest::newRow("B plays") << true;
+        QTest::newRow("B is silent") << false;
+    }
+    void adoptWithRoles()
+    {
+        QFETCH(bool, playingB);
+        Mixer m = randomMixer(2);
+        const Roles roles{ 0, 1, { 12, -1, -1, -1 }, 25 };
+        m.setRoles(roles);
+        for (Kind kind : { Dim, Mono, Talkback })
+            m.set({ kind }, 1.0);
+        m.set({ SpeakerB }, playingB);
+        m.set({ DimLevel }, 0.3);
+        m.set({ TalkbackLevel }, 0.6);
+        m.set({ MuteGroup, Input, 2 }, 0.0);
+        const Matrix card = matrix(m);
+
+        m.set({ SpeakerB }, 1.0); // whatever it says itself
+        m.adopt([&](int src, int dst) { return card.at({ src, dst }); });
+        const Matrix now = matrix(m);
+        for (const auto &[cell, gain] : card)
+            QVERIFY2(std::abs(now.at(cell) - gain) <= 1,
+                     qPrintable(QString("%1 to %2").arg(cell.first).arg(cell.second)));
+        for (Kind kind : { Dim, Mono, SpeakerB, Talkback })
+            QCOMPARE(value(m, { kind }), 0.0);
+        QCOMPARE(value(m, { DimLevel }), 0.3);
+        QCOMPARE(value(m, { TalkbackLevel }), 0.6);
+        QCOMPARE(value(m, { MuteGroup, Input, 2 }), 0.0);
+        QCOMPARE(value(m, { MuteGroup, Input, 1 }), 1.0);
+        Roles expected = roles;
+        if (playingB)
+            expected.speakerB = -1;
+        QVERIFY(m.roles() == expected);
+    }
+
+    // One side of one source is enough to be heard.
+    void adoptLooksAtAllOfSpeakerB()
+    {
+        for (const auto &[playing, src] : { std::pair(2, 0), std::pair(3, 51) }) {
+            Mixer m = monitorMixer();
+            m.adopt([&](int s, int dst) { return s == src && dst == playing ? 1 : 0; });
+            QCOMPARE(m.roles().speakerB, -1);
+            QCOMPARE(gain(m, src, playing), 1);
+        }
     }
 };
 
