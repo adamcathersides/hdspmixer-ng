@@ -96,9 +96,10 @@ bool SimCard::readMeters(const Layout &layout, Meters &meters)
             rms += std::pow(meters.rms[i] * gain, 2);
         }
         const size_t at = inputs + playbacks + o;
-        meters.over[at] = std::sqrt(peak) > 1.0;
+        // The louder, the longer: up to 15 samples in a row, as the card counts them.
+        meters.over[at] = uint8_t(std::clamp(std::ceil((std::sqrt(peak) - 1.0) * 20.0), 0.0, 15.0));
         meters.peak[at] = float(std::min(std::sqrt(peak), 1.0));
-        meters.rms[at] = float(std::min(std::sqrt(rms), 1.0));
+        meters.rms[at] = outputRms_ ? float(std::min(std::sqrt(rms), 1.0)) : meters.peak[at];
     }
     return true;
 }

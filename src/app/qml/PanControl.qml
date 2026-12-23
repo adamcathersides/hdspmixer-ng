@@ -75,24 +75,24 @@ T.Control {
 
     component Marker: Rectangle {
         property real at
-        x: Math.round(1 + at * (root.width - 2 - width))
-        y: 1
-        width: 5
-        height: root.height - 2
-        radius: 2
-        color: root.accent
+        x: Math.round(y + at * (root.width - 2 * y - width))
+        y: Theme.corner(1) // as far from every edge
+        width: Theme.panMark.a > 0 ? 4 : 5
+        height: root.height - 2 * y
+        radius: Theme.corner(2)
+        color: Theme.panMark.a > 0 ? Theme.panMark : root.accent
     }
 
     Rectangle {
         anchors.fill: parent
-        radius: 3
+        radius: Theme.corner(3)
         color: Theme.well
     }
     Rectangle {
         x: Math.round((parent.width - 1) / 2)
-        y: 3
+        y: Theme.square ? parent.height - 4 : 3
         width: 1
-        height: parent.height - 6
+        height: Theme.square ? 4 : parent.height - 6
         color: Theme.line
     }
     Rectangle {
@@ -100,7 +100,7 @@ T.Control {
         y: 4
         width: Math.abs(first.x - second.x)
         height: parent.height - 8
-        color: root.accent
+        color: Theme.panMark.a > 0 ? Theme.panMark : root.accent
         opacity: 0.35
         visible: root.stereo
     }

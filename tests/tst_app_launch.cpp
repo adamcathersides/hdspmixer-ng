@@ -5,6 +5,7 @@
 // here gets its arguments from simArguments(), hdspmixer-ng is only ever run by
 // runApp(), which passes --sim, and systemctl is always a script of ours. What
 // launchPlan says about the real card is looked at, and never carried out.
+#include "app/look.h"
 #include "app/qml_types.h"
 #include "app/service_launcher.h"
 #include "app/window_memory.h"
@@ -511,6 +512,8 @@ private slots:
             MixerForeign::instance = &app.client;
             LauncherForeign::instance = &app.launcher;
             WindowMemory memory(world.path("config/window.ini"));
+            Look look(world.path("config/window.ini"));
+            Look::instance = &look;
             QElapsedTimer time;
             time.start();
             app.launcher.start();
@@ -518,6 +521,7 @@ private slots:
             engine.setInitialProperties({ { "memory", QVariant::fromValue(&memory) } });
             engine.loadFromModule("Hdspmixer", "Main");
             QCOMPARE(engine.rootObjects().size(), 1);
+            QCOMPARE(engine.singletonInstance<Look *>("Hdspmixer", "Look"), &look);
             auto *const window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
             // It is there before the service is.
             QVERIFY(window->isVisible());
@@ -589,6 +593,30 @@ private slots:
                  QStringList({ "hdspmixer-ng-sim.sock", "hdspmixer-ng-sim.sock.lock" }));
         QCOMPARE(world.calls("bin/systemctl"), QByteArrayList());
         QCOMPARE(world.calls("bin/hdspmixerd"), QByteArrayList()); // the one beside it is used
+    }
+
+    // Not to ask about starting at login, either. The one that it would find is
+    // ours, and would say that there is something to ask.
+    void simulationNeverRunsSystemctl_data()
+    {
+        QTest::addColumn<bool>("ownSocket");
+        QTest::newRow("usual socket") << false;
+        QTest::newRow("another socket") << true;
+    }
+    void simulationNeverRunsSystemctl()
+    {
+        QFETCH(bool, ownSocket);
+        World world;
+        world.script("bin/systemctl", "[ \"$2\" = show ] && echo loaded || echo disabled");
+        const QString socket = ownSocket ? world.socket() : servicePlaces(true).socket;
+        Terminal terminal;
+        terminal.runApp(ownSocket ? QStringList{ "--socket", socket } : QStringList());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(socket), 5000);
+        MixerClient client(socket);
+        QTRY_VERIFY(client.connected());
+        QTest::qWait(1500); // the window is connected long before
+        QVERIFY(!terminal.ended());
+        QCOMPARE(world.calls("bin/systemctl"), QByteArrayList());
     }
 
     void twoProgramsAtOnce()

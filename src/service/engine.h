@@ -9,6 +9,7 @@
 #include "core/groups.h"
 #include "core/history.h"
 #include "core/mixer.h"
+#include "core/origins.h"
 #include "service/channel_groups.h"
 #include "service/snapshots.h"
 #include "service/store.h"
@@ -49,9 +50,9 @@ public:
     // another mixer is running. Until then there are no controls. What was adopted
     // because there is none is saved, unless it is silence.
     // Later, a warning says while another mixer is running. If that has changed
-    // gains by the time it ends, another warning stays until they are read, or are
-    // as before. Until then nothing is restored: the user has not decided yet
-    // which mix is the right one. So each speed takes over what the card plays.
+    // gains by the time it ends, another warning stays until they are as before.
+    // Until then only the next start, or the card being lost and found, restores the
+    // mix. If the speed changes, the new one takes over what the card plays.
     //
     // If the speed changes while we run, all is silenced that the new layout has no
     // controls for: the mix that needed it is saved by then. Not if the speed has no
@@ -61,10 +62,12 @@ public:
     // role away belong to each speed's mix: what is adopted has them in its gains
     // already. Talkback carries over to a speed with a mix, but is off after a start.
     // It ends before gains are adopted, and at the end. If we know what the card
-    // holds, that and all other pending changes are sent first; else what is there is
-    // adopted as it is. Only in the first case can a speed without a mix keep the
+    // holds, that and all other pending changes are sent first; else only the
+    // microphone is closed, see closeTalk, and the rest is adopted as it is. Only in the first case can a speed without a mix keep the
     // switches, and Main's and Speaker B's output levels: see
-    // Mixer::adoptKeepingSwitches.
+    // Mixer::adoptKeepingSwitches. The other output levels are kept in any case, from
+    // the speed before or, if that lacks the output, from a saved mix: talkback must
+    // not get louder in the phones.
     // Known limits: until the next visit to that speed, gains that its layout has no
     // controls for do not follow the switches. And where they are not kept, they are
     // in the gains, so using them at one speed can still make the other jump.
@@ -76,7 +79,7 @@ public:
     Speed speed() const { return speed_; }
     Expansion expansion() const { return expansion_; }
 
-    // origin is passed on to the signal. Edits that change nothing, and those
+    // origin says who asks, see core/origins.h, and is passed on to the signal. Edits that change nothing, and those
     // of unknown controls, are ignored. Dim, mono and the Speaker B switch go to the
     // saved mixes of the other speeds as well.
     // Edits of one gesture have the same number, not 0, and are undone together.
@@ -85,8 +88,19 @@ public:
     // alone: the others are not to make the jump back to the hand. Without a number
     // there is no telling, and they do make it.
     void set(const ParamId &, double value, int origin, qint64 edit = 0);
+    // The gesture starts with the control at this value, as far as the hand knows.
+    // Changes nothing, but counts as if the gesture had set it: see set.
+    void hold(const ParamId &, double value, int origin, qint64 edit);
     void setCell(Row, int ch, int outCh, double gain, int origin, qint64 edit = 0);
     void restoreSend(Row, int ch, int pair, const SendState &, int origin, qint64 edit = 0);
+
+    // Talkback belongs to those who hold it, by their origins: it is on while anybody
+    // does. The microphone must not stay open for somebody who is gone, so whoever
+    // holds it has to release it then. If it ends by itself or by set, nobody holds it
+    // any more, and it has to be held again.
+    void holdTalk(int holder); // without strips there is no talkback, and nothing to hold
+    void releaseTalk(int holder); // changes nothing while somebody else holds it
+    bool holdsTalk(int holder) const;
 
     // Give the mix controls exactly their earlier or later values. The origin of
     // changed is 0, so that whoever asked is told, too.
@@ -105,11 +119,13 @@ public:
     int activeSnapshot() const { return snapshots_.active(); }
     // Whether a mix control has changed since
     bool snapshotModified() const { return snapshots_.modified(); }
-    // For the present speed; those of the others stay. Ignored without a mix.
-    void storeSnapshot(int slot);
-    // Ignored if there is none for the present speed, or no mix yet that it could
-    // replace. One step for undo. The origin of changed is 0.
-    void recallSnapshot(int slot);
+    // For the present speed; those of the others stay. False, and ignored, without a
+    // mix.
+    bool storeSnapshot(int slot);
+    // False, and ignored, if there is none for the present speed, or no mix yet that it
+    // could replace; true even if the mix is like that already. One step for undo. The
+    // origin of changed is 0.
+    bool recallSnapshot(int slot);
     void renameSnapshot(int slot, const QString &); // empty restores the default name
     void clearSnapshot(int slot); // for all speeds, and the name
 
@@ -119,12 +135,11 @@ public:
     // Takes the role from its present pair, and the pair's present role; None only
     // does the latter. Roles are for all speeds. Ignored if there is no such pair, or
     // if it has that role here.
+    // A dimmed output that is no longer Main or Speaker B stays as quiet as it is: its
+    // own level becomes the dimmed one, also in the mixes of the other speeds. As undo
+    // would bring the old level back, the history ends then.
     void setRole(int pair, Role);
     void setTalkInput(int input); // -1 for none
-
-    // Replaces the current speed's mix with the card's gains; names stay, and roles
-    // as Mixer::adopt says. Ignored while the card is absent.
-    void readFromCard();
 
     bool cardPresent() const { return cardPresent_; }
     QStringList warnings() const;
@@ -161,11 +176,14 @@ private:
     // cannot be told now.
     std::optional<bool> cardWasChanged();
     void showChangedLevels();
-    void showOtherMixer();
+
+    bool talks() const { return mixer_.get({ Kind::Talkback }) == 1.0; }
+    std::set<int> talkHolders_; // out of date while talkback is off
 
     bool knowsTheCard() const; // as far as we know when we last looked for the other mixer
-    void prepareAdoption();
     void changeSpeed(bool gainsLost);
+    // The present one, or that in a saved mix; 1 if none has the output.
+    double lastOutputLevel(const Mixer &previous, const std::string &id) const;
     bool hasSavedMix() const; // for the card's present speed
     void enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches);
     struct CardGains {
@@ -173,15 +191,25 @@ private:
         Mixer mixer; // what we make of them
     };
     // All of the layout's, or nothing
-    std::optional<CardGains> readGains(bool keepSwitches = false);
+    std::optional<CardGains> readGains(Sync how);
+    Sync seededBy_ = Sync::Adopt; // how the gains were read that the writer started with
     std::optional<std::vector<GainWrite>> readRest(); // those of rest_, likewise
     bool syncWithCard(); // true if it adopted the card's gains
     void flush();
+    void silenceTied();
+
+    std::map<std::pair<int, int>, int> gainsWithoutTalk() const; // by crosspoint
+    void noteTalk();
+    void forgetClosedTalk();
+    // Takes the gains that Talk has opened back at the card, and nothing else, whoever
+    // else changes gains and whatever the layout. Never makes one louder. Without all,
+    // leaves those alone that flush sees to. Tries again until it is done.
+    void closeTalk(bool all);
 
     // What the user has changed: adds it to the history as well.
     void reportEdit(const std::vector<Change> &, int origin, qint64 edit);
     bool mayMoveGroups(const ParamId &, int origin, qint64 edit) const;
-    void rememberGesture(const ParamId &, int origin, qint64 edit);
+    void rememberGesture(const ParamId &, double value, int origin, qint64 edit);
     void showHistory(); // emits historyChanged if it has
     void forgetHistory(); // and the balance of the groups
     // Sets each control by itself. Returns what has changed.
@@ -219,6 +247,10 @@ private:
     // never while another mixer runs.
     std::vector<GainWrite> rest_;
 
+    // The crosspoints that Talk has opened at the card and that are not known to be
+    // closed again, with the gains they have without it.
+    std::vector<GainWrite> talkGains_;
+
     QJsonObject speeds_; // as saved; out of date for the current speed
     QJsonObject names_;  // by "<row>/<channel id>"
     QJsonObject roles_;  // "<row>/<channel id>" by role, a pair's left channel
@@ -231,7 +263,7 @@ private:
     QElapsedTimer clock_;                  // for the history
     qint64 recalls_ = 0;
     GroupBalance balance_;
-    // A gesture's control, and the value it gave that last.
+    // A gesture's control, and the value it gave that last, or found it at.
     struct Gesture {
         int origin;
         qint64 edit;
@@ -248,7 +280,7 @@ private:
     bool keepPrevious_ = false; // copy the saved file before overwriting it
     std::map<Warning, QString> warnings_;
 
-    QTimer flushTimer_, retryTimer_, saveTimer_, otherMixerTimer_;
+    QTimer flushTimer_, retryTimer_, saveTimer_, otherMixerTimer_, talkTimer_;
     QElapsedTimer firstUnsaved_; // since the save timer was first started
 };
 
