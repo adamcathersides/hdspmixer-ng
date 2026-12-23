@@ -327,12 +327,15 @@ FocusScope {
     // Brings it into view, if it came by keyboard or is a field to type in.
     function revealFocus() {
         focusIsNew = false;
-        const shown = (focusItem as T.Control)?.visualFocus || focusItem instanceof TextInput;
-        const strip = shown ? stripAround(focusItem) : null;
-        if (!strip)
+        if (!(focusItem as T.Control)?.visualFocus && !(focusItem instanceof TextInput))
             return;
-        const row = rows[strip.row];
-        reveal((strip.strip.channel >> 1) * (pairWidth + Theme.pairGap), pairWidth, row.y + scrollY, row.height);
+        const place = placeOf(focusItem);
+        const row = place ? rows[place.row] : focusItem.parent as MixerRow; // a row's header
+        if (!row)
+            return;
+        // A header is beside the strips, wherever those are scrolled to.
+        const x = place ? (place.channel >> 1) * (pairWidth + Theme.pairGap) : scrollX;
+        reveal(x, place ? pairWidth : 0, row.y + scrollY, row.height);
     }
 
     // Left and right go to the next strip, up and down through one strip's
