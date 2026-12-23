@@ -273,24 +273,22 @@ Each `beginEdit`..`endEdit` is one edit number, counted from 1; an edit outside 
 - [ ] **Step 1:** Describe in the README's plain style what is new, the shortcuts, what Speaker B does to its outputs, that snapshots belong to a sample rate range, and that after an update the service has to be stopped once. Update "State of the project" and "Still to come". Claim nothing as tested on a card that was not.
 - [ ] **Step 2:** Commit `docs: control room, snapshots, groups and undo`.
 
-### Task 11: One mixer at a time (after Task 7, before Task 8)
+### Task 11: Remove "Read from card" (after Task 7, before Task 8)
 
-The user's decision: the old hdspmixer and this one are never meant to run together, so "Read from card" goes. What stays is a warning, and a way back to the user's mix.
+The user's decision: the old hdspmixer and this one are never meant to run together, so "Read from card" goes, and nothing takes its place.
 
 **Files:** Modify `src/service/engine.{h,cpp}`, `src/service/server.{h,cpp}`, `src/ipc/messages.{h,cpp}`, `src/client/mixer_client.{h,cpp}`, `src/app/qml/{StatusBar,Main}.qml`, `README.md`; Test: the matching ones
 
-**Interfaces, produces:** `void Engine::restoreMix()` in place of `readFromCard`; request `{"t":"restoreMix"}` in place of `readCard`; `Mixer.restoreMix()` and the property `levelsChanged` (bool) in QML. `Status` and the state message carry `"levelsChanged"`.
+- `Engine::readFromCard`, the request `readCard`, `Mixer.readFromCard()`, the button and its question go, with everything that served only them and their tests.
+- The warnings stay, without a button. While the old mixer runs: "The old hdspmixer is running. Close it: the two overwrite each other's levels." After it has changed levels and ended: "The old hdspmixer has changed levels on the card. Restart the mixer service to put your mix back."
+- A restart then does put the saved mix back, also if the service had started beside the old mixer. Nothing is restored by itself while the service runs, and an edit made meanwhile writes only what it changes, as now.
+- Adoption at a first start and at a first visit to a sample rate stays as it is.
+- The README says the same, briefly, and how to restart the service.
 
-- `levelsChanged` is true once the old mixer has ended and the card holds other gains than ours. The warning then reads "The old hdspmixer has changed levels on the card." with one button, "Put my mix back", at the place of the old one. There is no other permanent button.
-- `restoreMix` writes the user's mix to the card: the saved one if the service adopted beside the old mixer and has not saved that, else the present one, with its switches; Talkback off. It does nothing while the old mixer runs or the card is absent. The warning goes. History is cleared only if the shown mix is replaced.
-- Nothing is restored without that click. An edit made meanwhile writes only what it changes, as now.
-- While the old mixer runs the warning is "The old hdspmixer is running. Close it: the two overwrite each other's levels."
-- Adoption at a first start and at a first visit to a sample rate stays as it is. Everything that served only `readFromCard` goes, with its tests.
-
-- [ ] **Step 1: Write failing tests** for each line above, on the simulated card, checking every write; saved mix intact in each case, also over a restart.
+- [ ] **Step 1: Write or change tests** for the lines above, on the simulated card, checking every write; the saved mix stays intact in each case.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Whole suite. Expected: PASS.
-- [ ] **Step 5:** Commit `replace "Read from card" with "Put my mix back"`.
+- [ ] **Step 5:** Commit `remove "Read from card"`.
 
 After the final review the controller tries the new version on the real card, with the user's agreement: gains before and after the switch must be identical, with no writes.
