@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The C++ types behind the user interface.
 #include "app/levels.h"
+#include "app/look.h"
 #include "app/meter_ballistics.h"
 #include "app/meter_item.h"
 #include "app/strip_data.h"
+#include "app/window_memory.h"
 #include "core/gain.h"
 #include "ipc/messages.h"
 
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include <cmath>
@@ -32,6 +35,7 @@ void near(double actual, double expected, double margin = 1e-6)
 struct MeterRig {
     static constexpr int kMeters = 78;
     MeterStore store;
+    Look look{ {} };
     QQuickWindow window;
     std::vector<MeterItem *> meters;
     std::vector<float> peak = std::vector<float>(kMeters), rms = peak;
@@ -46,6 +50,7 @@ struct MeterRig {
             meter->setX(i * 10);
             meter->setSize({ 9, 206 });
             meter->setIndex(i);
+            meter->setLook(&look);
             meter->setSource(&store);
             meters.push_back(meter);
         }
@@ -54,6 +59,19 @@ struct MeterRig {
         QTest::qWait(100);
     }
     void send() { store.acceptFrame(encodeMeters(peak, rms, over)); }
+    // To every meter the same, from now on.
+    void play(double peakDb, double rmsDb)
+    {
+        std::fill(peak.begin(), peak.end(), float(dbToLevel(peakDb)));
+        std::fill(rms.begin(), rms.end(), float(dbToLevel(rmsDb)));
+        send();
+    }
+    void silence()
+    {
+        std::fill(peak.begin(), peak.end(), 0.0f);
+        rms = peak;
+        send();
+    }
     int paints() const
     {
         int sum = 0;
@@ -136,28 +154,32 @@ private slots:
     void ballistics_data()
     {
         QTest::addColumn<int>("framesPerSecond");
-        for (int rate : { 5, 60, 144, 1000 })
-            QTest::addRow("%d", rate) << rate;
+        QTest::addColumn<double>("fall");
+        for (int rate : { 5, 30, 60, 144, 1000 })
+            for (double fall : { 8.3, 15.0, 23.7 })
+                QTest::addRow("%d, %.1f dB/s", rate, fall) << rate << fall;
     }
     void ballistics()
     {
         QFETCH(int, framesPerSecond);
+        QFETCH(double, fall);
+        const MeterStyle style{ .fallDb = fall, .holdSeconds = 1 };
         MeterBallistics meter;
-        meter.advance(0.8, 0.9, 1.0 / framesPerSecond, 60);
+        meter.advance(0.8, 0.9, 1.0 / framesPerSecond, style);
         QCOMPARE(meter.bar, 0.8); // up at once
         QCOMPARE(meter.hold, 0.9);
         const auto pass = [&](double seconds) {
             for (int i = 0; i < std::lround(seconds * framesPerSecond); ++i)
-                meter.advance(0, 0, 1.0 / framesPerSecond, 60);
+                meter.advance(0, 0, 1.0 / framesPerSecond, style);
         };
         pass(1);
-        near(meter.bar, 0.8 - 27.0 / 60);
+        near(meter.bar, 0.8 - fall / 60);
         near(meter.hold, 0.9);
-        pass(1); // half a second after the hold ends
-        near(meter.bar, 0);
-        near(meter.hold, 0.9 - 0.5 * 30 / 60);
+        pass(1); // after the hold
+        near(meter.bar, std::max(0.0, 0.8 - 2 * fall / 60));
+        near(meter.hold, 0.9 - fall / 60);
         QVERIFY(!meter.settled(0, 0));
-        pass(2);
+        pass(8);
         QVERIFY(meter.settled(0, 0));
     }
 
@@ -286,6 +308,358 @@ private slots:
         QTRY_COMPARE(rig.meters[0]->drawn().bar, 200);
         rig.meters[0]->setIndex(1);
         QTRY_COMPARE(rig.meters[0]->drawn(), MeterItem::Drawn{});
+    }
+
+    // --- What the user chose
+
+    void lookDefaults()
+    {
+        const Look look({});
+        QCOMPARE(look.meterShows(), "both");
+        QCOMPARE(look.meterRange(), 60);
+        QCOMPARE(look.meterFall(), "fast");
+        QCOMPARE(look.meterHold(), 1.5);
+        QCOMPARE(look.meterRmsPlus3(), false);
+        QCOMPARE(look.meterSegments(), false);
+        QCOMPARE(look.overSamples(), 1);
+        QCOMPARE(look.overHold(), "click");
+    }
+
+    void lookSurvivesARestart()
+    {
+        const QTemporaryDir dir;
+        const QString file = dir.filePath("window.ini");
+        const QVariantMap chosen{
+            { "meterShows", "peak" },    { "meterRange", 90 },      { "meterFall", "slow" },
+            { "meterHold", -1.0 },       { "meterRmsPlus3", true }, { "meterSegments", true },
+            { "overSamples", 15 },       { "overHold", "3" },
+        };
+        {
+            WindowMemory memory(file);
+            Look look(file);
+            memory.setProperty("size", QSize(700, 500));
+            emit memory.changed();
+            for (const auto &[name, value] : chosen.asKeyValueRange())
+                QVERIFY(look.setProperty(name.toLatin1(), value));
+        }
+        WindowMemory memory(file);
+        QCOMPARE(memory.property("size").toSize(), QSize(700, 500));
+        Look look(file);
+        for (const auto &[name, value] : chosen.asKeyValueRange())
+            QCOMPARE(look.property(name.toLatin1()), value);
+        QSignalSpy changed(&look, &Look::changed);
+        look.resetMeters();
+        QCOMPARE(changed.count(), 1);
+        for (const auto &[name, value] : chosen.asKeyValueRange())
+            QCOMPARE(look.property(name.toLatin1()), Look({}).property(name.toLatin1()));
+        look.resetMeters();
+        QCOMPARE(changed.count(), 1);
+    }
+
+    // One bad value costs only itself.
+    void damagedLook_data()
+    {
+        QTest::addColumn<QByteArray>("line");
+        QTest::addColumn<QByteArray>("name");
+        for (const char *line :
+             { "meterShows=loud", "meterShows=", "meterRange=50", "meterRange=-60", "meterRange=x",
+               "meterFall=8.3", "meterHold=2", "meterHold=nan", "meterHold=forever",
+               "meterRmsPlus3=perhaps", "meterSegments=2", "overSamples=0", "overSamples=16",
+               "overSamples=99999999999", "overHold=5", "overHold=1, 2", "meterRange=@Size(1 2)",
+               "meterHold=@Variant(\\0\\xff)" }) {
+            const QByteArray bytes(line);
+            QTest::newRow(line) << bytes << bytes.left(bytes.indexOf('='));
+        }
+    }
+    void damagedLook()
+    {
+        QFETCH(QByteArray, line);
+        QFETCH(QByteArray, name);
+        const QTemporaryDir dir;
+        const QString path = dir.filePath("window.ini");
+        QFile file(path);
+        QVERIFY(file.open(QFile::WriteOnly));
+        const QByteArray good = name == "meterFall" ? "meterShows=rms" : "meterFall=medium";
+        file.write("[General]\n" + line + '\n' + good + '\n');
+        file.close();
+        const Look look(path);
+        QCOMPARE(look.property(name), Look({}).property(name));
+        QCOMPARE(name == "meterFall" ? look.meterShows() : look.meterFall(),
+                 name == "meterFall" ? "rms" : "medium");
+    }
+    void damagedFile()
+    {
+        const QTemporaryDir dir;
+        const QString path = dir.filePath("window.ini");
+        QFile file(path);
+        QVERIFY(file.open(QFile::WriteOnly));
+        file.write(QByteArray("\0\xff[[[\n=\nmeterRange\n]", 21));
+        file.close();
+        const Look look(path);
+        QCOMPARE(look.meterRange(), 60);
+        QCOMPARE(look.meterShows(), "both");
+    }
+
+    void unknownValueBecomesTheDefault()
+    {
+        Look look({});
+        look.setMeterRange(90);
+        look.setMeterRange(70);
+        QCOMPARE(look.meterRange(), 60);
+        look.setMeterShows("peak");
+        look.setMeterShows("nothing");
+        QCOMPARE(look.meterShows(), "both");
+        look.setMeterHold(NAN);
+        QCOMPARE(look.meterHold(), 1.5);
+    }
+
+    void whatMetersShow()
+    {
+        MeterRig rig;
+        rig.play(-15, -30);
+        const auto drawn = [&] { return rig.meters[3]->drawn(); };
+        const MeterItem::Drawn both{ 100, 150, false }, peak{ 150, 0, false }, rms{ 100, 0, false };
+        QTRY_COMPARE(drawn(), both);
+        rig.look.setMeterShows("peak");
+        QTRY_COMPARE(drawn(), peak);
+        rig.look.setMeterShows("rms");
+        QTRY_COMPARE(drawn(), rms);
+        rig.look.setMeterShows("both");
+        QTRY_COMPARE(drawn(), both);
+    }
+
+    void ranges()
+    {
+        MeterRig rig;
+        rig.play(-10, -20);
+        for (const auto &[range, bar, hold] :
+             { std::tuple(40, 100, 150), std::tuple(90, 156, 178), std::tuple(60, 133, 167) }) {
+            rig.look.setMeterRange(range);
+            QTRY_COMPARE(rig.meters[0]->drawn(), (MeterItem::Drawn{ bar, hold, false }));
+        }
+    }
+
+    // Shown, a peak keeps its level when the range changes.
+    void heldPeakInAnotherRange()
+    {
+        MeterRig rig;
+        rig.look.setMeterHold(5);
+        rig.play(-10, -20);
+        QTRY_COMPARE(rig.meters[0]->drawn().hold, 167);
+        rig.silence();
+        rig.look.setMeterRange(40);
+        QTRY_COMPARE(rig.meters[0]->drawn().hold, 150);
+        rig.look.setMeterRange(90);
+        QTRY_COMPARE(rig.meters[0]->drawn().hold, 178);
+    }
+
+    void fallTakesItsTime()
+    {
+        MeterRig rig;
+        rig.look.setMeterFall("slow");
+        rig.look.setMeterHold(0);
+        rig.play(0, 0);
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, 200);
+        QElapsedTimer time;
+        time.start();
+        rig.silence();
+        QTest::qWait(1000);
+        const double fallen = (200 - rig.meters[0]->drawn().bar) * 60 / 200.0;
+        const double seconds = double(time.elapsed()) / 1000;
+        QVERIFY2(fallen > 5 && fallen < 8.3 * seconds + 0.5, qPrintable(QString::number(fallen)));
+        // Without a hold, the peak falls together with the bar.
+        QVERIFY(std::abs(rig.meters[0]->drawn().hold - rig.meters[0]->drawn().bar) <= 1);
+    }
+
+    void rmsPlus3()
+    {
+        MeterRig rig;
+        rig.play(0, 20 * std::log10(std::sqrt(0.5))); // a sine at full scale
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, 190);
+        rig.look.setMeterRmsPlus3(true);
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, 200);
+        QCOMPARE(rig.meters[0]->drawn().hold, 200);
+        rig.play(0, 0);
+        QTest::qWait(50);
+        QCOMPARE(rig.meters[0]->drawn().bar, 200);
+        // Peaks are as they were, and silence stays silence.
+        rig.look.setMeterShows("peak");
+        rig.play(-15, -30);
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, 150);
+        rig.look.setMeterShows("rms");
+        rig.silence();
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, 0);
+    }
+
+    void peaksHeldUntilClicked()
+    {
+        MeterRig rig;
+        rig.look.setMeterHold(-1);
+        rig.look.setMeterFall("fast");
+        rig.store.setHoldPeaks(true);
+        rig.play(-15, -30);
+        QTRY_COMPARE(rig.meters[0]->drawn().hold, 150);
+        rig.silence();
+        QTRY_COMPARE_WITH_TIMEOUT(rig.meters[0]->drawn().bar, 0, 3000);
+        QTest::qWait(1700); // longer than the usual hold
+        QCOMPARE(rig.meters[0]->drawn().hold, 150);
+        // At rest, with the lines standing.
+        QSignalSpy frames(&rig.window, &QQuickWindow::afterAnimating);
+        rig.send();
+        QTest::qWait(50);
+        QCOMPARE(frames.count(), 0);
+        // Another channel and back: it is the channel's peak, not the meter's.
+        rig.meters[0]->setIndex(-1);
+        QTRY_COMPARE(rig.meters[0]->drawn().hold, 0);
+        rig.meters[0]->setIndex(0);
+        QTRY_COMPARE(rig.meters[0]->drawn().hold, 150);
+        const int before = rig.paints();
+        rig.store.clearHeld();
+        QTRY_COMPARE(rig.meters[7]->drawn().hold, 0);
+        QTest::qWait(50);
+        QCOMPARE(rig.paints(), before + MeterRig::kMeters); // no fall
+    }
+
+    void clickEndsATimedHold()
+    {
+        MeterRig rig;
+        rig.look.setMeterHold(5);
+        rig.play(-15, -30);
+        QTRY_COMPARE(rig.meters[0]->drawn().hold, 150);
+        rig.play(-30, -30);
+        QTest::qWait(50);
+        QCOMPARE(rig.meters[0]->drawn().hold, 150);
+        rig.store.clearHeld();
+        QTest::qWait(50);
+        QCOMPARE(rig.meters[0]->drawn().hold, 100); // to what plays now
+    }
+
+    // Each setting, once with sound and once in silence.
+    void aSettingRepaintsOnce()
+    {
+        MeterRig rig;
+        for (bool sound : { true, false }) {
+            rig.look.resetMeters();
+            if (sound)
+                rig.play(-15, -30);
+            else
+                rig.silence();
+            QTest::qWait(sound ? 100 : 4500);
+            QSignalSpy frames(&rig.window, &QQuickWindow::afterAnimating);
+            const std::initializer_list<std::pair<const char *, QVariant>> settings{
+                { "meterShows", "rms" }, { "meterRmsPlus3", true }, { "meterRmsPlus3", false },
+                { "meterShows", "peak" }, { "meterShows", "both" }, { "meterRange", 90 },
+                { "meterRange", 40 },     { "meterFall", "slow" },  { "meterHold", 5 },
+                { "meterSegments", true }, { "meterSegments", false },
+            };
+            for (const auto &[name, value] : settings) {
+                const int before = rig.paints();
+                rig.look.setProperty(name, value);
+                QTest::qWait(60);
+                QVERIFY2(rig.paints() == before + MeterRig::kMeters,
+                         qPrintable(QStringLiteral("%1: %2").arg(name).arg(rig.paints() - before)));
+            }
+            frames.clear();
+            const int before = rig.paints();
+            rig.look.setOverSamples(4); // nothing to draw anew
+            rig.send();
+            QTest::qWait(60);
+            QCOMPARE(rig.paints(), before);
+            QCOMPARE(frames.count(), 0);
+        }
+    }
+
+    // --- Segments
+
+    void segments_data()
+    {
+        QTest::addColumn<double>("ratio");
+        for (double ratio : { 1.0, 1.25, 1.5, 1.75, 2.0, 3.0 })
+            QTest::addRow("%g", ratio) << ratio;
+    }
+    void segments()
+    {
+        QFETCH(double, ratio);
+        for (int length = 1; length < 1600; ++length) {
+            const MeterSegments s = MeterSegments::of(length, ratio);
+            QVERIFY(s.gap >= 1 && s.height > s.gap);
+            QVERIFY(s.length() <= length);
+            QVERIFY(length - s.length() < s.height + s.gap); // as many as fit
+            QCOMPARE(s.top(0), 0);
+            for (int lit = 1; lit <= s.count; ++lit)
+                QCOMPARE(s.top(lit), lit * s.height + (lit - 1) * s.gap);
+            QCOMPARE(s.lit(0.0), 0);
+            QCOMPARE(s.lit(1.0), s.count);
+        }
+    }
+
+    void segmentedBar()
+    {
+        MeterRig rig;
+        rig.look.setMeterSegments(true);
+        rig.play(-15.3, -30.3);
+        const MeterSegments s = MeterSegments::of(200, 1);
+        const MeterItem::Drawn expected{ s.top(25), s.top(37), false }; // of 50
+        QTRY_COMPARE(rig.meters[0]->drawn(), expected);
+        // A change within a segment draws nothing.
+        QTest::qWait(50);
+        const int before = rig.paints();
+        rig.play(-15.25, -30.25);
+        QTest::qWait(50);
+        QCOMPARE(rig.paints(), before);
+        rig.play(0, 0);
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, s.length());
+    }
+
+    // What is on the screen, pixel by pixel. Run it with QT_QUICK_BACKEND=rhi
+    // QSG_RHI_BACKEND=opengl, and with QT_SCALE_FACTOR=1.25 and 2.
+    void segmentPixels()
+    {
+        MeterRig rig;
+        if (rig.window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software)
+            QSKIP("Qt's software renderer draws no meters.");
+        rig.over[0] = 1;
+        rig.play(-300, 0); // no line
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, rig.meters[1]->drawn().bar);
+        // The offscreen platform shows only the lower left part of a scaled window.
+        constexpr int kBottom = 900;
+        rig.window.resize(rig.window.width(), kBottom);
+        for (int i = 0; i < 6; ++i) // where a row or the scrolling may put it
+            rig.meters[size_t(i)]->setY(kBottom - 206 - i);
+        QTest::qWait(100);
+        const QImage smooth = rig.window.grabWindow();
+        rig.look.setMeterSegments(true);
+        QTRY_COMPARE(rig.meters[0]->drawn().bar, MeterSegments::of(int(200 * smooth.devicePixelRatio()),
+                                                                   smooth.devicePixelRatio()).length());
+        QTest::qWait(100);
+        const QImage image = rig.window.grabWindow();
+        const double ratio = image.devicePixelRatio();
+        const QColor well(0x15171a);
+        for (int i = 0; i < 6; ++i) {
+            // From the bottom: runs of lit and of dark pixels.
+            const int x = int((i * 10 + 4) * ratio);
+            std::vector<int> runs;
+            bool dark = false;
+            const int bottom = int(std::floor((kBottom - i) * ratio)) - 2;
+            for (int y = bottom; y > bottom - int(200 * ratio); --y) {
+                const bool now = image.pixelColor(x, y) == well;
+                if (runs.empty() || now != dark)
+                    runs.push_back(0);
+                ++runs.back();
+                dark = now;
+                if (now)
+                    continue;
+                const QColor a = image.pixelColor(x, y), b = smooth.pixelColor(x, y);
+                const int off = std::max({ std::abs(a.red() - b.red()), std::abs(a.green() - b.green()),
+                                           std::abs(a.blue() - b.blue()) });
+                QVERIFY2(off <= 12, qPrintable(QStringLiteral("%1 for %2 at %3")
+                                                   .arg(a.name(), b.name()).arg(y)));
+            }
+            const MeterSegments s = MeterSegments::of(int(200 * ratio), ratio);
+            QVERIFY(int(runs.size()) >= 2 * s.count - 1);
+            for (int run = 1; run < 2 * s.count - 1; ++run)
+                QCOMPARE(runs[size_t(run)], run % 2 ? s.gap : s.height);
+        }
     }
 
     void colours()

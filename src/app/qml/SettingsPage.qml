@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+
+// What the user can choose about the window. It lies over the right side, so that
+// one sees at once what a choice does.
+FocusScope {
+    id: root
+
+    property bool open: false
+    property bool usable: true // closes when it no longer is
+    property color accent: Theme.ink
+    property Item opener: null // the button
+    property Item view: null // what has the focus when there is no page
+    property bool byButton: false
+
+    function toggle() {
+        open ? close() : show();
+    }
+    function show() {
+        byButton = opener !== null && opener.activeFocus;
+        open = true;
+        const first = shows.current;
+        first?.forceActiveFocus(Qt.ShortcutFocusReason);
+    }
+    function close() {
+        if (!open)
+            return;
+        // Not if the focus is in the mixer already. Also while the page is hidden.
+        if (focus)
+            (byButton ? opener : view)?.forceActiveFocus(Qt.OtherFocusReason);
+        open = false;
+    }
+    onUsableChanged: if (!usable) close()
+
+    width: 320
+    enabled: open
+    visible: opacity > 0
+    opacity: open ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: Theme.transition } }
+
+    // --- Parts
+
+    component Part: Column {
+        property alias title: heading.text
+        width: parent.width
+        spacing: 12
+        Label {
+            id: heading
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading
+            Accessible.name: text
+        }
+    }
+
+    // One of several values. Left and right go through them.
+    component Choice: Column {
+        id: choice
+
+        property string title
+        property string setting // of Look
+        property list<var> options // value, text, perhaps tip
+        readonly property Item current: buttons.count > 0 ? buttons.itemAt(options.findIndex(option => option.value === Look[setting])) : null
+
+        function step(by: int) {
+            const to = buttons.itemAt(options.findIndex(option => option.value === Look[setting]) + by) as ToggleButton;
+            if (!to)
+                return;
+            to.forceActiveFocus(Qt.TabFocusReason);
+            to.activated();
+        }
+
+        width: parent.width
+        spacing: 4
+        opacity: enabled ? 1 : 0.4
+
+        Label {
+            color: Theme.dim
+            text: choice.title
+        }
+        Rectangle {
+            width: parent.width
+            height: 32
+            radius: 6
+            color: Theme.well
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 3
+                spacing: 2
+                Keys.onLeftPressed: choice.step(-1)
+                Keys.onRightPressed: choice.step(1)
+
+                Repeater {
+                    id: buttons
+                    model: choice.options
+                    ToggleButton {
+                        required property var modelData
+                        objectName: choice.setting + "=" + modelData.value
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        accent: root.accent
+                        plain: true
+                        on: Look[choice.setting] === modelData.value
+                        focusPolicy: on || activeFocus ? Qt.StrongFocus : Qt.ClickFocus // one stop for Tab
+                        text: modelData.text
+                        tip: modelData.tip ?? ""
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: choice.title + ": " + text
+                        onActivated: Look[choice.setting] = modelData.value
+                    }
+                }
+            }
+        }
+    }
+
+    component Switch: MasterSwitch {
+        property string setting // of Look
+        objectName: setting
+        x: -10 // its text is in line with the others
+        width: parent.width + 20
+        plain: true
+        onColor: "transparent"
+        opacity: enabled ? 1 : 0.4
+        accent: root.accent
+        count: 1
+        holdingColor: root.accent
+        on: Look[setting]
+        Accessible.name: text
+        onActivated: Look[setting] = !on
+    }
+
+    component Step: Rectangle {
+        id: step
+        property string sign
+        property bool active: false
+        width: 28
+        height: 28
+        radius: 3
+        color: active ? Theme.popup : Theme.raised
+        Label {
+            anchors.centerIn: parent
+            font.weight: Font.DemiBold
+            color: step.enabled ? Theme.ink : Theme.faint
+            text: step.sign
+        }
+    }
+
+    component Action: ToggleButton {
+        implicitHeight: 28
+        opacity: enabled ? 1 : 0.4
+        accent: root.accent
+        Accessible.role: Accessible.Button
+        Accessible.checkable: false
+    }
+
+    // --- The page
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.strip
+        Rectangle {
+            width: 1
+            height: parent.height
+            color: Theme.line
+        }
+    }
+    // Nothing gets through to what is below.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: {}
+    }
+
+    Label {
+        x: 16
+        height: 44
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 19
+        font.weight: Font.DemiBold
+        text: qsTr("Settings")
+    }
+    Action {
+        objectName: "closeSettings"
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        y: 8
+        text: qsTr("Close")
+        onActivated: root.close()
+    }
+
+    Flickable {
+        id: flick
+
+        // Brings what the keyboard is on into view.
+        readonly property Item focusItem: root.activeFocus ? root.Window.activeFocusItem : null
+        onFocusItemChanged: {
+            if (!focusItem || !parts.contains(parts.mapFromItem(focusItem, 1, 1)))
+                return;
+            const top = focusItem.mapToItem(parts, 0, 0).y;
+            contentY = Math.max(0, Math.min(Math.max(contentY, top + focusItem.height + 12 - height), top - 28));
+        }
+
+        anchors.fill: parent
+        anchors.topMargin: 44
+        contentHeight: parts.height + 20
+        clip: true
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        T.ScrollBar.vertical: ScrollHandle {}
+
+        Column {
+            id: parts
+            x: 16
+            y: 4
+            width: flick.width - 32
+            spacing: 24
+
+            Part {
+                title: qsTr("Meters")
+
+                Choice {
+                    id: shows
+                    title: qsTr("Show")
+                    setting: "meterShows"
+                    options: [
+                        { value: "both", text: qsTr("RMS and peak"), tip: qsTr("A bar for the RMS level, a line for the peak") },
+                        { value: "peak", text: qsTr("Peak") },
+                        { value: "rms", text: qsTr("RMS") }
+                    ]
+                }
+                Choice {
+                    title: qsTr("Range")
+                    setting: "meterRange"
+                    options: [40, 60, 90].map(range => ({ value: range, text: qsTr("%1 dB").arg(range) }))
+                }
+                Choice {
+                    title: qsTr("Fall")
+                    setting: "meterFall"
+                    options: [
+                        { value: "slow", text: qsTr("Slow"), tip: qsTr("8.3 dB per second") },
+                        { value: "medium", text: qsTr("Medium"), tip: qsTr("15 dB per second") },
+                        { value: "fast", text: qsTr("Fast"), tip: qsTr("23.7 dB per second") }
+                    ]
+                }
+                Choice {
+                    title: qsTr("Hold the peak line")
+                    setting: "meterHold"
+                    enabled: Look.meterShows === "both"
+                    options: [
+                        { value: 0, text: qsTr("Off") },
+                        { value: 1.5, text: qsTr("1.5 s") },
+                        { value: 5, text: qsTr("5 s") },
+                        { value: -1, text: qsTr("Until clicked"), tip: qsTr("Click any meter to clear them all") }
+                    ]
+                }
+                Choice {
+                    title: qsTr("Hold the over light")
+                    setting: "overHold"
+                    options: [
+                        { value: "3", text: qsTr("3 s") },
+                        { value: "click", text: qsTr("Until clicked"), tip: qsTr("Click any meter to clear them all") }
+                    ]
+                }
+                Item {
+                    width: parent.width
+                    height: 28
+
+                    Label {
+                        id: overLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.dim
+                        text: qsTr("Full-scale samples for an over")
+                    }
+                    T.SpinBox {
+                        id: over
+                        objectName: "overSamples"
+
+                        anchors.right: parent.right
+                        width: 92
+                        height: 28
+                        from: 1
+                        to: 15
+                        value: Look.overSamples
+                        focusPolicy: Qt.StrongFocus
+                        onValueModified: {
+                            Look.overSamples = value;
+                            value = Qt.binding(() => Look.overSamples); // moving it has ended that
+                        }
+                        Accessible.name: overLabel.text
+                        background: Rectangle {
+                            radius: 3
+                            color: Theme.well
+                            FocusRing {
+                                accent: root.accent
+                                visible: over.visualFocus
+                            }
+                        }
+                        contentItem: Label {
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            font.weight: Font.DemiBold
+                            text: over.displayText
+                        }
+                        down.indicator: Step {
+                            sign: "\u2212"
+                            enabled: over.value > over.from
+                            active: over.down.hovered || over.down.pressed
+                        }
+                        up.indicator: Step {
+                            x: over.width - width
+                            sign: "+"
+                            enabled: over.value < over.to
+                            active: over.up.hovered || over.up.pressed
+                        }
+                    }
+                }
+                Column {
+                    width: parent.width
+                    Switch {
+                        setting: "meterSegments"
+                        text: qsTr("Segments")
+                    }
+                    Switch {
+                        setting: "meterRmsPlus3"
+                        enabled: Look.meterShows !== "peak"
+                        text: qsTr("RMS +3 dB")
+                        tip: qsTr("A sine at full scale then reads 0 dB")
+                    }
+                }
+                Row {
+                    spacing: 6
+                    Action {
+                        objectName: "clearHeld"
+                        text: qsTr("Clear peaks and overs")
+                        onActivated: Mixer.meters.clearHeld()
+                    }
+                    Action {
+                        objectName: "defaults"
+                        enabled: !Look.metersAreDefault
+                        text: qsTr("Back to defaults")
+                        onActivated: {
+                            const reason = focusReason;
+                            Look.resetMeters(); // disables this button
+                            shows.current.forceActiveFocus(reason);
+                        }
+                    }
+                }
+            }
+            LoginSetting {
+                width: parent.width
+                accent: root.accent
+                open: root.open
+            }
+        }
+    }
+}

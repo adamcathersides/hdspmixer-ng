@@ -81,6 +81,10 @@ Window {
         value: root.visible && root.visibility !== Window.Minimized && !root.matrixShown
     }
 
+    Binding { target: Mixer.meters; property: "overSamples"; value: Look.overSamples }
+    Binding { target: Mixer.meters; property: "overHoldMs"; value: Look.overHold === "3" ? 3000 : 0 }
+    Binding { target: Mixer.meters; property: "holdPeaks"; value: Look.meterHold < 0 }
+
     // In the matrix, digits are levels.
     Shortcut { sequence: "1"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(0) }
     Shortcut { sequence: "2"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(1) }
@@ -99,10 +103,37 @@ Window {
         autoRepeat: false
         onActivated: root.showMatrix(!root.matrixShown)
     }
+    Shortcut {
+        sequence: "Ctrl+,"
+        enabled: root.ready
+        autoRepeat: false
+        onActivated: settings.toggle()
+    }
+
+    // First, so that Shift+Tab goes there from the top.
+    LoginQuestion {
+        id: loginQuestion
+        objectName: "loginQuestion"
+        z: 1
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        ready: root.ready
+        accent: mixer.accent
+        view: root.matrixShown ? matrix : mixer
+    }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        // If nothing that has the focus wants it.
+        Keys.onEscapePressed: event => {
+            event.accepted = settings.open || loginQuestion.visible;
+            if (settings.open)
+                settings.close();
+            else if (!event.isAutoRepeat)
+                loginQuestion.refuse();
+        }
 
         Item {
             Layout.fillWidth: true
@@ -143,6 +174,13 @@ Window {
                         matrix: root.matrixShown
                         onChosen: matrix => root.showMatrix(matrix)
                     }
+                    SettingsButton {
+                        id: settingsButton
+                        objectName: "settings"
+                        accent: mixer.accent
+                        on: settings.open
+                        onActivated: settings.toggle()
+                    }
                 }
 
                 // Both always have their size, so that each keeps its scroll position.
@@ -164,6 +202,16 @@ Window {
                         anchors.fill: parent
                         visible: root.matrixShown
                         enabled: root.ready && visible
+                    }
+                    SettingsPage {
+                        id: settings
+                        objectName: "settingsPage"
+                        anchors.right: parent.right
+                        height: parent.height
+                        accent: mixer.accent
+                        usable: root.ready
+                        opener: settingsButton
+                        view: root.matrixShown ? matrix : mixer
                     }
                 }
             }

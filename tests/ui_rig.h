@@ -2,11 +2,13 @@
 // The real service on a simulated card, in this process, with a client on it.
 #pragma once
 
+#include "app/login_start.h"
 #include "app/qml_types.h"
 #include "app/service_launcher.h"
 #include "app/window_memory.h"
 #include "card/sim_card.h"
 #include "client/mixer_client.h"
+#include "fake_systemctl.h"
 #include "madi_card.h"
 #include "service/engine.h"
 #include "service/server.h"
@@ -42,6 +44,7 @@ public:
     {
         MixerForeign::instance = &client_;
         LauncherForeign::instance = &launcher_;
+        LoginStart::instance = &loginStart_;
         // Tests wait for the end of one, so it is shorter than usual. But a busy
         // machine must manage two clicks in this time.
         QGuiApplication::styleHints()->setMouseDoubleClickInterval(200);
@@ -92,6 +95,17 @@ public:
             qFatal("%s", qPrintable(file.errorString()));
         file.write("#!/bin/sh\n" + script.toUtf8() + '\n');
         file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    // A systemd of ours that knows the unit; see FakeSystemctl.
+    Q_INVOKABLE void putSystemd(const QString &state, const QString &script = {}) { systemctl_.put(state, script); }
+    Q_INVOKABLE void setUnitState(const QString &state) { systemctl_.setState(state); }
+    Q_INVOKABLE QStringList systemdCalls() const { return systemctl_.calls(); }
+    Q_INVOKABLE QStringList systemdChanges() const { return systemctl_.changes(); }
+    // As at first: there is none, and the user was never asked.
+    Q_INVOKABLE void clearSystemd()
+    {
+        systemctl_.clear();
+        loginStart_.refresh();
     }
     Q_INVOKABLE void setOtherMixer(bool running) { otherMixer_ = running; }
     // As the old mixer would.
@@ -176,6 +190,8 @@ private:
     bool otherMixer_ = false;
     MixerClient client_;
     ServiceLauncher launcher_;
+    FakeSystemctl systemctl_;
+    LoginStart loginStart_{ systemctl_.program(), systemctl_.settingsFile() };
 };
 
 } // namespace hdsp
