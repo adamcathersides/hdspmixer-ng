@@ -22,11 +22,6 @@
 namespace hdsp {
 namespace {
 
-constexpr QRgb kEmpty = 0xff282c31;
-constexpr QColor kInk(0x0f, 0x11, 0x14), kSilencedInk(0xec, 0xea, 0xe4);
-// Of the hue in the weakest cell that is on; the rest comes with the level.
-constexpr double kWeakest = 0.38;
-
 constexpr QLatin1StringView kGlyphs("0123456789+-.");
 constexpr int kDigits = 10; // the first of them
 constexpr int kMaxText = 5; // "-96.3" is the longest
@@ -42,7 +37,7 @@ int byte(double v)
 } // namespace
 
 // Everything that cells show besides a colour, in one picture: the characters,
-// once dark and once light, and the hatching with a shade for the light ones.
+// once as usual and once for silenced cells, and the hatching with a shade for those.
 struct MatrixAtlas {
     QImage image;
     double ratio = 1.0; // device pixels per unit
@@ -53,7 +48,9 @@ struct MatrixAtlas {
 
     static constexpr double kMargin = 1.0; // around each character
 
-    MatrixAtlas(const QFont &font, QSizeF cellSize, double pixelRatio) : ratio(pixelRatio), cell(cellSize)
+    MatrixAtlas(const QFont &font, QSizeF cellSize, double pixelRatio,
+                const MatrixColors &colors)
+        : ratio(pixelRatio), cell(cellSize)
     {
         const QFontMetricsF metrics(font);
         const auto whole = [&](double v) { return std::round(v * ratio) / ratio; };
@@ -79,29 +76,30 @@ struct MatrixAtlas {
         QPainter painter(&image);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
         painter.setFont(font);
-        for (const bool light : { false, true }) {
-            painter.setPen(light ? kSilencedInk : kInk);
+        for (const bool silenced : { false, true }) {
+            painter.setPen(silenced ? colors.silencedInk : colors.ink);
             for (int i = 0; i < kGlyphs.size(); ++i)
                 painter.drawText(QPointF(i * glyphWidth + kMargin + (advances[size_t(i)] - widthOf(i)) / 2,
-                                         light * glyphHeight + baseline),
+                                         silenced * glyphHeight + baseline),
                                  QString(kGlyphs[i]));
         }
-        paintHatching(painter, metrics.horizontalAdvance(QStringLiteral("-00.0")), metrics.capHeight());
+        paintHatching(painter, colors, metrics.horizontalAdvance(QStringLiteral("-00.0")), metrics.capHeight());
     }
 
-    QRectF glyph(int index, bool light) const
+    QRectF glyph(int index, bool silenced) const
     {
-        return { index * glyphWidth, light * glyphHeight, glyphWidth, glyphHeight };
+        return { index * glyphWidth, silenced * glyphHeight, glyphWidth, glyphHeight };
     }
     QRectF hatching() const { return { QPointF(0, 2 * glyphHeight), cell }; }
 
 private:
-    void paintHatching(QPainter &painter, double textWidth, double textHeight) const
+    void paintHatching(QPainter &painter, const MatrixColors &colors, double textWidth,
+                       double textHeight) const
     {
         const QRectF area = hatching();
         painter.setClipRect(area);
         painter.translate(area.topLeft());
-        painter.setPen(QPen(QColor(0, 0, 0, 119), 3));
+        painter.setPen(QPen(colors.hatch, 3));
         const double w = cell.width(), h = cell.height();
         for (double x = -h; x < w + h; x += 6 * M_SQRT2)
             painter.drawLine(QPointF(x, -1), QPointF(x + h + 2, h + 1));
@@ -110,7 +108,7 @@ private:
         for (int i = 0; i < kSteps; ++i) { // softly
             const QRectF shade = QRectF((w - textWidth) / 2, (h - textHeight) / 2, textWidth, textHeight)
                                      .adjusted(i - 3, i - 4, 3 - i, 4 - i);
-            painter.setBrush(QColor(0, 0, 0, 34));
+            painter.setBrush(colors.shade);
             painter.drawRoundedRect(shade, 5, 5);
         }
     }
@@ -306,6 +304,16 @@ void MatrixItem::setHues(const QList<QColor> &hues)
     emit huesChanged();
 }
 
+void MatrixItem::setColors(MatrixColors *colors)
+{
+    if (colors == colors_)
+        return;
+    colors_ = colors;
+    atlasStale_ = true;
+    redrawAll();
+    emit colorsChanged();
+}
+
 // --- Where cells are
 
 namespace {
@@ -374,7 +382,7 @@ void MatrixItem::readLayout()
     inputs_ = int(layout.inputs.size());
     playbacks_ = int(layout.playbacks.size());
     columns_ = 2 * int(layout.pairs.size());
-    cells_.assign(size_t(rows() * columns_), Cell{ NAN, true, { kEmpty, QString(), false } });
+    cells_.assign(size_t(rows() * columns_), Cell{ NAN, true, {} });
     resizeToCells();
     setHover(-1, -1);
     redrawAll();
@@ -395,15 +403,20 @@ MatrixItem::Look MatrixItem::look(int row, int column) const
     return cells_[size_t(row * columns_ + column)].look;
 }
 
+QRgb MatrixItem::emptyFill() const
+{
+    return colors_ ? colors_->empty.rgb() : QRgb{};
+}
+
 QRgb MatrixItem::fillOf(int column, double gain) const
 {
-    if (hues_.isEmpty())
-        return kEmpty;
-    const QRgb hue = hues_[column / 2 % hues_.size()].rgb();
-    const double part = kWeakest + (1 - kWeakest) * std::min(1.0, levelToPos(gain) / levelToPos(1.0));
+    if (hues_.isEmpty() || !colors_)
+        return emptyFill();
+    const QRgb hue = hues_[column / 2 % hues_.size()].rgb(), weak = colors_->weak.rgb();
+    const double part = colors_->weakest
+        + (1 - colors_->weakest) * std::min(1.0, levelToPos(gain) / levelToPos(1.0));
     const auto mix = [&](int to, int from) { return byte(from + (to - from) * part); };
-    return qRgb(mix(qRed(hue), qRed(kEmpty)), mix(qGreen(hue), qGreen(kEmpty)),
-                mix(qBlue(hue), qBlue(kEmpty)));
+    return qRgb(mix(qRed(hue), qRed(weak)), mix(qGreen(hue), qGreen(weak)), mix(qBlue(hue), qBlue(weak)));
 }
 
 void MatrixItem::onData(const QList<int> &roles)
@@ -430,8 +443,8 @@ void MatrixItem::updatePolish()
 {
     if (!mixer_)
         return;
-    if (atlasStale_ && window()) {
-        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, window()->effectiveDevicePixelRatio());
+    if (atlasStale_ && window() && colors_) {
+        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, window()->effectiveDevicePixelRatio(), *colors_);
         atlasStale_ = false;
         allDirty_ = true;
     }
@@ -449,7 +462,7 @@ void MatrixItem::updatePolish()
             cell.gain = gain;
             cell.audible = audible;
             const Look look = isOn(gain) ? Look{ fillOf(column, gain), Levels::text(gain), !audible }
-                                         : Look{ kEmpty, QString(), false };
+                                         : Look{ emptyFill(), QString(), false };
             if (look == cell.look)
                 continue;
             cell.look = look;
@@ -465,7 +478,7 @@ QSGNode *MatrixItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     if (!isVisible())
         return old; // all that is dirty stays so until it is
     auto *node = static_cast<MatrixNode *>(old);
-    if (cells_.empty()) {
+    if (cells_.empty() || !colors_) {
         delete node;
         return nullptr;
     }
@@ -477,7 +490,7 @@ QSGNode *MatrixItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         node = new MatrixNode(int(cells_.size()));
     if (!atlas_ && !node->texts->hasAtlas())
         // The renderer has lost it, or it belonged to a node of another size.
-        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, window()->effectiveDevicePixelRatio());
+        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, window()->effectiveDevicePixelRatio(), *colors_);
     if (atlas_) {
         std::unique_ptr<QSGTexture> texture(window()->createTextureFromImage(atlas_->image));
         node->texts->setAtlas(std::move(atlas_), std::move(texture));

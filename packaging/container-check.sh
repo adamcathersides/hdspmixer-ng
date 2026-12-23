@@ -52,7 +52,7 @@ for file in /usr/bin/hdspmixer-ng /usr/bin/hdspmixerd /usr/lib/systemd/user/hdsp
     /usr/share/icons/hicolor/scalable/apps/hdspmixer-ng.svg; do
     [[ -f $file ]] || fail "$file is missing"
 done
-for licence in COPYING OFL.txt; do
+for licence in COPYING OFL.txt OFL-Liberation.txt; do
     file=$(grep "/$licence\$" /tmp/files) && [[ -s $file ]] || fail "$licence is missing"
 done
 grep -qx 'ExecStart=/usr/bin/hdspmixerd' /usr/lib/systemd/user/hdspmixerd.service || fail "the unit starts something else"

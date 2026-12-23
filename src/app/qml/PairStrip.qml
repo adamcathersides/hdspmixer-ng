@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 
@@ -12,11 +13,16 @@ Item {
     required property StripModel model
     property color mixAccent: Theme.ink // for inputs and playbacks
     property bool wheelAdjusts: true
+    property int badgeRoom: 0 // see Strip
+    property bool peakBoxes: false
+    // Whether its frame has room outside
+    readonly property bool framed: selected && Theme.selectedOutset > 0
+    readonly property string role: output ? left.role : ""
     readonly property bool output: row === 2
     readonly property color accent: output ? Theme.hue(index) : mixAccent
     readonly property bool selected: output && Mixer.selectedPair === index
     readonly property bool joined: left.linked && right.valid
-    signal menuRequested(Strip strip, real x, real y)
+    signal menuRequested(Strip strip, real x, real y, string part)
     // Whatever refers to these strips must let go of them: they will show other
     // channels.
     signal letGo
@@ -28,6 +34,10 @@ Item {
     function cancelEdits() {
         leftStrip.cancelEdits();
         rightStrip.cancelEdits();
+    }
+    function endDrags() {
+        leftStrip.endDrags();
+        rightStrip.endDrags();
     }
     // See Strip.focusedControl
     function focusedControl(): T.Control {
@@ -70,17 +80,30 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 6
+        radius: Theme.stripRadius
+        border.color: marked ? root.accent : Theme.stripLine
+        border.width: marked ? Theme.selectedLine : Theme.stripLine.a > 0 ? 1 : 0
+        readonly property bool marked: root.selected && Theme.selectedLine > 0 && !root.framed
         color: !root.output ? Theme.strip
-             : root.selected ? Qt.tint(Theme.strip, Qt.alpha(root.accent, 0.22)) : Theme.outputStrip
+             : root.selected ? Qt.tint(Theme.strip, Qt.alpha(root.accent, Theme.selectedTint)) : Theme.outputStrip
         Behavior on color { ColorAnimation { duration: Theme.transition } }
     }
     Rectangle {
         x: leftStrip.half
+        y: Theme.stripLine.a > 0 ? 1 : 0
         width: 1
-        height: parent.height
-        color: root.output ? Theme.outputsGround : Theme.ground
+        height: parent.height - 2 * y
+        color: root.output ? Theme.outputSplit : Theme.split
         visible: !root.joined
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -Theme.selectedOutset
+        color: "transparent"
+        border.color: root.accent
+        border.width: Theme.selectedLine
+        visible: root.framed
     }
 
     Strip {
@@ -93,13 +116,15 @@ Item {
         strip: left
         partner: right
         stereo: root.joined
-        partnerNameSize: root.joined ? Theme.fontSize : rightStrip.nameSize
+        badgeRoom: root.badgeRoom
+        peakBox: root.peakBoxes
+        partnerNameSize: root.joined ? Theme.controlFontSize : rightStrip.nameSize
         accent: root.accent
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts
         onPressed: root.select()
         onIdentityChanged: root.letGo()
-        onMenuRequested: (x, y) => root.menuRequested(leftStrip, x, y)
+        onMenuRequested: (x, y, part) => root.menuRequested(leftStrip, x, y, part)
     }
     Strip {
         id: rightStrip
@@ -111,13 +136,35 @@ Item {
         row: root.row
         strip: right
         partner: left
+        badgeRoom: root.badgeRoom
+        peakBox: root.peakBoxes
         partnerNameSize: leftStrip.nameSize
         accent: root.accent
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts
         onPressed: root.select()
         onIdentityChanged: root.letGo()
-        onMenuRequested: (x, y) => root.menuRequested(rightStrip, x, y)
+        onMenuRequested: (x, y, part) => root.menuRequested(rightStrip, x, y, part)
+    }
+
+    // A role is the pair's.
+    Loader {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.height - height - 6
+        active: root.role !== ""
+        sourceComponent: Row {
+            objectName: "badges"
+            spacing: 2
+            RoleBadge {
+                objectName: "roleBadge"
+                text: ({ "main": qsTr("Main"), "speakerB": qsTr("B") })[root.role] ?? qsTr("Ph %1").arg(root.role.slice(-1))
+            }
+            Loader {
+                active: root.role === "main"
+                visible: active
+                sourceComponent: MonitorLights { objectName: "lights" }
+            }
+        }
     }
 
     function select() {

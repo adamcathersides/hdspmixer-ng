@@ -16,6 +16,9 @@ Item {
     property bool wheelAdjusts: true
     readonly property int nameSize: name.fittingSize
     property int partnerNameSize: Theme.fontSize
+    property int badgeRoom: 0 // kept free at the bottom of an output
+    property bool peakBox: false
+    readonly property bool talks: strip.role === "talk" || stereo && partner.role === "talk"
     readonly property bool output: row === 2
     readonly property string levelPath: strip.path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/level"
     readonly property string panPath: strip.path + "/send/" + (Mixer.selectedPair + 1) + "/pan"
@@ -25,11 +28,24 @@ Item {
     // What it is called, for people who cannot see it.
     readonly property string title: name.text
     signal pressed
-    signal menuRequested(real x, real y)
+    signal menuRequested(real x, real y, string part) // see partAt
     signal identityChanged // it shows another channel
 
     // From top to bottom, for the keyboard.
     readonly property list<Item> controls: [select, name, pan, fader, level, mute, solo]
+
+    // What a menu there is about: "level", "pan", "mute" or "solo"
+    function partAt(x: real, y: real): string {
+        return partOf([pan, mute, solo].find(item => item.visible && item.contains(mapToItem(item, x, y))) ?? null);
+    }
+    function partOf(control: Item): string {
+        return control === pan ? "pan" : control === mute ? "mute" : control === solo ? "solo" : "level";
+    }
+    function pathOf(part: string, ofPartner = false): string {
+        const path = ofPartner ? partner.path : strip.path;
+        return part === "mute" || part === "solo" ? path + "/" + part
+             : path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/" + part;
+    }
 
     function editName() {
         name.edit();
@@ -45,6 +61,10 @@ Item {
     function cancelEdits() {
         name.cancel();
         level.cancel();
+        endDrags();
+    }
+    // What is being typed stays.
+    function endDrags() {
         fader.cancel();
         pan.cancel();
     }
@@ -81,24 +101,30 @@ Item {
     // --- Where things are
 
     readonly property int side: 5
-    readonly property int zoneTop: output ? 6 + 4 + 5 + 17 + 5 : 6 + 17 + 5 + 13 + 5
-    readonly property int zoneBottom: height - 6 - (output ? 0 : 21 + 5) - 17 - 5
-    readonly property int meterWidth: stereo ? Math.max(10, Math.min(12, Math.round(width * 0.09))) : Math.max(8, Math.min(12, Math.round(width * 0.13)))
-    readonly property int metersWidth: stereo ? 2 * meterWidth + 2 : meterWidth
-    readonly property int faderWidth: Math.min(46, stereo ? width / 2 - 16 : width - 17 - meterWidth)
+    // On a plate, the name of an output is above the line in its colour.
+    readonly property bool plate: Theme.plate !== null
+    readonly property int peakTop: !output ? 6 + 17 + 5 + 13 + 4 : plate ? 5 + 17 + 3 + 4 : 6 + 4 + 5 + 17 + 4
+    readonly property int zoneTop: peakTop + 1 + (peakBox ? 15 + 4 : 0)
+    readonly property int zoneBottom: height - 6 - (output ? badgeRoom : 21 + 5) - 17 - 5
+    readonly property int meterWidth: Theme.meterWidth > 0 ? Theme.meterWidth : grabBeside
+    // As wide as it would be in any theme, so that a fader is always as easy to grab.
+    readonly property int grabBeside: stereo ? Math.max(10, Math.min(12, Math.round(width * 0.09))) : Math.max(8, Math.min(12, Math.round(width * 0.13)))
+    readonly property int metersWidth: stereo ? 2 * meterWidth + Theme.meterGap : meterWidth
+    readonly property int faderWidth: Math.min(46, stereo ? width / 2 - 16 : width - 17 - grabBeside)
     // On a stereo strip, room below for the link button between level and L R.
-    readonly property int faderGap: stereo ? 26 : Math.min(12, Math.max(5, Math.round(width / 12)))
-    // The fader and its meters are centred as one.
-    readonly property int faderX: Math.round((width - faderWidth - faderGap - metersWidth) / 2)
+    readonly property int faderGap: Theme.cap ? (stereo ? 17 : 0) : stereo ? 26 : Math.min(12, Math.max(5, Math.round(width / 12)))
+    // The fader and its meters are centred as one. A small cap has room around it.
+    readonly property int faderX: Math.max(0, Math.round((width - faderWidth - faderGap - metersWidth) / 2) - (Theme.cap ? 2 : 0))
+    readonly property int meterInset: Theme.cap ? 0 : 4 // beside a small cap, a meter is as long as the fader
     readonly property int metersX: faderX + faderWidth + faderGap
 
     T.AbstractButton {
         id: select
         objectName: "select"
-        x: root.side
-        y: 6
-        width: root.width - 2 * root.side
-        height: 4
+        x: root.plate ? 2 : root.side
+        y: root.plate ? 22 : 6
+        width: root.width - 2 * x
+        height: root.plate ? 3 : 4
         visible: root.output
         focusPolicy: Qt.StrongFocus
         onClicked: root.pressed()
@@ -109,9 +135,9 @@ Item {
         Accessible.checkable: true
         Accessible.checked: root.selected
         background: Rectangle {
-            radius: 2
+            radius: Theme.corner(2)
             color: root.accent
-            opacity: root.selected ? 1 : 0.4
+            opacity: root.selected ? 1 : root.plate ? 0.8 : 0.4
             Behavior on opacity { NumberAnimation { duration: Theme.transition } }
         }
         FocusRing {
@@ -121,13 +147,24 @@ Item {
         }
     }
 
+    // The mix that an input or playback is shown in
+    Rectangle {
+        x: 2
+        y: 22
+        width: root.width - 4
+        height: 3
+        color: root.accent
+        visible: root.plate && !root.output
+    }
+
     NameField {
         id: name
         objectName: "name"
         x: 2 // less than the others, for long names
-        y: root.output ? 15 : 6
+        y: root.plate ? 5 : root.output ? 15 : 6
         width: root.width - 4
         accent: root.accent
+        plate: root.plate && root.selected ? root.accent : Theme.plate?.ground ?? "transparent"
         textSize: Math.min(root.nameSize, root.partnerNameSize)
         text: {
             if (!root.stereo)
@@ -156,6 +193,29 @@ Item {
         onEditStarted: panHold.begin(root.panPath)
         onEdited: value => Mixer.set(panHold.path || root.panPath, value)
         onEditFinished: panHold.end()
+    }
+
+    Loader {
+        x: root.side
+        y: root.peakTop
+        width: root.width - 2 * root.side
+        height: 15
+        opacity: zone.opacity
+        active: root.peakBox
+        sourceComponent: Item {
+            PeakBox {
+                objectName: "peakBox"
+                width: root.stereo ? Math.floor((parent.width - 4) / 2) : parent.width
+                index: root.strip.meterIndex
+            }
+            PeakBox {
+                objectName: "partnerPeakBox"
+                x: parent.width - width
+                width: Math.floor((parent.width - 4) / 2)
+                index: root.partner.meterIndex
+                visible: root.stereo
+            }
+        }
     }
 
     Item {
@@ -187,19 +247,25 @@ Item {
         MeterItem {
             objectName: "meter"
             x: root.metersX
-            y: 4
+            y: root.meterInset
             width: root.meterWidth
-            height: parent.height - 14
+            height: parent.height - (root.meterInset > 0 ? 14 : 0)
+            overLight: !root.peakBox
             source: Mixer.meters
+            look: Look
+            colors: Theme.meter
             index: root.strip.meterIndex
         }
         MeterItem {
             objectName: "partnerMeter"
-            x: root.metersX + root.meterWidth + 2
-            y: 4
+            x: root.metersX + root.meterWidth + Theme.meterGap
+            y: root.meterInset
             width: root.meterWidth
-            height: parent.height - 14
+            height: parent.height - (root.meterInset > 0 ? 14 : 0)
+            overLight: !root.peakBox
             source: Mixer.meters
+            look: Look
+            colors: Theme.meter
             index: root.partner.meterIndex
             visible: root.stereo
         }
@@ -207,7 +273,24 @@ Item {
             x: root.metersX - 2
             width: root.metersWidth + 4
             height: parent.height
-            onClicked: Mixer.meters.clearOvers()
+            hoverEnabled: true
+            onEntered: Tips.show(this, qsTr("Click to clear the held peaks and over lights of all channels"))
+            onExited: Tips.hide(this)
+            onClicked: Mixer.meters.clearHeld()
+        }
+    }
+
+    // Over the top end of the fader, which takes no travel from it. The cap passes under it.
+    Loader {
+        x: Math.round(root.faderX + (root.faderWidth - width) / 2)
+        y: root.zoneTop + (Theme.cap ? 0 : 3)
+        active: root.talks
+        sourceComponent: RoleBadge {
+            objectName: "talkBadge"
+            text: qsTr("Talk")
+            lit: Mixer.talkback
+            litColor: Theme.talk
+            litTextColor: Theme.talkInk
         }
     }
 
@@ -216,9 +299,10 @@ Item {
         objectName: "level"
         x: root.stereo ? root.faderX + (root.faderWidth - width) / 2 : (root.width - width) / 2
         y: root.zoneBottom + 5
-        width: root.stereo ? Math.min(46, 2 * (Math.floor(root.width / 2) - 8 - root.faderX) - root.faderWidth) : Math.min(60, root.width - 22)
+        width: root.stereo ? Math.min(46, 2 * (Math.floor(root.width / 2) - 8 - root.faderX) - root.faderWidth) : Math.min(60, root.width - (Theme.square ? 19 : 22))
         accent: root.accent
         level: root.strip.level
+        offInk: root.selected && Theme.levelGround.a === 0 ? Theme.selectedFaint : Theme.levelOff
         maxLevel: root.output ? 1 : 2
         Accessible.role: Accessible.EditableText
         Accessible.name: qsTr("Level of %1 in dB").arg(root.title)
@@ -233,18 +317,18 @@ Item {
         height: 17
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Theme.faint
+        color: root.selected ? Theme.selectedFaint : Theme.faint
         text: qsTr("L")
         visible: root.stereo
     }
     Label {
-        x: root.metersX + root.meterWidth + 2
+        x: root.metersX + root.meterWidth + Theme.meterGap
         y: level.y
         width: root.meterWidth
         height: 17
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Theme.faint
+        color: root.selected ? Theme.selectedFaint : Theme.faint
         text: qsTr("R")
         visible: root.stereo
     }
@@ -258,8 +342,8 @@ Item {
         visible: !root.output
         text: qsTr("M")
         on: root.muted
-        onColor: Theme.mute
-        onTextColor: Theme.muteInk
+        onColor: Mixer.muteMaster ? Theme.mute : Theme.muteIdle
+        onTextColor: Mixer.muteMaster ? Theme.muteInk : Theme.muteIdleInk
         accent: root.accent
         Accessible.name: qsTr("Mute %1").arg(root.title)
         onActivated: Mixer.set(root.strip.path + "/mute", on ? 0 : 1)
@@ -273,11 +357,16 @@ Item {
         visible: !root.output
         text: qsTr("S")
         on: root.soloed
-        onColor: Theme.solo
-        onTextColor: Theme.soloInk
+        onColor: Mixer.soloMaster ? Theme.solo : Theme.soloIdle
+        onTextColor: Mixer.soloMaster ? Theme.soloInk : Theme.soloIdleInk
         accent: root.accent
         Accessible.name: qsTr("Solo %1").arg(root.title)
         onActivated: Mixer.set(root.strip.path + "/solo", on ? 0 : 1)
+    }
+
+    GroupMark {
+        strip: root.strip
+        partner: root.stereo ? root.partner : null
     }
 
     // On top, to see every press first. It lets the left button through.
@@ -288,7 +377,7 @@ Item {
             Tips.hideAny();
             root.pressed();
             if (event.button === Qt.RightButton)
-                root.menuRequested(event.x, event.y);
+                root.menuRequested(event.x, event.y, root.partAt(event.x, event.y));
             else
                 event.accepted = false;
         }

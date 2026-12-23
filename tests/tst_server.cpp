@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "card/sim_card.h"
+#include "fake_mappings.h"
 #include "ipc/frame.h"
 #include "ipc/messages.h"
 #include "service/engine.h"
@@ -67,9 +68,9 @@ QByteArray quoted(QByteArray json)
 // A request that changes something gets the first layout's number, if it has none.
 QByteArray jsonFrame(QByteArray json)
 {
-    static const QByteArray changing[] = { "'set'", "'cell'", "'restore'", "'name'", "'readCard'",
-                                           "'role'", "'talkInput'", "'group'", "'snapshot'",
-                                           "'undo'", "'redo'" };
+    static const QByteArray changing[] = { "'set'", "'cell'", "'restore'", "'hold'", "'name'", "'role'",
+                                           "'talkInput'", "'group'", "'snapshot'", "'undo'",
+                                           "'redo'", "'midiLearn'" };
     for (const QByteArray &type : changing)
         if (json.startsWith("{'t':" + type) && !json.contains("'g':"))
             json.insert(json.lastIndexOf('}'), ",'g':1");
@@ -113,7 +114,7 @@ struct TestClient {
     }
     QJsonObject hello()
     {
-        send("{'t':'hello','v':3}");
+        send("{'t':'hello','v':4}");
         return next();
     }
     // Everything the service sent before it answered a message sent now.
@@ -132,7 +133,7 @@ struct TestClient {
     // this client's talkback.
     QList<QJsonObject> beforeState()
     {
-        send("{'t':'hello','v':3}");
+        send("{'t':'hello','v':4}");
         return untilState();
     }
     QList<QJsonObject> untilState()
@@ -196,6 +197,7 @@ struct Rig {
 };
 
 const QByteArray kTalk = "{'t':'set','p':'/talkback/on','v':1}";
+const QByteArray kTalkAtDouble = "{'t':'set','p':'/talkback/on','v':1,'g':2}";
 const QByteArray kStopTalking = "{'t':'set','p':'/talkback/on','v':0}";
 
 QJsonObject object(const QByteArray &json)
@@ -225,7 +227,8 @@ QByteArray nothingSet()
     return "'roles':{'main':0,'speakerB':0,'phones':[0,0,0,0],'talkInput':0},"
            "'groups':{'fader':[[],[],[],[]],'mute':[[],[],[],[]],'solo':[[],[],[],[]]},"
            "'snapshots':{'slots':" + snapshotSlots() + ",'active':0,'modified':false},"
-           "'history':{'undo':false,'redo':false}";
+           "'history':{'undo':false,'redo':false},"
+           "'midi':{'problem':'MIDI is switched off.','devices':[],'mappings':[]}";
 }
 
 QJsonObject changed(const QByteArray &changes, int ack = 0)
@@ -336,21 +339,20 @@ private slots:
     void requestsRoundTrip()
     {
         const QList<QByteArray> requests = {
-            "{'t':'hello','v':3}",
+            "{'t':'hello','v':4}",
             "{'g':3,'p':'/input/1/send/2/level','t':'set','v':0.1}",
             "{'ch':1,'g':3,'out':26,'row':'input','t':'cell','v':2}",
             "{'ch':3,'g':3,'row':'output','t':'name','v':'Vox'}",
             "{'on':true,'t':'meters'}",
             "{'ch':5,'g':3,'level':0.7,'pair':13,'pan':0.2,'row':'playback','t':'restore'}",
             "{'ch':5,'g':3,'level':0,'n':8,'pair':1,'pan':0.2,'partnerPan':0,'row':'input','t':'restore'}",
-            "{'g':3,'t':'readCard'}",
             "{'g':3,'n':7,'p':'/input/1/mute','t':'set','v':1}",
             "{'ch':1,'g':3,'n':9007199254740991,'out':26,'row':'input','t':'cell','v':2}",
             "{'ch':3,'g':3,'n':1,'row':'output','t':'name','v':'Vox'}",
-            "{'g':3,'n':2,'t':'readCard'}",
             "{'e':5,'g':3,'p':'/input/1/mute','t':'set','v':1}",
             "{'ch':1,'e':5,'g':3,'out':26,'row':'input','t':'cell','v':2}",
             "{'ch':5,'e':5,'g':3,'level':0.7,'pair':13,'pan':0.2,'row':'playback','t':'restore'}",
+            "{'e':5,'g':3,'n':1,'p':'/input/1/send/1/level','t':'hold','v':0.5}",
             "{'g':3,'n':1,'pair':1,'role':'main','t':'role'}",
             "{'g':3,'pair':2,'role':'none','t':'role'}",
             "{'g':3,'pair':2,'role':'speakerB','t':'role'}",
@@ -367,6 +369,15 @@ private slots:
             "{'do':'rename','g':3,'name':'Tracking','slot':8,'t':'snapshot'}",
             "{'g':3,'n':1,'t':'undo'}",
             "{'g':3,'n':1,'t':'redo'}",
+            "{'g':3,'n':1,'p':'/input/1/send/1/level','t':'midiLearn'}",
+            "{'g':3,'p':'/snapshot/8/recall','t':'midiLearn'}",
+            "{'n':1,'t':'midiCancel'}",
+            "{'button':'toggle','channel':16,'device':'Box','encoder':'signBitReversed','id':3,"
+            "'number':127,'pickup':'jump','t':'midiEdit','target':'/undo','type':'cc'}",
+            "{'button':'follow','channel':1,'device':'Box','encoder':'absolute','id':3,'n':1,"
+            "'pickup':'soft','t':'midiEdit','target':'/input/adat1.3/mute','type':'pitchbend'}",
+            "{'id':3,'n':1,'t':'midiRemove'}",
+            "{'device':'Box','n':1,'on':false,'t':'midiFeedback'}",
         };
         for (const QByteArray &json : requests) {
             QString error;
@@ -386,6 +397,8 @@ private slots:
         QTest::newRow("no type") << QByteArray("{'v':1}");
         QTest::newRow("type is a number") << QByteArray("{'t':1}");
         QTest::newRow("unknown type") << QByteArray("{'t':'explode'}");
+        for (const char *bad : { "1.5", "1e300" })
+            QTest::addRow("version %s", bad) << QByteArray("{'t':'hello','v':" + QByteArray(bad) + "}");
         QTest::newRow("version is text") << QByteArray("{'t':'hello','v':'1'}");
         QTest::newRow("no value") << QByteArray("{'t':'set','p':'/input/1/mute','g':1}");
         QTest::newRow("null") << QByteArray("{'t':'set','p':'/input/1/mute','v':null,'g':1}");
@@ -401,18 +414,27 @@ private slots:
                                  "'level':1,'pan':1,'partnerPan':null", "'level':1,'pan':1,'ch':0" })
             QTest::addRow("restore %s", bad)
                 << QByteArray("{'t':'restore','row':'input','ch':1,'pair':1,'g':1," + QByteArray(bad) + "}");
+        for (const char *bad : { "'p':'/input/1/mute'", "'v':1", "'p':'/input/0/mute','v':1", "'p':'','v':1",
+                                 "'p':1,'v':1", "'p':'/input/1/mute','v':'1'",
+                                 "'p':'/input/1/mute','v':1e999",
+                                 "'path':'/input/1/mute','value':1" })
+            QTest::addRow("hold %s", bad) << QByteArray("{'t':'hold','e':1,'g':1," + QByteArray(bad) + "}");
+        for (const char *bad : { "'g':1", "'g':1,'e':0", "'g':1,'e':'1'", "'g':1,'e':-1", "'e':1" })
+            QTest::addRow("hold with %s", bad)
+                << QByteArray("{'t':'hold','p':'/input/1/mute','v':1," + QByteArray(bad) + "}");
         QTest::newRow("bad row") << QByteArray("{'t':'name','row':'bus','ch':1,'v':'x','g':1}");
         QTest::newRow("name is a number") << QByteArray("{'t':'name','row':'input','ch':1,'v':1,'g':1}");
-        QTest::newRow("n is text") << QByteArray("{'t':'readCard','n':'1','g':1}");
-        QTest::newRow("n is null") << QByteArray("{'t':'readCard','n':null,'g':1}");
-        QTest::newRow("n is negative") << QByteArray("{'t':'readCard','n':-1,'g':1}");
-        QTest::newRow("n is a fraction") << QByteArray("{'t':'readCard','n':1.5,'g':1}");
-        QTest::newRow("n is huge") << QByteArray("{'t':'readCard','n':1e300,'g':1}");
-        QTest::newRow("no g") << QByteArray("{'t':'readCard','n':1}");
-        QTest::newRow("g is text") << QByteArray("{'t':'readCard','g':'1'}");
-        QTest::newRow("g is negative") << QByteArray("{'t':'readCard','g':-1}");
-        QTest::newRow("g is a fraction") << QByteArray("{'t':'readCard','g':1.5}");
-        for (const char *bad : { "-1", "1.5", "'1'", "null" })
+        QTest::newRow("n is text") << QByteArray("{'t':'undo','n':'1','g':1}");
+        QTest::newRow("n is null") << QByteArray("{'t':'undo','n':null,'g':1}");
+        QTest::newRow("n is negative") << QByteArray("{'t':'undo','n':-1,'g':1}");
+        QTest::newRow("n is a fraction") << QByteArray("{'t':'undo','n':1.5,'g':1}");
+        QTest::newRow("n is huge") << QByteArray("{'t':'undo','n':1e300,'g':1}");
+        QTest::newRow("no g") << QByteArray("{'t':'undo','n':1}");
+        QTest::newRow("g is text") << QByteArray("{'t':'undo','g':'1'}");
+        QTest::newRow("g is negative") << QByteArray("{'t':'undo','g':-1}");
+        QTest::newRow("g is a fraction") << QByteArray("{'t':'undo','g':1.5}");
+        QTest::newRow("g is huge") << QByteArray("{'t':'undo','g':1e300}");
+        for (const char *bad : { "-1", "1.5", "'1'", "null", "1e300", "9007199254740992" })
             for (const char *request : { "'set','p':'/input/1/mute','v':1",
                                          "'cell','row':'input','ch':1,'out':1,'v':1",
                                          "'restore','row':'input','ch':1,'pair':1,'level':1,'pan':1" })
@@ -436,10 +458,48 @@ private slots:
                  "'snapshot','do':'store'", "'snapshot','slot':1", "'snapshot','slot':1,'do':'eat'",
                  "'snapshot','slot':1,'do':'rename'", "'snapshot','slot':1,'do':'rename','name':1" })
             QTest::newRow(bad) << QByteArray("{'t':" + QByteArray(bad) + ",'g':1}");
+        for (const char *bad : { "1.5", "2147483648", "1e300" })
+            for (const char *request : { "'cell','row':'input','ch':#,'out':1,'v':1",
+                                         "'cell','row':'input','ch':1,'out':#,'v':1",
+                                         "'restore','row':'input','ch':#,'pair':1,'level':1,'pan':1",
+                                         "'restore','row':'input','ch':1,'pair':#,'level':1,'pan':1",
+                                         "'name','row':'input','ch':#,'v':'x'",
+                                         "'role','pair':#,'role':'main'", "'talkInput','ch':#",
+                                         "'group','kind':'fader','group':#,'row':'input','ch':1,'on':true",
+                                         "'group','kind':'fader','group':1,'row':'input','ch':#,'on':true",
+                                         "'snapshot','slot':#,'do':'store'" })
+                QTest::addRow("whole number %s in %s", bad, request)
+                    << QByteArray("{'t':" + QByteArray(request).replace('#', bad) + ",'g':1}");
         for (const char *type : { "'role','pair':1,'role':'main'", "'talkInput','ch':1", "'undo'",
                                   "'redo'", "'snapshot','slot':1,'do':'store'",
                                   "'group','kind':'fader','group':1,'row':'input','ch':1,'on':true" })
             QTest::addRow("no g %s", type) << QByteArray("{'t':" + QByteArray(type) + "}");
+        const QByteArray mapping = "'midiEdit','id':1,'device':'Box','type':'cc','channel':1,"
+                                   "'number':7,'target':'/undo'";
+        const QByteArray longName(257, 'x');
+        QTest::newRow("no g midiLearn") << QByteArray("{'t':'midiLearn','p':'/undo'}");
+        for (const QByteArray &bad : QList<QByteArray>{
+                 "'midiLearn'", "'midiLearn','p':1", "'midiLearn','p':'/input/0/mute'",
+                 "'midiLearn','p':'/snapshot/9/recall'", "'midiRemove'", "'midiRemove','id':0",
+                 "'midiRemove','id':1.5", "'midiRemove','id':'1'", "'midiRemove','id':1e300",
+                 "'midiFeedback','device':'Box'", "'midiFeedback','device':'Box','on':1",
+                 "'midiFeedback','device':'','on':true", "'midiFeedback','device':1,'on':true",
+                 "'midiFeedback','device':'" + longName + "','on':true",
+                 QByteArray(mapping).replace("'id':1", "'id':0"),
+                 QByteArray(mapping).replace("'id':1,", ""),
+                 QByteArray(mapping).replace("'Box'", "''"),
+                 QByteArray(mapping).replace("Box", longName),
+                 QByteArray(mapping).replace("/undo", longName),
+                 QByteArray(mapping).replace("'cc'", "'sysex'"),
+                 QByteArray(mapping).replace("'cc'", "'cc14'").replace("'number':7", "'number':32"),
+                 QByteArray(mapping).replace("'channel':1", "'channel':0"),
+                 QByteArray(mapping).replace("'channel':1", "'channel':17"),
+                 QByteArray(mapping).replace("'number':7", "'number':128"),
+                 QByteArray(mapping).replace("'number':7", "'number':nan"),
+                 QByteArray(mapping).replace("'number':7", "'number':null"),
+                 QByteArray(mapping).replace("'number':7,", ""), mapping + ",'pickup':'hard'",
+                 mapping + ",'encoder':1", mapping + ",'button':null" })
+            QTest::newRow(bad.left(200)) << QByteArray("{'t':" + bad + ",'g':1}");
         QTest::newRow("on is a number") << QByteArray("{'t':'meters','on':1}");
     }
     void badRequests()
@@ -482,6 +542,15 @@ private slots:
                 + snapshotSlots("{'filled':true,'name':'Tracking'}") + ",'t':'snapshots'}",
             "{'ack':2,'active':0,'modified':false,'slots':" + snapshotSlots() + ",'t':'snapshots'}",
             "{'ack':2,'redo':false,'t':'history','undo':true}",
+            "{'ack':2,'devices':[{'feedback':true,'name':'Box','output':false,'present':true}],"
+            "'mappings':[{'button':'toggle','channel':1,'device':'Box','encoder':'absolute','id':3,"
+            "'number':7,'p':'/input/3/mute','pickup':'soft','target':'/input/adat1.3/mute','type':'note'},"
+            "{'button':'toggle','channel':1,'device':'Box','encoder':'absolute','id':4,"
+            "'number':7,'pickup':'soft','target':'/input/gone.3/mute','type':'cc14'}],"
+            "'problem':'','t':'midi'}",
+            "{'ack':2,'how':'learned','id':3,'p':'/undo','t':'midiLearn'}",
+            "{'ack':2,'how':'timedOut','p':'/input/1/send/1/level','t':'midiLearn'}",
+            "{'ack':2,'p':'/input/1/send/1/level','pos':0.42,'t':'midiWait'}",
         };
         for (const QByteArray &json : events) {
             qint64 ack = -1;
@@ -490,7 +559,7 @@ private slots:
             QCOMPARE(buildEvent(*event, ack), quoted(json));
         }
         for (const char *bad : { "", "{'t':'changed','c':[['/input/1/mute']]}",
-                                 "{'t':'changed','c':[['/nowhere',1]]}", "{'t':'state','v':3}",
+                                 "{'t':'changed','c':[['/nowhere',1]]}", "{'t':'state','v':4}",
                                  "{'t':'roles','main':1,'speakerB':0,'phones':[0,0,0],'talkInput':0}",
                                  "{'t':'roles','main':-1,'speakerB':0,'phones':[0,0,0,0],'talkInput':0}",
                                  "{'t':'roles','main':1,'speakerB':0,'phones':[0,0,0,'1'],'talkInput':0}",
@@ -501,6 +570,13 @@ private slots:
                                  "{'t':'groups','fader':[[['input',0]],[],[],[]],'mute':[[],[],[],[]],'solo':[[],[],[],[]]}",
                                  "{'t':'groups','fader':[[['bus',1]],[],[],[]],'mute':[[],[],[],[]],'solo':[[],[],[],[]]}",
                                  "{'t':'snapshots','slots':[],'active':0,'modified':false}",
+                                 "{'t':'midi','problem':'','devices':[]}",
+                                 "{'t':'midi','problem':'','devices':[{'name':'Box'}],'mappings':[]}",
+                                 "{'t':'midi','problem':'','devices':[],'mappings':[{'id':1}]}",
+                                 "{'t':'midiLearn','p':'/undo','how':'learned'}",
+                                 "{'t':'midiLearn','p':'/undo','how':'forgotten'}",
+                                 "{'t':'midiWait','p':'/input/1/mute','pos':1.1}",
+                                 "{'t':'midiWait','p':'/undo','pos':0.1}",
                                  "{'t':'history','undo':true}", "{'t':'history','undo':1,'redo':false}" })
             QVERIFY2(!parseEvent(quoted(bad)), bad);
         const QByteArray list = snapshotSlots();
@@ -550,7 +626,7 @@ private slots:
             QVERIFY(parsed.snapshots.entries[7].filled);
             QCOMPARE(parsed.snapshots.active, 7);
             QVERIFY(parsed.history.redo && !parsed.history.undo);
-            for (const char *member : { "roles", "groups", "snapshots", "history" }) {
+            for (const char *member : { "roles", "groups", "snapshots", "history", "midi" }) {
                 QJsonObject json = QJsonDocument::fromJson(buildEvent(state)).object();
                 json.remove(member);
                 QVERIFY2(!parseEvent(QJsonDocument(json).toJson()), member);
@@ -569,12 +645,13 @@ private slots:
         State state;
         state.card = { std::nullopt, {}, {}, "", false };
         state.warnings = { "No card" };
+        state.midi.problem = "MIDI is switched off.";
         for (int slot = 0; slot < kSnapshotSlots; ++slot)
             state.snapshots.entries[size_t(slot)].name = QString("Snapshot %1").arg(slot + 1);
         const QByteArray json = buildEvent(state);
         QCOMPARE(QJsonDocument::fromJson(json).object(),
                  object("{'ack':0,'card':{'name':'','present':false},'g':0,'layout':{'inputs':[],"
-                        "'outputs':[],'playbacks':[]},'names':{},'t':'state','v':3,"
+                        "'outputs':[],'playbacks':[]},'names':{},'t':'state','v':4,"
                         "'values':{},'warnings':['No card'],"
                         + nothingSet() + "}"));
         const auto event = parseEvent(json);
@@ -583,6 +660,30 @@ private slots:
         QVERIFY(std::get<State>(*event).layout.inputs.empty());
         // Only an absent card may be unknown.
         QVERIFY(!parseEvent(QByteArray(json).replace("\"present\":false", "\"present\":true")));
+    }
+
+    // Said only of a card without: a service that says nothing means that all have.
+    void stateTellsWhetherOutputsHaveRms()
+    {
+        State state;
+        state.card = { CardType::Digiface, Speed::Single, {}, "Card", true };
+        state.layout = *layoutFor(CardType::Digiface, Speed::Single);
+        state.values = Mixer(state.layout).all();
+        const auto card = [&] { return QJsonDocument::fromJson(buildEvent(state)).object()["card"].toObject(); };
+        const auto parsed = [&] { return std::get<State>(parseEvent(buildEvent(state)).value()).card.outputRms; };
+        QVERIFY(!card().contains("outputRms"));
+        QVERIFY(parsed());
+        state.card.outputRms = false;
+        QCOMPARE(card()["outputRms"], QJsonValue(false));
+        QVERIFY(!parsed());
+    }
+
+    void stateSaysWhatTheCardMeasures()
+    {
+        Rig rig;
+        rig.card.setOutputRms(false);
+        TestClient a(rig.path);
+        QCOMPARE(a.hello()["card"].toObject()["outputRms"], QJsonValue(false));
     }
 
     void metersRoundTrip()
@@ -610,7 +711,7 @@ private slots:
         TestClient a(rig.path);
         const QJsonObject state = a.hello();
         QCOMPARE(state["t"].toString(), QString("state"));
-        QCOMPARE(state["v"].toInt(), 3);
+        QCOMPARE(state["v"].toInt(), 4);
         QCOMPARE(state["g"].toInt(), 1);
         QCOMPARE(QJsonDocument(state["card"].toObject()).toJson(QJsonDocument::Compact),
                  quoted("{'expansion':{'in':false,'out':false},'name':'Simulated HDSP 9652',"
@@ -745,7 +846,7 @@ private slots:
 
         a.send("{'t':'name','row':'input','ch':1,'v':' x ','n':8}");
         QCOMPARE(a.pending().value(0)["ack"].toInt(), 8);
-        a.send("{'t':'readCard','n':9}");
+        a.send("{'t':'undo','n':9}");
         QCOMPARE(a.pending().value(0)["ack"].toInt(), 9);
         QCOMPARE(b.pending().last()["ack"], QJsonValue(0));
         // Refused, but answered.
@@ -759,7 +860,7 @@ private slots:
         QCOMPARE(rig.value("/input/1/mute"), 1.0);
     }
 
-    // Reading the card's gains replaces values, but no channels.
+    // Gains that are read late replace values, but no channels.
     void layoutsAreNumbered()
     {
         Rig rig;
@@ -769,11 +870,12 @@ private slots:
             const QList<QJsonObject> messages = a.pending();
             return messages.isEmpty() ? -1 : messages.last()["g"].toInt(-1);
         };
-        a.send("{'t':'readCard'}");
-        QCOMPARE(next(), 1);
+        rig.card.failReads = true;
         rig.card.setSpeed(Speed::Double);
         QCOMPARE(next(), 2);
-        rig.engine.readFromCard();
+        rig.card.failReads = false;
+        QSignalSpy reset(&rig.engine, &Engine::reset);
+        QTRY_COMPARE_WITH_TIMEOUT(reset.count(), 1, 3000);
         QCOMPARE(next(), 2);
         rig.card.setSpeed(Speed::Single);
         QCOMPARE(next(), 3); // not 1 again
@@ -806,8 +908,8 @@ private slots:
             "{'t':'set','p':'/input/1/send/1/level','v':1,'n':1,'g':1}",
             "{'t':'cell','row':'input','ch':1,'out':1,'v':1,'n':2,'g':1}",
             "{'t':'restore','row':'input','ch':1,'pair':1,'level':1,'pan':1,'n':3,'g':1}",
+            "{'t':'hold','p':'/input/20/mute','v':1,'e':1,'n':4,'g':1}",
             "{'t':'name','row':'input','ch':1,'v':'Vox','n':4,'g':1}",
-            "{'t':'readCard','n':5,'g':1}",
             "{'t':'role','pair':1,'role':'main','n':6,'g':1}",
             "{'t':'talkInput','ch':1,'n':6,'g':1}",
             "{'t':'group','kind':'mute','group':1,'row':'input','ch':1,'on':true,'n':6,'g':1}",
@@ -849,7 +951,7 @@ private slots:
                                      "{'t':'cell','row':'input','ch':1,'out':1,'v':1,'n':2}",
                                      "{'t':'restore','row':'input','ch':1,'pair':1,'level':1,'pan':1,'n':3}",
                                      "{'t':'name','row':'input','ch':1,'v':'Vox','n':4}",
-                                     "{'t':'readCard','n':5}" }) {
+                                     "{'t':'undo','n':5}" }) {
             a.socket.write(encodeFrame(FrameType::Json, quoted(request)));
             const QJsonObject answer = a.next();
             QCOMPARE(answer["t"].toString(), QString("error"));
@@ -1097,6 +1199,46 @@ private slots:
         QCOMPARE(rig.value("/input/1/send/1/level"), before);
     }
 
+    void holding()
+    {
+        Rig rig;
+        rig.engine.set({ Kind::SendLevel, Row::Input, 0, 0 }, 0.5, 0);
+        rig.engine.set({ Kind::SendLevel, Row::Input, 1, 0 }, 0.25, 0);
+        for (int ch : { 0, 1 })
+            rig.engine.setGroupMember(GroupKind::Fader, 0, Row::Input, ch, true);
+        TestClient a(rig.path), b(rig.path);
+        a.hello();
+        b.hello();
+        rig.engine.set({ Kind::Mute, Row::Input, 9 }, 1.0, 0);
+        rig.engine.undo(); // so there is something to redo, which an edit would end
+        a.pending();
+        b.pending();
+        a.histories.clear();
+        QTest::qWait(20);
+        rig.card.resetWriteCount();
+        a.send("{'t':'hold','p':'/input/1/send/1/level','v':0.9,'e':1,'n':1}"); // out of date
+        QCOMPARE(a.pending(), {});
+        QCOMPARE(b.pending(), {});
+        QTest::qWait(20);
+        QCOMPARE(rig.card.writeCount(), 0);
+        QCOMPARE(a.histories.size(), 0);
+        QVERIFY(rig.engine.canRedo());
+        QCOMPARE(rig.value("/input/1/send/1/level"), 0.5);
+        // The first step moves it alone, the next one its group as well.
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':0.8,'e':1,'n':2}");
+        QCOMPARE(a.pending(), {});
+        QCOMPARE(rig.value("/input/1/send/1/level"), 0.8);
+        QCOMPARE(rig.value("/input/2/send/1/level"), 0.25);
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':0.7,'e':1,'n':3}");
+        a.pending();
+        QVERIFY(*rig.value("/input/2/send/1/level") < 0.25);
+
+        a.send("{'t':'hold','p':'/input/27/mute','v':1,'e':2,'n':4}");
+        const QJsonObject answer = a.next();
+        QCOMPARE(answer["t"].toString(), QString("error"));
+        QCOMPARE(answer["m"].toString(), QString("There is no control /input/27/mute."));
+    }
+
     // A new layout has other roles, groups, snapshots and history, and no event of
     // its own for them.
     void stateCarriesEverything()
@@ -1141,6 +1283,11 @@ private slots:
         QCOMPARE(c.beforeState(), { changed("[['/talkback/on',1]]") });
         b.send(kTalk);
         QCOMPARE(b.beforeState().size(), 1); // what A did
+        a->beforeState();
+        a->send(kStopTalking);
+        QCOMPARE(a->beforeState(), { changed("[['/talkback/on',1]]") }); // by B
+        a->send(kTalk);
+        QCOMPARE(a->beforeState(), {});
         // C has never held it, so that ends nothing. It hears that it is still on.
         c.send(kStopTalking);
         QCOMPARE(c.beforeState(), { changed("[['/talkback/on',1]]") });
@@ -1178,7 +1325,7 @@ private slots:
         connect(&rig.engine, &Engine::changed, this, [&] { opened += rig.talks(); });
         {
             DeafClient a(rig.path);
-            a.write(jsonFrame("{'t':'hello','v':3}") + jsonFrame(kTalk)
+            a.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk)
                     + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}"));
         }
         QTRY_COMPARE(rig.value("/input/1/mute"), 1.0);
@@ -1195,7 +1342,7 @@ private slots:
         int reads = 0, readsWhileOpen = 0;
         {
             DeafClient a(rig.path);
-            a.write(jsonFrame("{'t':'hello','v':3}") + jsonFrame(kTalk));
+            a.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk));
             QTRY_VERIFY(rig.micIsOpen());
             connect(&rig.engine, &Engine::groupsChanged, this, [&] {
                 ++reads;
@@ -1224,11 +1371,11 @@ private slots:
         Rig rig;
         rig.setUpTalkback();
         DeafClient a(rig.path);
-        a.write(jsonFrame("{'t':'hello','v':3}") + jsonFrame(kTalk));
+        a.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk));
         QTRY_VERIFY(rig.micIsOpen());
         // The service waits a second for it to read all this and the reason.
         while (rig.newestSocket()->bytesToWrite() == 0) {
-            a.write(jsonFrame("{'t':'hello','v':3}"));
+            a.write(jsonFrame("{'t':'hello','v':4}"));
             QCoreApplication::processEvents();
         }
         a.write(last);
@@ -1262,6 +1409,21 @@ private slots:
         QVERIFY(a.connected());
         QTRY_COMPARE(a.inbox.size(), 2); // the error, and that it is off
         QVERIFY(a.inbox.contains(changed("[['/talkback/on',0]]")));
+
+        // If somebody else still talks, it hears that.
+        a.inbox.clear();
+        a.send(kTalk);
+        QTRY_VERIFY(rig.micIsOpen());
+        TestClient b(rig.path);
+        b.hello();
+        b.send(kTalk);
+        b.beforeState();
+        a.socket.write(rubbish);
+        QTRY_COMPARE(a.inbox.size(), 2);
+        QCOMPARE(a.inbox[1], changed("[['/talkback/on',1]]"));
+        QVERIFY(rig.micIsOpen());
+        b.send(kStopTalking); // nor does A hold it any more
+        QTRY_VERIFY(!rig.micIsOpen());
     }
 
     void talkbackEndsForAClientThatDoesNotRead()
@@ -1271,12 +1433,12 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':3}") + jsonFrame(kTalk));
+        deaf.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk));
         QTRY_VERIFY(rig.micIsOpen());
         // It asks for states until it is dropped.
         for (int i = 0; i < 5000 && rig.server.findChildren<QLocalSocket *>().size() == 2; ++i) {
             QVERIFY(rig.talks() || rig.newestSocket()->state() != QLocalSocket::ConnectedState);
-            deaf.write(jsonFrame("{'t':'hello','v':3}"));
+            deaf.write(jsonFrame("{'t':'hello','v':4}"));
             QCoreApplication::processEvents();
         }
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
@@ -1339,15 +1501,8 @@ private slots:
     }
 
     // The engine ends it by itself when it adopts gains. Then nobody holds it.
-    void talkbackEndedByTheEngine_data()
-    {
-        QTest::addColumn<bool>("failReads");
-        QTest::newRow("told by a state") << false;
-        QTest::newRow("told by a change") << true;
-    }
     void talkbackEndedByTheEngine()
     {
-        QFETCH(bool, failReads);
         Rig rig;
         rig.setUpTalkback();
         TestClient a(rig.path), b(rig.path);
@@ -1355,18 +1510,79 @@ private slots:
         b.hello();
         a.send(kTalk);
         QTRY_VERIFY(rig.talks());
-        rig.card.failReads = failReads;
-        rig.engine.readFromCard();
+        rig.card.setSpeed(Speed::Double); // for the first time
         QVERIFY(!rig.talks());
+        a.untilState();
+        b.untilState();
         // If A still counted, B could not end this.
-        b.send(kTalk);
+        b.send(kTalkAtDouble);
         QTRY_VERIFY(rig.talks());
         b.send(kStopTalking);
         QTRY_VERIFY(!rig.talks());
-        a.send(kTalk); // pressed again
+        a.send(kTalkAtDouble); // pressed again
         QTRY_VERIFY(rig.talks());
         a.send(kStopTalking);
         QTRY_VERIFY(!rig.talks());
+    }
+
+    // MIDI and the network hold it beside the windows, in the engine.
+    void talkbackIsHeldBesideTheClients_data()
+    {
+        QTest::addColumn<int>("holder");
+        QTest::newRow("MIDI") << kMidiOrigin;
+        QTest::newRow("OSC") << oscOrigin(3);
+    }
+    void talkbackIsHeldBesideTheClients()
+    {
+        QFETCH(int, holder);
+        Rig rig;
+        rig.setUpTalkback();
+        auto a = std::make_unique<TestClient>(rig.path);
+        TestClient b(rig.path);
+        a->hello();
+        b.hello();
+        a->send(kTalk);
+        QTRY_VERIFY(rig.micIsOpen());
+        rig.engine.holdTalk(holder);
+        a->beforeState();
+        a->send(kStopTalking);
+        QCOMPARE(a->beforeState(), { changed("[['/talkback/on',1]]") }); // still held
+        rig.engine.releaseTalk(holder);
+        QVERIFY(!rig.talks());
+        QTRY_VERIFY(!rig.micIsOpen());
+        // The other way round, and the client is killed.
+        rig.engine.holdTalk(holder);
+        a->send(kTalk);
+        a->beforeState();
+        rig.engine.releaseTalk(holder);
+        QVERIFY(rig.talks());
+        a->socket.abort();
+        QTRY_VERIFY(!rig.talks());
+        QTRY_VERIFY(!rig.micIsOpen());
+        QCOMPARE(b.beforeState().last(), changed("[['/talkback/on',0]]"));
+    }
+
+    // As a controller will: without a new layout, and not through a client.
+    void talkbackSwitchedOffBesideItsHolder()
+    {
+        Rig rig;
+        rig.setUpTalkback();
+        TestClient a(rig.path), b(rig.path);
+        a.hello();
+        b.hello();
+        a.send(kTalk);
+        QTRY_VERIFY(rig.micIsOpen());
+        rig.engine.set({ Kind::Talkback }, 0.0, 0);
+        QTRY_VERIFY(!rig.micIsOpen());
+        QCOMPARE(a.beforeState(), { changed("[['/talkback/on',0]]") });
+        b.beforeState();
+        // If A still counted, B could not end this.
+        b.send(kTalk);
+        QTRY_VERIFY(rig.micIsOpen());
+        QCOMPARE(a.beforeState(), { changed("[['/talkback/on',1]]") });
+        b.send(kStopTalking);
+        QTRY_VERIFY(!rig.micIsOpen());
+        QCOMPARE(a.beforeState(), { changed("[['/talkback/on',0]]") });
     }
 
     void noTalkbackWithoutStrips()
@@ -1415,7 +1631,7 @@ private slots:
     {
         Rig rig;
         TestClient a(rig.path);
-        for (const char byte : jsonFrame("{'t':'hello','v':3}")
+        for (const char byte : jsonFrame("{'t':'hello','v':4}")
                  + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}")) {
             a.socket.write(&byte, 1);
             a.socket.flush();
@@ -1455,13 +1671,153 @@ private slots:
     {
         Rig rig;
         TestClient a(rig.path);
-        a.send("{'t':'hello','v':2}");
-        a.send("{'t':'hello','v':3}"); // too late
+        a.send("{'t':'hello','v':3}"); // a window from before MIDI
+        a.send("{'t':'hello','v':4}"); // too late
         const QJsonObject answer = a.next();
         QCOMPARE(answer["t"].toString(), QString("error"));
-        QCOMPARE(answer["version"].toInt(), kProtocolVersion);
+        QCOMPARE(answer["version"].toInt(), 4);
+        QCOMPARE(answer["m"].toString(), QString("This service speaks version 4 of the protocol, not 3."));
         QTRY_VERIFY(!a.connected());
         QVERIFY(a.inbox.isEmpty());
+    }
+
+    // --- MIDI, with mappings that do what the test says
+
+    void learning()
+    {
+        Rig rig;
+        FakeMappings midi(rig.engine);
+        midi.connected = { { 1, "Box", true, true }, { 2, "Box", true, false }, { 3, "Keys", true, false } };
+        rig.server.setMidi(midi);
+        TestClient a(rig.path), b(rig.path);
+        const QJsonObject before = a.hello();
+        QCOMPARE(before["midi"].toObject(),
+                 object("{'problem':'','mappings':[],'devices':["
+                        "{'name':'Box','present':true,'output':true,'feedback':true},"
+                        "{'name':'Keys','present':true,'output':false,'feedback':true}]}"));
+        b.hello();
+        const int writes = rig.card.writeCount();
+        a.send("{'t':'midiLearn','p':'/input/1/send/1/level'}");
+        QCOMPARE(body(a.next()), object("{'how':'learning','p':'/input/1/send/1/level'}"));
+        b.send("{'t':'midiLearn','p':'/master/dim'}");
+        QCOMPARE(body(b.next()), object("{'how':'busy','p':'/master/dim'}"));
+        b.send("{'t':'midiCancel'}"); // is not b's to end
+        QCOMPARE(b.pending(), {});
+        QVERIFY(midi.learning);
+        midi.move({ "Box", SourceType::Cc, 0, 7 });
+        // Both see the same list; how it ended is for the learner.
+        const QJsonObject list = a.next();
+        QCOMPARE(list["t"].toString(), QString("midi"));
+        const QJsonObject mapping = list["mappings"][0].toObject();
+        QCOMPARE(mapping["p"].toString(), QString("/input/1/send/1/level"));
+        QCOMPARE(mapping["target"].toString(), QString("/input/adat1.1/send/adat1.1/level"));
+        QCOMPARE(body(a.next()), object("{'how':'learned','id':1,'p':'/input/1/send/1/level'}"));
+        QCOMPARE(body(b.next()), body(list));
+        QCOMPARE(b.pending(), {});
+        QCOMPARE(rig.card.writeCount(), writes);
+        emit midi.waiting(fromPath("/input/1/send/1/level").value(), 0.25);
+        for (TestClient *client : { &a, &b })
+            QCOMPARE(body(client->next()), object("{'p':'/input/1/send/1/level','pos':0.25}"));
+        // A knob that is turned says it for every step. The last always arrives.
+        for (int i = 1; i <= 100; ++i)
+            emit midi.waiting(fromPath("/input/1/send/1/level").value(), i / 128.0);
+        QTRY_VERIFY(!a.inbox.isEmpty() && a.inbox.last()["pos"].toDouble() == 100 / 128.0);
+        QVERIFY(a.inbox.size() <= 3);
+    }
+
+    void learningEnds_data()
+    {
+        QTest::addColumn<QString>("how");
+        for (const char *how : { "cancel", "dies", "dies after asking", "refused", "layout", "time" })
+            QTest::newRow(how) << QString(how);
+    }
+    void learningEnds()
+    {
+        QFETCH(QString, how);
+        Rig rig;
+        FakeMappings midi(rig.engine);
+        rig.server.setMidi(midi);
+        const int writes = rig.card.writeCount();
+        TestClient a(rig.path);
+        a.hello();
+        a.send("{'t':'midiLearn','p':'/input/1/send/1/level'}");
+        if (how == "dies after asking") {
+            a.socket.flush();
+            a.socket.abort();
+            QTest::qWait(100);
+            QVERIFY(!midi.learning);
+            return;
+        }
+        QCOMPARE(a.next()["how"].toString(), QString("learning"));
+        if (how == "cancel")
+            a.send("{'t':'midiCancel'}");
+        else if (how == "dies")
+            a.socket.abort();
+        else if (how == "refused")
+            a.socket.write(QByteArray("\x01\xff\xff\xff\xff", 5));
+        else if (how == "layout")
+            rig.card.setSpeed(Speed::Double);
+        else
+            midi.end(LearnResult::TimedOut);
+        QTRY_VERIFY(!midi.learning);
+        if (how == "cancel" || how == "time")
+            QCOMPARE(a.next()["how"].toString(), QString(how == "time" ? "timedOut" : "cancelled"));
+        if (how != "layout")
+            QCOMPARE(rig.card.writeCount(), writes);
+        // Somebody else can learn now.
+        TestClient b(rig.path);
+        const int g = b.hello()["g"].toInt();
+        b.send("{'t':'midiLearn','p':'/undo','g':" + QByteArray::number(g) + "}");
+        QCOMPARE(b.next()["how"].toString(), QString("learning"));
+    }
+
+    void midiRequestsThatDoNothing()
+    {
+        Rig rig;
+        TestClient a(rig.path);
+        a.hello();
+        a.send("{'t':'midiLearn','p':'/undo'}");
+        QCOMPARE(a.next()["m"].toString(), QString("MIDI is switched off."));
+        FakeMappings midi(rig.engine);
+        rig.server.setMidi(midi);
+        QCOMPARE(a.next()["problem"].toString(), QString());
+        a.send("{'t':'midiLearn','p':'/undo','g':2}"); // of another layout
+        QCOMPARE(a.pending(), {});
+        QVERIFY(!midi.learning);
+        a.send("{'t':'midiLearn','p':'/input/99/mute'}");
+        QCOMPARE(a.next()["t"].toString(), QString("error"));
+        // It may show already what it asked for.
+        for (const char *request : { "{'t':'midiRemove','id':3}",
+                                     "{'t':'midiEdit','id':3,'device':'Box','type':'cc','channel':1,"
+                                     "'number':7,'target':'/undo'}" }) {
+            a.send(request);
+            QCOMPARE(a.next()["t"].toString(), QString("error"));
+            QCOMPARE(a.next()["t"].toString(), QString("midi"));
+        }
+    }
+
+    void mappingsAreChanged()
+    {
+        Rig rig;
+        FakeMappings midi(rig.engine);
+        midi.now.mappings = { { 3, { "Box", SourceType::Cc, 0, 7 }, "/input/adat2.8/mute" } };
+        rig.server.setMidi(midi);
+        TestClient a(rig.path);
+        a.hello();
+        a.send("{'t':'midiEdit','id':3,'device':'Box','type':'cc','channel':1,'number':7,"
+               "'target':'/input/adat2.8/mute','button':'follow'}");
+        QCOMPARE(a.next()["mappings"][0]["button"].toString(), QString("follow"));
+        a.send("{'t':'midiFeedback','device':'Box','on':false}");
+        QCOMPARE(a.next()["devices"].toArray().first().toObject(),
+                 object("{'name':'Box','present':false,'output':false,'feedback':false}"));
+        rig.card.setSpeed(Speed::Double); // has no such channel
+        a.untilState();
+        a.send("{'t':'midiFeedback','device':'Box','on':true}");
+        const QJsonObject mapping = a.next()["mappings"][0].toObject();
+        QCOMPARE(mapping["target"].toString(), QString("/input/adat2.8/mute"));
+        QVERIFY(!mapping.contains("p"));
+        a.send("{'t':'midiRemove','id':3}");
+        QCOMPARE(a.next()["mappings"].toArray(), {});
     }
 
     void oversizedFrameClosesOnlyThatClient()
@@ -1482,7 +1838,7 @@ private slots:
         Rig rig;
         {
             DeafClient a(rig.path);
-            a.write(jsonFrame("{'t':'hello','v':3}")
+            a.write(jsonFrame("{'t':'hello','v':4}")
                     + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}"));
         }
         QTRY_COMPARE(rig.value("/input/1/mute"), 1.0);
@@ -1528,11 +1884,11 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':3}") + jsonFrame("{'t':'meters','on':true}"));
+        deaf.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame("{'t':'meters','on':true}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 2);
         QLocalSocket *socket = rig.newestSocket();
         for (int i = 0; i < 100 && socket->bytesToWrite() <= 256 * 1024; ++i) {
-            a.send("{'t':'readCard'}"); // sends a whole state to everyone
+            emit rig.engine.reset(); // sends a whole state to everyone
             a.pending();
         }
         const qint64 queued = socket->bytesToWrite();
@@ -1561,13 +1917,13 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':3}"));
+        deaf.write(jsonFrame("{'t':'hello','v':4}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 2);
         qint64 most = 0;
         for (int i = 0; i < 2000 && rig.server.findChildren<QLocalSocket *>().size() == 2; ++i) {
             most = std::max(most, rig.newestSocket()->bytesToWrite());
             for (int n = 0; n < 5; ++n)
-                a.send("{'t':'readCard'}");
+                emit rig.engine.reset();
             a.pending();
         }
         QCOMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
@@ -1580,7 +1936,7 @@ private slots:
     {
         Rig rig;
         DeafClient flood(rig.path); // the first to connect is served first
-        flood.write(jsonFrame("{'t':'hello','v':3}"));
+        flood.write(jsonFrame("{'t':'hello','v':4}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
         TestClient b(rig.path);
         b.hello();
@@ -1605,19 +1961,29 @@ private slots:
     {
         Rig rig;
         DeafClient flood(rig.path);
-        flood.write(jsonFrame("{'t':'hello','v':3}"));
+        flood.write(jsonFrame("{'t':'hello','v':4}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
         TestClient b(rig.path);
         b.hello();
 
-        int resets = 0;
-        connect(&rig.engine, &Engine::reset, this, [&] { ++resets; });
-        flood.write(jsonFrame("{'t':'readCard'}").repeated(100));
+        rig.engine.storeSnapshot(0);
+        for (int ch = 0; ch < 26; ++ch)
+            for (int pair = 0; pair < 13; ++pair)
+                rig.engine.set({ Kind::SendLevel, Row::Input, ch, pair }, 0.5, 0);
+        rig.engine.storeSnapshot(1);
+        int recalls = 0;
+        connect(&rig.engine, &Engine::changed, this,
+                [&](const std::vector<Change> &, int origin) { recalls += origin == 0; });
+        flood.write((jsonFrame("{'t':'snapshot','slot':1,'do':'recall'}")
+                     + jsonFrame("{'t':'snapshot','slot':2,'do':'recall'}")).repeated(50));
         b.send("{'t':'set','p':'/input/3/mute','v':1}");
         b.socket.flush();
         int before = -1;
-        connect(&rig.engine, &Engine::changed, this, [&] { before = resets; });
-        QTRY_COMPARE(resets, 100);
+        connect(&rig.engine, &Engine::changed, this, [&](const std::vector<Change> &, int origin) {
+            if (origin != 0)
+                before = recalls;
+        });
+        QTRY_COMPARE(recalls, 100);
         QVERIFY(before >= 0);
         QVERIFY2(before < 10, qPrintable(QString::number(before)));
     }
@@ -1627,7 +1993,7 @@ private slots:
         Rig rig;
         for (int i = 0; i < 20; ++i) {
             DeafClient flood(rig.path);
-            QByteArray data = jsonFrame("{'t':'hello','v':3}");
+            QByteArray data = jsonFrame("{'t':'hello','v':4}");
             for (int n = 0; n < 2000; ++n)
                 data += jsonFrame("{'t':'set','p':'/input/1/mute','v':1.5}"); // each is corrected
             flood.write(data);
@@ -1642,17 +2008,12 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         rig.card.setSpeed(Speed::Double);
-        QList<QJsonObject> messages = a.pending();
+        const QList<QJsonObject> messages = a.pending();
         QVERIFY(!messages.isEmpty());
         const QJsonObject state = messages.last();
         QCOMPARE(state["t"].toString(), QString("state"));
         QCOMPARE(state["card"]["speed"].toString(), QString("double"));
         QCOMPARE(state["layout"]["inputs"].toArray().size(), 14);
-
-        a.send("{'t':'readCard','g':2}");
-        messages = a.pending();
-        QCOMPARE(messages.size(), 1);
-        QCOMPARE(messages[0]["t"].toString(), QString("state"));
     }
 
     void statusFollowsCard()
@@ -1666,8 +2027,6 @@ private slots:
         QCOMPARE(gone["present"].toBool(true), false);
         QCOMPARE(gone["speed"].toString(), QString("single"));
         QVERIFY(gone["warnings"].isArray());
-        a.send("{'t':'readCard'}");
-        QCOMPARE(a.pending().value(0)["t"].toString(), QString("error"));
         rig.card.setPresent(true);
         QCOMPARE(a.pending().last()["present"].toBool(), true);
     }
@@ -1702,17 +2061,17 @@ private slots:
         TestClient a(path);
         QCOMPARE(a.hello(),
                  QJsonDocument::fromJson(
-                     quoted("{'t':'state','v':3,'g':0,'ack':0,'card':{'present':false,'name':''},"
+                     quoted("{'t':'state','v':4,'g':0,'ack':0,'card':{'present':false,'name':''},"
                             "'layout':{'inputs':[],'playbacks':[],'outputs':[]},'names':{},"
                             "'values':{},'warnings':['No card']," + nothingSet() + "}"))
                      .object());
         for (const char *change : { "{'t':'set','p':'/input/1/mute','v':1,'n':1}",
                                     "{'t':'cell','row':'input','ch':1,'out':1,'v':1,'n':2}",
                                     "{'t':'name','row':'input','ch':1,'v':'Vox','n':3}",
-                                    "{'t':'undo','n':3}", "{'t':'talkInput','ch':0,'n':3}",
+                                    "{'t':'talkInput','ch':0,'n':3}",
                                     "{'t':'set','p':'/talkback/on','v':0,'n':3}",
                                     "{'t':'set','p':'/talkback/on','v':1,'n':3}",
-                                    "{'t':'readCard','n':4}" }) {
+                                    "{'t':'undo','n':4}" }) {
             a.send(change);
             QCOMPARE(a.next()["t"].toString(), QString("error"));
         }
