@@ -31,6 +31,8 @@ public:
     // Sources and destinations are numbered as in Layout; values are 0..65535.
     virtual std::optional<int> readGain(int src, int dst) = 0;
     virtual bool writeGain(int src, int dst, int value) = 0;
+    // Whether the outputs' RMS is measured; else the meters have the peak there.
+    virtual bool hasOutputRms() const { return true; }
     // Resizes the meters to fit the layout.
     virtual bool readMeters(const Layout &, Meters &) = 0;
 

@@ -36,6 +36,11 @@ constexpr ParamId kTalkback{ Kind::Talkback };
 
 static_assert(kSnapshotSlots == Snapshots::kSlots);
 
+Error noControl(const ParamId &id)
+{
+    return { QStringLiteral("There is no control %1.").arg(QString::fromStdString(toPath(id))) };
+}
+
 // Whether the other end is closed, even if there is still something to read.
 bool hungUp(const QLocalSocket &socket)
 {
@@ -267,7 +272,7 @@ bool Server::processNext(Client &client)
     } else {
         send(client, Error{ error });
         if (client.talks)
-            stopTalking(client); // that may be what it wanted to say
+            letGoOfTalkback(client); // that may be what it wanted to say
     }
     return true;
 }
@@ -304,9 +309,7 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
     // In any layout. The state with the present one says that talkback is on, so
     // everyone is told, the sender as well.
     if (aboutTalkback && limited(Kind::Talkback, param->value) == 0.0) {
-        stopTalking(client);
-        if (talks())
-            send(client, Changed{ { { kTalkback, 1.0 } } });
+        letGoOfTalkback(client);
         return;
     }
     // Meant for the channels of another layout. The client has the new state by
@@ -327,13 +330,10 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
                 setCell(client, message, numbers);
             } else if constexpr (std::is_same_v<T, RestoreSend>) {
                 restoreSend(client, message, numbers.e);
+            } else if constexpr (std::is_same_v<T, Hold>) {
+                hold(client, message, numbers.e);
             } else if constexpr (std::is_same_v<T, ChannelName>) {
                 setName(client, message);
-            } else if constexpr (std::is_same_v<T, ReadCard>) {
-                if (engine_->cardPresent())
-                    engine_->readFromCard();
-                else
-                    send(client, Error{ QStringLiteral("The card is not connected.") });
             } else if constexpr (std::is_same_v<T, SetRole>) {
                 setRole(client, message);
             } else if constexpr (std::is_same_v<T, SetTalkInput>) {
@@ -359,8 +359,7 @@ void Server::set(Client &client, const SetParam &message, qint64 edit)
     engine_->set(message.id, message.value, client.id, edit);
     const std::optional<double> stored = engine_->mixer().get(message.id);
     if (!stored) {
-        send(client, Error{ QStringLiteral("There is no control %1.")
-                                .arg(QString::fromStdString(toPath(message.id))) });
+        send(client, noControl(message.id));
         return;
     }
 
@@ -371,6 +370,14 @@ void Server::set(Client &client, const SetParam &message, qint64 edit)
                  [&](const Change &change) { return change.id != message.id; });
     if (!news.empty())
         send(client, Changed{ news });
+}
+
+void Server::hold(Client &client, const Hold &message, qint64 edit)
+{
+    if (engine_->mixer().get(message.id))
+        engine_->hold(message.id, message.value, client.id, edit);
+    else
+        send(client, noControl(message.id));
 }
 
 // The sender works out level and pan of the send like the engine does. If the
@@ -461,18 +468,13 @@ void Server::setGroupMember(Client &client, const SetGroupMember &message)
 
 void Server::act(Client &client, const SnapshotAction &message)
 {
-    const auto isActive = [&] {
-        return engine_->activeSnapshot() == message.slot && !engine_->snapshotModified();
-    };
     switch (message.action) {
     case SnapshotAction::Store:
-        engine_->storeSnapshot(message.slot);
-        if (!isActive())
+        if (!engine_->storeSnapshot(message.slot))
             send(client, Error{ QStringLiteral("There is no mix to store yet.") });
         break;
     case SnapshotAction::Recall:
-        engine_->recallSnapshot(message.slot);
-        if (!isActive())
+        if (!engine_->recallSnapshot(message.slot))
             send(client, Error{ QStringLiteral("There is no mix to recall.") });
         break;
     case SnapshotAction::Clear:
@@ -504,6 +506,13 @@ void Server::stopTalking(Client &client)
     if (talks() && std::none_of(clients_.begin(), clients_.end(),
                                 [](const auto &entry) { return entry.second->talks; }))
         engine_->set(kTalkback, 0.0, 0);
+}
+
+void Server::letGoOfTalkback(Client &client)
+{
+    stopTalking(client);
+    if (talks())
+        send(client, Changed{ { { kTalkback, 1.0 } } });
 }
 
 bool Server::talks() const
@@ -616,6 +625,7 @@ State Server::state() const
                    engine_->cardPresent() },
                  layout, {}, engine_->mixer().all(), engine_->warnings(), g_,
                  engine_->mixer().roles(), engine_->groups(), snapshots(), history() };
+    state.card.outputRms = card_->hasOutputRms();
     const auto addNames = [&](Row row, const std::vector<Channel> &channels) {
         for (int ch = 0; ch < int(channels.size()); ++ch)
             if (const QString name = engine_->name(row, ch);

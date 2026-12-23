@@ -193,7 +193,9 @@ int AlsaCard::readSpeed()
 {
     if (isHdspe(type_)) {
         // Its "System Sample Rate" is measured, and may be a few Hz above a limit
-        // when the clock comes from outside. This is what the driver itself goes by.
+        // when the clock comes from outside. This is what the driver itself goes by,
+        // and the original. It is the rate that was last set: if the clock outside
+        // changes its speed, this stays behind until a stream sets the new rate.
         hdspm_peak_rms raw{};
         const int err = snd_hwdep_ioctl(hwdep_, SNDRV_HDSPM_IOCTL_GET_PEAK_RMS, &raw);
         if (err >= 0 && raw.speed <= qs)
@@ -235,7 +237,10 @@ void AlsaCard::drainEvents()
     // Else it could wake us without end. The timer still notices a new speed.
     if (eventsAreBroken(err))
         events_->setEnabled(false);
-    updateSpeed();
+    // Our own gains cause events too, and for an HDSPe's speed the driver reads
+    // hundreds of registers. The timer is enough there.
+    if (!isHdspe(type_))
+        updateSpeed();
 }
 
 void AlsaCard::updateSpeed()
@@ -304,6 +309,12 @@ bool AlsaCard::writeGain(int src, int dst, int value)
     return err >= 0;
 }
 
+// The driver fills it for the 9652, the 9632 and the HDSPe cards only.
+bool AlsaCard::hasOutputRms() const
+{
+    return type_ != CardType::Multiface && type_ != CardType::Digiface && type_ != CardType::Rpm;
+}
+
 bool AlsaCard::readMeters(const Layout &layout, Meters &meters)
 {
     if (!hwdep_)
@@ -327,8 +338,8 @@ bool AlsaCard::readMeters(const Layout &layout, Meters &meters)
     if (err < 0)
         return false;
     MeterRow outputs{ raw.output_peaks, {} };
-    if (type_ == CardType::H9652 || type_ == CardType::H9632)
-        outputs.rms = raw.output_rms; // the driver fills it for these only
+    if (hasOutputRms())
+        outputs.rms = raw.output_rms;
     fillMeters(layout, { raw.input_peaks, raw.input_rms },
                { raw.playback_peaks, raw.playback_rms }, outputs, meters);
     return true;

@@ -19,6 +19,9 @@ public:
     // source. That is left alone until one of them is to change; then both are
     // written. Lasts until the next seed.
     void tie(int src, int dst1, int dst2);
+    bool isTied(int src, int dst) const;
+    // The next flush writes this crosspoint, and the one it is tied to.
+    void forget(int src, int dst);
     // Writes what differs or is unknown and returns how many writes succeeded.
     // A failed one leaves the crosspoint unknown, so the next flush writes it.
     int flush(const std::vector<GainWrite> &wanted);

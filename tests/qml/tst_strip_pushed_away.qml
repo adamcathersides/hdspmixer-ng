@@ -5,18 +5,11 @@ import QtTest
 import Hdspmixer
 import Rig
 
-Item {
-    width: 1700
-    height: 1000
-
-    MixerView {
-        id: view
-        width: 1700
-        height: 1000
-    }
+StripScene {
+    id: scene
 
     StripCase {
-        mixer: view
+        mixer: scene.mixer
 
         // Out of view without any scrolling.
         function test_noKeysForWhatIsPushedAway_data() {
