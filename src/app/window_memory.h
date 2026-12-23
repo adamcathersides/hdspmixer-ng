@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// What the window looked like, for the next time. Kept in a file.
+#pragma once
+
+#include <QList>
+#include <QObject>
+#include <QSettings>
+#include <QSize>
+#include <QString>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+
+namespace hdsp {
+
+class WindowMemory : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Made by the program, which knows the file.")
+    Q_PROPERTY(QSize size MEMBER size_ NOTIFY changed) // empty if not known
+    Q_PROPERTY(bool maximized MEMBER maximized_ NOTIFY changed)
+    Q_PROPERTY(bool matrix MEMBER matrix_ NOTIFY changed)
+    Q_PROPERTY(QList<int> hiddenRows MEMBER hiddenRows_ NOTIFY changed)
+    Q_PROPERTY(int mix MEMBER mix_ NOTIFY changed) // the output pair, from 0
+public:
+    explicit WindowMemory(const QString &file);
+    ~WindowMemory() override; // saves
+
+signals:
+    void changed();
+
+private:
+    void save();
+
+    QSettings settings_;
+    QTimer saveTimer_;
+    QSize size_;
+    bool maximized_ = false, matrix_ = false;
+    QList<int> hiddenRows_;
+    int mix_ = 0;
+};
+
+} // namespace hdsp

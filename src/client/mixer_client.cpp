@@ -10,6 +10,9 @@ namespace hdsp {
 namespace {
 
 constexpr int kReconnectMs = 500;
+constexpr int kErrorMs = 10000; // long enough to read it
+// Works whoever started it. systemd does not start it again after this.
+constexpr QLatin1String kStop("pkill -x hdspmixerd");
 constexpr std::array kRows{ Row::Input, Row::Playback, Row::Output };
 
 // Both strips' links are one control.
@@ -136,12 +139,16 @@ MixerClient::MixerClient(const QString &socketPath, QObject *parent)
 {
     connect(&socket_, &QLocalSocket::connected, this, &MixerClient::onConnected);
     connect(&socket_, &QLocalSocket::disconnected, this, &MixerClient::onDisconnected);
+    connect(&socket_, &QLocalSocket::errorOccurred, this, &MixerClient::onNotConnected);
     connect(&socket_, &QLocalSocket::readyRead, this, &MixerClient::onReadyRead);
     reconnectTimer_.setInterval(kReconnectMs);
     connect(&reconnectTimer_, &QTimer::timeout, this, &MixerClient::tryToConnect);
     // A timer, unlike a queued call, fires only once per event loop pass.
     sendTimer_.setSingleShot(true);
     connect(&sendTimer_, &QTimer::timeout, this, &MixerClient::sendPending);
+    errorTimer_.setSingleShot(true);
+    errorTimer_.setInterval(kErrorMs);
+    connect(&errorTimer_, &QTimer::timeout, this, [this] { setLastError({}); });
     reconnectTimer_.start();
     tryToConnect();
 }
@@ -157,8 +164,25 @@ void MixerClient::tryToConnect()
     socket_.connectToServer(socketPath_); // does not block
 }
 
+void MixerClient::tryNow()
+{
+    if (socket_.state() == QLocalSocket::UnconnectedState)
+        tryToConnect();
+}
+
+// There is none, or it went away. Only in the first case are we not disconnected.
+void MixerClient::onNotConnected()
+{
+    const QLocalSocket::LocalSocketError error = socket_.error();
+    if (error != QLocalSocket::ServerNotFoundError && error != QLocalSocket::ConnectionRefusedError)
+        return;
+    reached_ = false;
+    setLastError({}); // whoever said that is gone
+}
+
 void MixerClient::onConnected()
 {
+    reached_ = true;
     reconnectTimer_.stop();
     send(Hello{});
 }
@@ -193,6 +217,9 @@ void MixerClient::onReadyRead()
         return;
     // Going on could mean to show something wrong.
     qWarning("A message from the mixer service cannot be understood. Connecting again.");
+    setLastError(tr("The mixer service says something that this window does not understand. "
+                    "If this stays, stop the service with “%1” in a terminal, then start it "
+                    "again from here.").arg(kStop));
     socket_.abort();
 }
 
@@ -308,7 +335,7 @@ void MixerClient::apply(const State &state, qint64 ack)
                   state.warnings });
 
     if (!std::exchange(connected_, true)) {
-        lastError_.clear();
+        setLastError({});
         if (metersWanted_)
             send(SubscribeMeters{ true });
         emit connectedChanged();
@@ -370,8 +397,26 @@ void MixerClient::apply(const Status &status)
 // state. A service of another version refuses at every attempt.
 void MixerClient::apply(const Error &error)
 {
-    if (std::exchange(lastError_, error.text) != error.text)
+    QString text = error.text;
+    if (error.version && *error.version < kProtocolVersion)
+        text = tr("An older mixer service is running than this window needs. Stop it with “%1” "
+                  "in a terminal, then start the new one from here.").arg(kStop);
+    else if (error.version && *error.version > kProtocolVersion)
+        text = tr("A newer mixer service is running than this window can use. "
+                  "Close the window and start the newer hdspmixer-ng.");
+    if (text != lastError_)
         qWarning("The mixer service says: %s", qUtf8Printable(error.text));
+    setLastError(text);
+}
+
+void MixerClient::setLastError(const QString &text)
+{
+    if (text.isEmpty())
+        errorTimer_.stop();
+    else
+        errorTimer_.start(); // again, if it is repeated
+    if (std::exchange(lastError_, text) != text)
+        emit lastErrorChanged();
 }
 
 // Shows a control as confirmed, unless it is held. True if that changed a cell.

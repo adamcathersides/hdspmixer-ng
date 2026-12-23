@@ -10,6 +10,7 @@ Item {
 
     MatrixView {
         id: view
+        canDraw: true // the tests look at what happens, not at the picture
         width: 1300
         height: 700
     }

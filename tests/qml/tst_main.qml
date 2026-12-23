@@ -7,7 +7,11 @@ import Rig
 Item {
     Component {
         id: mainComponent
-        Main {}
+        Main { canDraw: true }
+    }
+    Component {
+        id: softwareComponent
+        Main { canDraw: false }
     }
 
     Component {
@@ -58,6 +62,270 @@ Item {
             tryCompare(message, "visible", false);
             Rig.stop();
             tryCompare(message, "visible", true);
+        }
+
+        // --- Starting the service
+
+        function test_startingTheService() {
+            const message = child("message"), action = findChild(child("message"), "action");
+            Rig.putProgram("exec sleep 1");
+            Launcher.start();
+            compare(message.title, "Starting the mixer service");
+            verify(!action.visible);
+            compare(child("status").text, "Starting");
+            tryCompare(message, "title", "The mixer service could not be started");
+            verify(message.reason.includes("It does not answer."));
+            verify(action.visible);
+            start();
+            compare(Launcher.problem, "");
+        }
+
+        function test_theServiceCannotStart() {
+            const message = child("message"), action = findChild(child("message"), "action");
+            Rig.putProgram("echo 'hdspmixerd: The disk is full.' >&2; exit 1");
+            Launcher.start();
+            tryCompare(message, "title", "The mixer service could not be started");
+            verify(message.reason.includes("\u201cThe disk is full.\u201d"));
+            verify(message.reason.includes("service.log"));
+            compare(action.text, "Try again");
+            Rig.putProgram("");
+            waitForRendering(main.contentItem);
+            mouseClick(action);
+            compare(message.title, "Starting the mixer service");
+            tryVerify(() => message.reason.includes("was not found"));
+            // With the keyboard, too
+            action.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            verify(Launcher.starting);
+            start();
+        }
+
+        function test_theServiceStops() {
+            start();
+            Rig.stop();
+            const message = child("message");
+            tryCompare(message, "visible", true);
+            compare(message.title, "The mixer service has stopped");
+            compare(findChild(child("message"), "action").text, "Start it again");
+            verify(!Launcher.starting); // not unless the user wants it
+            compare(child("status").text, "Not connected");
+        }
+
+        function test_anOlderService() {
+            ignoreWarning(/The mixer service says: Old/);
+            Rig.startOldService();
+            const message = child("message");
+            tryCompare(message, "title", "The mixer service cannot be used");
+            verify(message.reason.includes("An older mixer service is running"));
+            compare(child("hint").text, Mixer.lastError);
+            verify(child("hint").color === Theme.mute);
+            start();
+            compare(child("hint").text.slice(0, 5), "Click");
+        }
+
+        // --- The status bar
+
+        function test_status() {
+            start();
+            compare(child("status").text, Mixer.cardName + ", 32\u201348 kHz");
+            Rig.setDoubleSpeed(true);
+            tryCompare(child("status"), "text", Mixer.cardName + ", 64\u201396 kHz");
+            Rig.setPresent(false);
+            tryCompare(child("status"), "text", "No card");
+        }
+
+        function test_warning() {
+            const hint = child("hint");
+            Rig.setOtherMixer(true);
+            start();
+            Rig.setOtherMixer(false);
+            compare(hint.text, "The old hdspmixer is also running. Close it so the two don't overwrite each other.");
+            verify(hint.color === Theme.solo);
+            verify(hint.visible && !hint.truncated);
+            // It goes away by itself.
+            tryVerify(() => hint.text.startsWith("Click"), 5000);
+            verify(hint.color === Theme.dim);
+        }
+
+        function test_longWarningsHaveATip() {
+            Rig.setOtherMixer(true);
+            start();
+            Rig.setOtherMixer(false);
+            main.width = 640;
+            const hint = child("hint");
+            waitForRendering(main.contentItem);
+            verify(!hint.truncated && hint.lineCount === 2);
+            mouseMove(hint, 20, 10);
+            tryCompare(Tips, "visible", true, 2000);
+            compare(Tips.text, hint.text);
+        }
+
+        function test_readFromCard() {
+            start();
+            Mixer.set("/playback/1/mute", 1);
+            Mixer.set("/input/3/send/1/level", 0.5);
+            tryVerify(() => Rig.value("/input/3/send/1/level") === 0.5);
+            wait(50);
+            const read = child("readCard"), question = child("question"), writes = Rig.cardWrites();
+            const cell = Mixer.cell(0, 2, 0);
+            verify(cell > 0);
+            verify(!question.visible);
+            mouseClick(read);
+            verify(question.visible && !read.visible && !child("hint").visible);
+            wait(50);
+            compare(Mixer.cell(1, 0, 0), 1); // so far it is only a question
+            mouseClick(child("readNo"));
+            verify(!question.visible && read.visible);
+            wait(50);
+            compare(Mixer.cell(1, 0, 0), 1);
+
+            mouseClick(read);
+            mouseClick(child("readYes"));
+            verify(!question.visible);
+            tryVerify(() => Mixer.cell(1, 0, 0) === 0); // it was muted, so the card has it off
+            compare(Mixer.muteCount, 0);
+            verify(Math.abs(Mixer.cell(0, 2, 0) - cell) < 1e-3);
+            wait(1100);
+            compare(Rig.cardWrites(), writes);
+        }
+
+        function test_doubleClickReadsNothing() {
+            start();
+            Mixer.set("/playback/1/mute", 1);
+            const read = child("readCard");
+            waitForRendering(main.contentItem);
+            const at = read.mapToItem(main.contentItem, read.width / 2, read.height / 2);
+            for (const x of [at.x, at.x - read.width / 2 + 2, at.x + read.width / 2 - 2]) {
+                mouseClick(main.contentItem, x, at.y);
+                waitForRendering(main.contentItem);
+                mouseClick(main.contentItem, x, at.y);
+                wait(50);
+                compare(Mixer.muteCount, 1);
+                keyClick(Qt.Key_Escape);
+                verify(!child("question").visible);
+            }
+        }
+
+        function test_readFromCardByKeyboard() {
+            start();
+            Mixer.set("/playback/1/mute", 1);
+            const read = child("readCard");
+            read.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            verify(child("readNo").activeFocus); // Enter twice does nothing
+            keyClick(Qt.Key_Escape);
+            verify(!child("question").visible && read.activeFocus);
+            keyClick(Qt.Key_Return);
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier);
+            verify(child("readYes").activeFocus);
+            keyClick(Qt.Key_Return);
+            tryCompare(Mixer, "muteCount", 0);
+        }
+
+        // The answer must not be about something else than the question.
+        function test_theQuestionEndsWithTheConnection() {
+            start();
+            mouseClick(child("readCard"));
+            Rig.stop();
+            tryCompare(main, "ready", false);
+            verify(!child("question").visible && !child("readCard").visible);
+            start();
+            verify(!child("question").visible);
+            mouseClick(child("readCard"));
+            Rig.setDoubleSpeed(true);
+            tryCompare(Mixer.outputs, "count", 14);
+            verify(!child("question").visible);
+        }
+
+        // --- What the window remembers
+
+        function test_memory() {
+            const memory = Rig.newMemory();
+            let window = createTemporaryObject(mainComponent, null, { memory: memory });
+            Rig.start();
+            tryCompare(window, "ready", true);
+            window.width = 700;
+            window.height = 500;
+            window.requestActivate();
+            tryCompare(window, "active", true);
+            findChild(window.contentItem, "mixer").toggleRow(1);
+            Mixer.selectedPair = 4;
+            window.showMatrix(true);
+            tryCompare(memory, "size", Qt.size(700, 500));
+            window.close();
+            window.destroy();
+            wait(0);
+
+            Rig.stop();
+            tryCompare(Mixer, "connected", false);
+            Mixer.selectedPair = 0;
+            window = createTemporaryObject(mainComponent, null, { memory: Rig.newMemory() });
+            compare([window.width, window.height], [700, 500]);
+            verify(window.matrixShown);
+            compare(findChild(window.contentItem, "mixer").rows.map(row => row.expanded), [true, false, true]);
+            Rig.start();
+            tryCompare(window, "ready", true);
+            compare(Mixer.selectedPair, 4);
+            window.showMatrix(false);
+            findChild(window.contentItem, "mixer").toggleRow(1);
+            Mixer.selectedPair = 0;
+        }
+
+        // Its size before that is what counts when it is made smaller again.
+        function test_maximized() {
+            const memory = Rig.newMemory();
+            memory.size = Qt.size(650, 450);
+            memory.maximized = true;
+            const window = createTemporaryObject(mainComponent, null, { memory: memory });
+            tryCompare(window, "visibility", Window.Maximized);
+            wait(50);
+            compare(memory.size, Qt.size(650, 450));
+            window.showNormal();
+            tryCompare(memory, "maximized", false);
+            window.showMaximized();
+            tryCompare(memory, "maximized", true);
+            verify(memory.size.width < window.screen.width || window.screen.width <= 650);
+            window.close();
+            wait(0);
+            memory.maximized = false;
+        }
+
+        function test_anotherScreen_data() {
+            return [{ size: Qt.size(9000, 9000) }, { size: Qt.size(20, 20) }, { size: Qt.size(9000, 450) }];
+        }
+        function test_anotherScreen(data) {
+            const memory = Rig.newMemory();
+            memory.size = data.size;
+            const window = createTemporaryObject(mainComponent, null, { memory: memory });
+            verify(window.width >= 640 && window.height >= 400);
+            verify(window.width <= window.screen.width && window.height <= window.screen.height);
+            memory.size = Qt.size(0, 0);
+        }
+
+        // --- Without a graphics card
+
+        function test_softwareRenderer() {
+            const window = createTemporaryObject(softwareComponent, null);
+            Rig.start();
+            tryCompare(window, "ready", true);
+            window.requestActivate();
+            tryCompare(window, "active", true);
+            verify(findChild(window.contentItem, "hint").text.startsWith("No meters"));
+            window.showMatrix(true);
+            const view = findChild(window.contentItem, "matrix"), before = Rig.cardWrites();
+            verify(findChild(view, "cannotDraw").visible);
+            waitForRendering(window.contentItem);
+            for (const [x, y] of [[300, 200], [400, 300], [200, 350]]) {
+                mouseClick(window.contentItem, x, y);
+                mouseWheel(window.contentItem, x, y, 0, 120);
+            }
+            for (const key of ["1", Qt.Key_Return, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_Space])
+                keyClick(key);
+            wait(50);
+            compare(Rig.cardWrites(), before);
+            verify(!view.cells.editing);
+            keyClick("x");
+            verify(!window.matrixShown);
         }
 
         function test_metersOnlyWhileInView() {

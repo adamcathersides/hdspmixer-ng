@@ -3,6 +3,7 @@
 #include "card/alsa_card.h"
 #include "card/sim_card.h"
 #include "ipc/messages.h"
+#include "service/log_file.h"
 #include "service/server.h"
 #include "service/service.h"
 #include "service/store.h"
@@ -18,6 +19,7 @@
 #include <csignal>
 #include <cstdio>
 #include <memory>
+#include <optional>
 
 using namespace hdsp;
 
@@ -66,7 +68,10 @@ int main(int argc, char *argv[])
     const QCommandLineOption configOption(
         QStringLiteral("config"), QStringLiteral("Directory for saved mixes."),
         QStringLiteral("dir"), Store::defaultDir());
-    parser.addOptions({ cardOption, socketOption, configOption });
+    const QCommandLineOption logOption(
+        QStringLiteral("log"), QStringLiteral("File for messages, instead of standard error."),
+        QStringLiteral("file"));
+    parser.addOptions({ cardOption, socketOption, configOption, logOption });
     parser.process(app);
 
     const auto fail = [](const QString &reason) {
@@ -93,6 +98,14 @@ int main(int argc, char *argv[])
     case SocketClaim::Failed: return fail(error);
     }
 
+    // After the claim, because only one service may replace the file.
+    std::optional<LogFile> logFile;
+    if (const QString path = parser.value(logOption); !path.isEmpty()) {
+        logFile.emplace(path);
+        if (!logFile->open())
+            log(QStringLiteral("Cannot write the log %1.").arg(path));
+    }
+
     const bool simulated = cardKind == QLatin1String("sim");
     const QString configDir = parser.value(configOption);
     Service service(
@@ -101,7 +114,9 @@ int main(int argc, char *argv[])
                 return std::make_unique<SimCard>();
             return AlsaCard::openFirst(reason, AlsaCard::Access::ReadWrite);
         },
-        configDir);
+        configDir,
+        // Another mixer has nothing to do with a card that does not exist.
+        simulated ? [] { return false; } : [] { return stockMixerRunning(); });
     if (!service.listen(socketPath, &error))
         return fail(error);
 

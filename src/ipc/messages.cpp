@@ -417,7 +417,12 @@ QByteArray buildEvent(const Event &event, qint64 ack)
                     status["speed"] = speedName(*m.speed);
                 return status;
             },
-            [](const Error &m) { return QJsonObject{ { "t", "error" }, { "m", m.text } }; },
+            [](const Error &m) {
+                QJsonObject error{ { "t", "error" }, { "m", m.text } };
+                if (m.version)
+                    error["version"] = *m.version;
+                return error;
+            },
         },
         event);
     if (!std::holds_alternative<Status>(event) && !std::holds_alternative<Error>(event))
@@ -448,7 +453,9 @@ std::optional<Event> parseEvent(const QByteArray &data, qint64 *ack)
     if (type == QLatin1String("status"))
         return event(toStatus(json));
     if (type == QLatin1String("error") && json["m"].isString())
-        return Error{ json["m"].toString() };
+        return Error{ json["m"].toString(),
+                      json["version"].isDouble() ? std::optional(json["version"].toInt())
+                                                 : std::nullopt };
     return std::nullopt;
 }
 

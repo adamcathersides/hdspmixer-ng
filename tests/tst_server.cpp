@@ -3,6 +3,7 @@
 #include "ipc/frame.h"
 #include "ipc/messages.h"
 #include "service/engine.h"
+#include "service/log_file.h"
 #include "service/server.h"
 #include "service/service.h"
 #include "service/store.h"
@@ -23,6 +24,7 @@
 
 #include <cmath>
 #include <csignal>
+#include <cstdio>
 #include <limits>
 
 using namespace hdsp;
@@ -165,6 +167,7 @@ void makeDeadSocket(const QString &path)
 struct Daemon {
     QProcess process;
     QString socketPath, configDir;
+    QStringList extra;
 
     explicit Daemon(const QTemporaryDir &dir)
         : socketPath(dir.filePath("s.sock")), configDir(dir.filePath("config"))
@@ -179,8 +182,8 @@ struct Daemon {
     }
     void start()
     {
-        process.start(HDSPMIXERD_PATH, { "--card", "sim", "--socket", socketPath,
-                                         "--config", configDir });
+        process.start(HDSPMIXERD_PATH, QStringList{ "--card", "sim", "--socket", socketPath,
+                                                    "--config", configDir } + extra);
         QVERIFY(process.waitForStarted());
     }
     bool finished() { return process.waitForFinished(5000); }
@@ -687,7 +690,9 @@ private slots:
         TestClient a(rig.path);
         a.send("{'t':'hello','v':2}");
         a.send("{'t':'hello','v':1}"); // too late
-        QCOMPARE(a.next()["t"].toString(), QString("error"));
+        const QJsonObject answer = a.next();
+        QCOMPARE(answer["t"].toString(), QString("error"));
+        QCOMPARE(answer["version"].toInt(), kProtocolVersion);
         QTRY_VERIFY(!a.connected());
         QVERIFY(a.inbox.isEmpty());
     }
@@ -921,7 +926,7 @@ private slots:
                 card = sim.get();
                 return sim;
             },
-            dir.path(), 50);
+            dir.path(), [] { return false; }, 50);
         QString error;
         QVERIFY(service.listen(path, &error));
         service.start();
@@ -1060,6 +1065,66 @@ private slots:
         QFile saved(Store(service.configDir).path("sim-9652"));
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QVERIFY(saved.readAll().contains("Vox"));
+    }
+
+    void logFile()
+    {
+        QTemporaryDir dir;
+        const QString log = dir.filePath("state/service.log");
+        Daemon service(dir);
+        service.extra = { "--log", log };
+        service.start();
+        QTRY_VERIFY(QFile::exists(service.socketPath));
+        service.process.terminate();
+        QVERIFY(service.finished());
+        QCOMPARE(service.process.readAllStandardError(), QByteArray());
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray text = file.readAll();
+        QVERIFY2(text.contains("started on") && text.endsWith("stopped\n"), text.constData());
+    }
+
+    void logFileThatCannotBeWritten()
+    {
+        QTemporaryDir dir;
+        Daemon service(dir);
+        service.extra = { "--log", "/proc/no/such.log" };
+        service.start();
+        QTRY_VERIFY(QFile::exists(service.socketPath)); // it works all the same
+        service.process.terminate();
+        QVERIFY(service.finished());
+        QVERIFY(service.process.readAllStandardError().contains("such.log"));
+    }
+
+    void logDoesNotGrowForever()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("service.log"), old = path + ".old";
+        const int out = ::dup(STDOUT_FILENO), err = ::dup(STDERR_FILENO);
+        const auto size = [](const QString &file) { return QFileInfo(file).size(); };
+        qint64 first = 0, second = 0, third = 0, oldSize = 0;
+        {
+            LogFile log(path, 1000);
+            const bool ok = log.open();
+            for (int i = 0; i < 100; ++i)
+                std::fprintf(stderr, "a line of text\n");
+            first = size(path);
+            log.check();
+            second = size(path);
+            oldSize = size(old);
+            std::fprintf(stderr, "and on\n");
+            log.check(); // not full
+            third = size(path);
+            ::dup2(out, STDOUT_FILENO);
+            ::dup2(err, STDERR_FILENO);
+            QVERIFY(ok);
+        }
+        ::close(out);
+        ::close(err);
+        QCOMPARE(first, 1500);
+        QCOMPARE(second, 0);
+        QCOMPARE(oldSize, 1500);
+        QCOMPARE(third, 7);
     }
 
     void failedSaveIsLogged()

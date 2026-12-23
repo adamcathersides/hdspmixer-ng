@@ -247,7 +247,8 @@ void Server::handle(Client &client, const Request &request, qint64 n)
         if (hello->version != kProtocolVersion) {
             refuse(client, QStringLiteral("This service speaks version %1 of the protocol, not %2.")
                                .arg(kProtocolVersion)
-                               .arg(hello->version));
+                               .arg(hello->version),
+                   kProtocolVersion);
             return;
         }
         client.greeted = true;
@@ -444,9 +445,9 @@ void Server::broadcast(const Event &event, int except)
     }
 }
 
-void Server::refuse(Client &client, const QString &reason)
+void Server::refuse(Client &client, const QString &reason, std::optional<int> version)
 {
-    send(client, Error{ reason });
+    send(client, Error{ reason, version });
     client.refused = true;
     // Waits until the client has read the reason, but not forever.
     client.socket->disconnectFromServer();

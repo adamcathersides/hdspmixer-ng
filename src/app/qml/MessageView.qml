@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import QtQuick
 
-// Fills the window while there is no mixer to show, and says why.
+// Stands where there is nothing to show, and says why. May offer something to do.
 Rectangle {
     id: root
 
     property string title
     property string reason
+    property string action // no button if empty
+    signal acted
 
     color: Theme.ground
 
@@ -32,6 +34,24 @@ Rectangle {
             text: root.reason
             color: Theme.dim
             font.pixelSize: 15
+        }
+        Item { // a little more space
+            width: 1
+            height: 4
+            visible: button.visible
+        }
+        ToggleButton {
+            id: button
+            objectName: "action"
+            anchors.horizontalCenter: parent.horizontalCenter
+            implicitWidth: Math.max(120, contentItem.implicitWidth + 32)
+            implicitHeight: 32
+            visible: root.action !== ""
+            on: true
+            text: root.action
+            Accessible.role: Accessible.Button
+            Accessible.checkable: false
+            onActivated: root.acted()
         }
     }
 }

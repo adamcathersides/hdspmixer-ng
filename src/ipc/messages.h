@@ -118,6 +118,8 @@ struct Status {
 };
 struct Error {
     QString text;
+    // Of the protocol that the service speaks, if it refuses the client's.
+    std::optional<int> version = {};
 };
 
 using Event = std::variant<State, Changed, ChannelName, Status, Error>;

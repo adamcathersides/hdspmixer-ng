@@ -35,7 +35,8 @@ public:
     bool savePending();
 
     // Restores the saved mix, or adopts the card's gains if there is none or
-    // another mixer is running. Until then there are no controls.
+    // another mixer is running. Until then there are no controls. The warning
+    // about that mixer comes and goes with it.
     void start();
 
     // Has no strips while the card runs at a speed without a layout.
@@ -78,6 +79,7 @@ private:
     void onFound();
     void onSpeedChanged();
     void onRetry();
+    bool checkOtherMixer();
 
     void changeSpeed();
     void enterSpeed(bool mayRestore);
@@ -110,7 +112,7 @@ private:
     bool keepPrevious_ = false; // copy the saved file before overwriting it
     std::map<Warning, QString> warnings_;
 
-    QTimer flushTimer_, retryTimer_, saveTimer_;
+    QTimer flushTimer_, retryTimer_, saveTimer_, otherMixerTimer_;
 };
 
 } // namespace hdsp

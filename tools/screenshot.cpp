@@ -306,12 +306,27 @@ int main(int argc, char *argv[])
     parser.addOption({ "matrix", "Show the matrix instead of the mixer." });
     parser.addOption({ "madi", "A card with 64 channels of each kind." });
     parser.addOption({ "limited", "Click a cell of the matrix whose pair has not enough room." });
+    parser.addOption({ "starting", "While the service is being started." });
+    parser.addOption({ "failed", "After it could not be started." });
+    parser.addOption({ "warning", "With the warning about the old hdspmixer." });
+    parser.addOption({ "read", "Click \"Read from card\"." });
+    parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
     parser.process(app);
 
     UiRig rig;
-    parser.isSet("madi") ? rig.startMadi() : rig.start();
+    const bool noService = parser.isSet("starting") || parser.isSet("failed");
+    if (noService) {
+        rig.putProgram(parser.isSet("failed")
+                           ? "echo 'hdspmixerd: Cannot use the socket /run/user/1000/hdspmixer-ng.sock: "
+                             "Permission denied' >&2; exit 1"
+                           : "exec sleep 1");
+        LauncherForeign::instance->start();
+    } else {
+        rig.setOtherMixer(parser.isSet("warning"));
+        parser.isSet("madi") ? rig.startMadi() : rig.start();
+    }
     if (parser.isSet("double"))
         rig.setDoubleSpeed(true);
     MixerClient &client = rig.client();
@@ -322,8 +337,10 @@ int main(int argc, char *argv[])
     auto &window = *qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     const QStringList size = parser.value("size").split('x');
     window.resize(size.value(0).toInt(), size.value(1).toInt());
-    while (!client.connected())
+    while (!client.connected() && !noService)
         wait(20);
+    if (parser.isSet("software"))
+        window.setProperty("canDraw", false);
     setScene(client);
     client.setSelectedPair(parser.value("mix").toInt() - 1);
     if (parser.isSet("solo"))
@@ -333,7 +350,14 @@ int main(int argc, char *argv[])
     if (parser.isSet("link"))
         for (const char *link : { "/output/1/link", "/input/3/link", "/playback/3/link" })
             client.set(QString::fromLatin1(link), 1);
-    wait(1500);
+    wait(noService ? 400 : 1500);
+    if (parser.isSet("read")) {
+        QQuickItem *const button = findItem(window.contentItem(), QStringLiteral("readCard"));
+        const QPointF at = button->mapToScene({ button->width() / 2, button->height() / 2 });
+        mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        mouse(window, QEvent::MouseButtonRelease, at);
+        wait(200);
+    }
     if (parser.isSet("limited")) {
         client.setCell(0, 3, 0, 1.6);
         client.setCell(0, 3, 1, 0);

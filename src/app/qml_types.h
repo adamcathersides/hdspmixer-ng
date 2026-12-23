@@ -2,6 +2,7 @@
 // Makes the client library's types known to QML.
 #pragma once
 
+#include "app/service_launcher.h"
 #include "client/mixer_client.h"
 
 #include <QQmlEngine>
@@ -32,6 +33,21 @@ struct MixerForeign {
 public:
     static inline MixerClient *instance = nullptr;
     static MixerClient *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+// The singleton Launcher, in the same way.
+struct LauncherForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::ServiceLauncher)
+    QML_SINGLETON
+    QML_NAMED_ELEMENT(Launcher)
+public:
+    static inline ServiceLauncher *instance = nullptr;
+    static ServiceLauncher *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

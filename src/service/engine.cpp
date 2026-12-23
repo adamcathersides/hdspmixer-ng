@@ -3,12 +3,18 @@
 
 #include "ipc/messages.h"
 
-#include <QDir>
 #include <QFile>
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace hdsp {
@@ -16,6 +22,7 @@ namespace {
 
 constexpr int kSaveDelayMs = 500;
 constexpr int kRetryMs = 1000;
+constexpr int kOtherMixerMs = 3000;
 
 QString speedKey(Speed speed)
 {
@@ -69,14 +76,27 @@ void restore(Mixer &mixer, const QJsonObject &json)
 
 } // namespace
 
+// Asked again and again by the thread that moves the faders, so it is quick.
 bool stockMixerRunning(const QString &procDir)
 {
-    const QDir proc(procDir);
-    const QStringList processes = proc.entryList({ QStringLiteral("[0-9]*") }, QDir::Dirs);
-    return std::any_of(processes.begin(), processes.end(), [&](const QString &pid) {
-        QFile comm(proc.filePath(pid + QLatin1String("/comm")));
-        return comm.open(QIODevice::ReadOnly) && comm.readAll().trimmed() == "hdspmixer";
-    });
+    const std::unique_ptr<DIR, int (*)(DIR *)> proc(
+        ::opendir(QFile::encodeName(procDir).constData()), ::closedir);
+    if (!proc)
+        return false;
+    while (const dirent *entry = ::readdir(proc.get())) {
+        if (entry->d_name[0] < '0' || entry->d_name[0] > '9')
+            continue;
+        const std::string path = std::string(entry->d_name) + "/comm";
+        const int file = ::openat(::dirfd(proc.get()), path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (file < 0)
+            continue; // it has ended
+        char name[32];
+        const ssize_t size = ::read(file, name, sizeof name);
+        ::close(file);
+        if (size > 0 && std::string_view(name, size_t(size)) == "hdspmixer\n")
+            return true;
+    }
+    return false;
 }
 
 Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixerRunning)
@@ -88,6 +108,7 @@ Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixer
     connect(&flushTimer_, &QTimer::timeout, this, &Engine::flush);
     connect(&retryTimer_, &QTimer::timeout, this, &Engine::onRetry);
     connect(&saveTimer_, &QTimer::timeout, this, &Engine::save);
+    connect(&otherMixerTimer_, &QTimer::timeout, this, &Engine::checkOtherMixer);
 }
 
 Engine::~Engine()
@@ -125,14 +146,22 @@ void Engine::start()
                 names_[it.key()] = name;
     }
 
-    const bool otherMixer = otherMixerRunning_();
-    if (otherMixer)
-        setWarning(Warning::OtherMixer,
-                   QStringLiteral("hdspmixer is running too, so the card's current gains are "
-                                  "used. Close it: both programs change the same gains."));
+    const bool otherMixer = checkOtherMixer();
+    otherMixerTimer_.start(kOtherMixerMs);
     keepPrevious_ = otherMixer && saved;
     // Only here: later speed changes restore even if another mixer is running.
     enterSpeed(!otherMixer);
+}
+
+// For the warning. What to do about the card's gains is decided at the start.
+bool Engine::checkOtherMixer()
+{
+    const bool running = otherMixerRunning_();
+    setWarning(Warning::OtherMixer,
+               running ? QStringLiteral("The old hdspmixer is also running. Close it so the two "
+                                        "don't overwrite each other.")
+                       : QString());
+    return running;
 }
 
 void Engine::set(const ParamId &id, double value, int origin)

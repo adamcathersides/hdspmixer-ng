@@ -8,6 +8,9 @@ FocusScope {
     id: root
 
     property alias cells: cells
+    // Without a graphics driver Qt leaves the cells out. Nobody can use what is
+    // not there to be seen.
+    property bool canDraw: GraphicsInfo.api !== GraphicsInfo.Software
     property alias scrollX: scroll.x
     property alias scrollY: scroll.y
     readonly property alias maxScrollX: scroll.maxX
@@ -87,6 +90,7 @@ FocusScope {
         y: root.headerHeight + 1
         width: root.width - x - root.barSpace
         height: Math.max(0, root.height - y - (root.narrow ? root.barSpace : 6))
+        enabled: root.canDraw
         scroll: scroll
         focus: true
         matrix.cellSize: Qt.size(root.cellWidth, 25)
@@ -209,5 +213,19 @@ FocusScope {
         size: scroll.viewHeight / Math.max(scroll.contentHeight, 1)
         position: scroll.y / Math.max(scroll.contentHeight, 1)
         onPositionChanged: if (pressed) scroll.y = position * scroll.contentHeight
+    }
+
+    MessageView {
+        objectName: "cannotDraw"
+        anchors.fill: parent
+        visible: !root.canDraw
+        title: qsTr("The matrix cannot be drawn")
+        reason: qsTr("It needs a graphics driver with OpenGL or Vulkan, and there is none. All levels can be set in the mixer, too.")
+
+        MouseArea { // nor is anything under it to be clicked
+            anchors.fill: parent
+            hoverEnabled: true
+            onWheel: {}
+        }
     }
 }

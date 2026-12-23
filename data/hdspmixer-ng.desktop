@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Desktop Entry]
+Type=Application
+Name=HDSP Mixer NG
+GenericName=Sound Card Mixer
+Comment=Mixer for RME HDSP sound cards
+Exec=hdspmixer-ng
+Icon=hdspmixer-ng
+Categories=AudioVideo;Audio;Mixer;Qt;
+Keywords=RME;HDSP;Hammerfall;audio;routing;matrix;
+StartupNotify=true
+StartupWMClass=hdspmixer-ng
+Terminal=false

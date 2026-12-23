@@ -7,6 +7,9 @@ Window {
 
     readonly property bool ready: Mixer.connected && Mixer.cardPresent && Mixer.outputs.count > 0
     property bool matrixShown: false
+    property bool wasReady: false
+    property alias canDraw: matrix.canDraw
+    property WindowMemory memory: null // must not go before this does
 
     // Whatever goes on in the other view ends, because that is hidden and disabled.
     function showMatrix(show: bool) {
@@ -22,10 +25,55 @@ Window {
     minimumHeight: 400
     visible: false
     Component.onCompleted: {
-        width = Math.min(width, Screen.desktopAvailableWidth);
-        height = Math.min(height, Screen.desktopAvailableHeight);
-        visible = true;
+        // The screen may be another than last time.
+        const last = memory?.size ?? Qt.size(-1, -1);
+        width = Math.max(minimumWidth, Math.min(last.width > 0 ? last.width : width, Screen.width, Screen.desktopAvailableWidth));
+        height = Math.max(minimumHeight, Math.min(last.height > 0 ? last.height : height, Screen.height, Screen.desktopAvailableHeight));
+        if (memory) {
+            for (const row of memory.hiddenRows)
+                mixer.rows[row].expanded = false;
+            matrixShown = memory.matrix;
+        }
+        remembering = true;
+        if (memory?.maximized)
+            showMaximized();
+        else
+            visible = true;
     }
+
+    // --- For the next time
+
+    property bool remembering: false // not before everything is as it was
+    onReadyChanged: {
+        if (!ready || wasReady)
+            return;
+        // Only now it is known which mixes there are.
+        if (memory)
+            Mixer.selectedPair = memory.mix;
+        wasReady = true;
+    }
+    function rememberSize() {
+        if (!memory || !remembering || !visible)
+            return;
+        if (visibility === Window.Windowed)
+            memory.size = Qt.size(width, height);
+        if (visibility === Window.Windowed || visibility === Window.Maximized)
+            memory.maximized = visibility === Window.Maximized;
+    }
+    // The size changes just before it is known to be that of a maximized window.
+    onWidthChanged: Qt.callLater(rememberSize)
+    onHeightChanged: Qt.callLater(rememberSize)
+    onVisibilityChanged: Qt.callLater(rememberSize)
+    onMatrixShownChanged: if (memory && remembering) memory.matrix = matrixShown
+    Connections {
+        target: Mixer
+        function onSelectedPairChanged() {
+            if (root.memory && root.wasReady)
+                root.memory.mix = Mixer.selectedPair;
+        }
+    }
+    readonly property list<int> hiddenRows: [0, 1, 2].filter(row => !mixer.rows[row].expanded)
+    onHiddenRowsChanged: if (memory && remembering) memory.hiddenRows = hiddenRows
 
     Binding {
         target: Mixer
@@ -55,121 +103,109 @@ Window {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        visible: root.ready
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 50
-            Layout.leftMargin: 16
-            Layout.rightMargin: 16
-            spacing: 20
-
-            Rectangle {
-                Layout.rightMargin: -11
-                implicitWidth: 12
-                implicitHeight: 12
-                radius: 6
-                color: mixer.accent
-            }
-            Label {
-                objectName: "title"
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                font.pixelSize: 19
-                font.weight: Font.DemiBold
-                text: root.matrixShown ? qsTr("Every source, every output") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
-            }
-            MasterSwitches {
-                accent: mixer.accent
-            }
-            ViewSwitch {
-                accent: mixer.accent
-                matrix: root.matrixShown
-                onChosen: matrix => root.showMatrix(matrix)
-            }
-            Label {
-                readonly property string rate: ({
-                    "single": qsTr("32\u201348 kHz"), "double": qsTr("64\u201396 kHz"), "quad": qsTr("128\u2013192 kHz")
-                })[Mixer.sampleSpeed] ?? ""
-                color: Theme.dim
-                text: rate === "" ? Mixer.cardName : Mixer.cardName + ", " + rate
-            }
-        }
-
-        // Both always have their size, so that each keeps its scroll position.
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            MixerView {
-                id: mixer
-                objectName: "mixer"
+            ColumnLayout {
                 anchors.fill: parent
-                focus: true
-                visible: !root.matrixShown
-                enabled: root.ready && visible
+                spacing: 0
+                visible: root.ready
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 50
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    spacing: 20
+
+                    Rectangle {
+                        Layout.rightMargin: -11
+                        implicitWidth: 12
+                        implicitHeight: 12
+                        radius: 6
+                        color: mixer.accent
+                    }
+                    Label {
+                        objectName: "title"
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        font.pixelSize: 19
+                        font.weight: Font.DemiBold
+                        text: root.matrixShown ? qsTr("Every source, every output") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
+                    }
+                    MasterSwitches {
+                        accent: mixer.accent
+                    }
+                    ViewSwitch {
+                        accent: mixer.accent
+                        matrix: root.matrixShown
+                        onChosen: matrix => root.showMatrix(matrix)
+                    }
+                }
+
+                // Both always have their size, so that each keeps its scroll position.
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    MixerView {
+                        id: mixer
+                        objectName: "mixer"
+                        anchors.fill: parent
+                        focus: true
+                        visible: !root.matrixShown
+                        enabled: root.ready && visible
+                    }
+                    MatrixView {
+                        id: matrix
+                        objectName: "matrix"
+                        anchors.fill: parent
+                        visible: root.matrixShown
+                        enabled: root.ready && visible
+                    }
+                }
             }
-            MatrixView {
-                id: matrix
-                objectName: "matrix"
+
+            MessageView {
+                objectName: "message"
                 anchors.fill: parent
-                visible: root.matrixShown
-                enabled: root.ready && visible
+                visible: !root.ready
+                readonly property string calm: qsTr("The card keeps playing as it was set.")
+                readonly property list<string> texts: Mixer.connected
+                        ? [qsTr("No sound card"), Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Looking for a card."), ""]
+                    : Mixer.lastError !== "" ? [qsTr("The mixer service cannot be used"), Mixer.lastError, ""]
+                    : Launcher.starting ? [qsTr("Starting the mixer service"), calm, ""]
+                    : Launcher.problem !== "" ? [qsTr("The mixer service could not be started"), Launcher.problem, qsTr("Try again")]
+                    : root.wasReady ? [qsTr("The mixer service has stopped"), calm, qsTr("Start it again")]
+                    : [qsTr("Waiting for the mixer service"), calm + " " + qsTr("The mixer appears here as soon as hdspmixerd runs."), qsTr("Start it")]
+                title: texts[0]
+                reason: texts[1]
+                action: Launcher.canStart ? texts[2] : ""
+                onActed: Launcher.start()
             }
         }
 
-        Rectangle {
+        StatusBar {
             Layout.fillWidth: true
-            Layout.preferredHeight: 30
-            color: Theme.well
-
-            Label {
-                objectName: "hint"
-                readonly property list<string> mixerHints: [
-                    qsTr("Click an output to edit its mix"),
-                    qsTr("Double-click a fader for 0 dB, or a name to rename it"),
-                    qsTr("Hold Shift for fine moves"),
-                    qsTr("1, 2, 3 show or hide a row"),
-                    qsTr("X for the matrix")
-                ]
-                readonly property list<string> matrixHints: [
-                    qsTr("Click a cell for 0 dB or off"),
-                    qsTr("Drag or scroll to set the level, or type it"),
-                    qsTr("Hold Shift for fine moves"),
-                    qsTr("X for the mixer")
-                ]
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16 + (readout.visible ? readout.width + 24 : 0)
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                color: Mixer.warnings.length > 0 ? Theme.solo : Theme.dim
-                text: Mixer.warnings.length > 0 ? Mixer.warnings.join("   ")
-                    : (root.matrixShown ? matrixHints : mixerHints).join("      ")
-            }
-            Label {
-                id: readout
-                objectName: "readout"
-                anchors.right: parent.right
-                anchors.rightMargin: 16
-                height: parent.height
-                width: Math.min(implicitWidth, parent.width * 0.6)
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideMiddle
-                font.weight: Font.DemiBold
-                visible: root.matrixShown
-                text: matrix.readout
-            }
+            ready: root.ready
+            accent: mixer.accent
+            readout: root.matrixShown ? matrix.readout : ""
+            notice: matrix.canDraw ? "" : qsTr("No meters and no matrix: they need a graphics driver with OpenGL or Vulkan.")
+            hints: root.matrixShown ? [
+                qsTr("Click a cell for 0 dB or off"),
+                qsTr("Drag or scroll to set the level, or type it"),
+                qsTr("Hold Shift for fine moves"),
+                qsTr("X for the mixer")
+            ] : [
+                qsTr("Click an output to edit its mix"),
+                qsTr("Double-click a fader for 0 dB, or a name to rename it"),
+                qsTr("Hold Shift for fine moves"),
+                qsTr("1, 2, 3 show or hide a row"),
+                qsTr("X for the matrix")
+            ]
         }
-    }
-
-    MessageView {
-        objectName: "message"
-        anchors.fill: parent
-        visible: !root.ready
-        title: Mixer.connected ? qsTr("No sound card") : qsTr("Waiting for the mixer service")
-        reason: !Mixer.connected ? qsTr("The card keeps playing as it was set. The mixer appears here as soon as hdspmixerd runs.")
-              : Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Looking for a card.")
     }
 
     Tip {

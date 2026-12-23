@@ -66,7 +66,8 @@ private:
     void send(Client &, const Event &);
     void sendFrame(Client &, const QByteArray &);
     void broadcast(const Event &, int except = 0);
-    void refuse(Client &, const QString &reason); // and disconnect
+    // And disconnects. The version is ours, if the client's is the reason.
+    void refuse(Client &, const QString &reason, std::optional<int> version = {});
     void updateMeterTimer();
     State state() const;
 

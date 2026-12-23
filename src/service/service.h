@@ -22,7 +22,9 @@ public:
     // Returns null with the reason in error if there is no card to use.
     using CardOpener = std::function<std::unique_ptr<CardBackend>(QString *error)>;
 
-    Service(CardOpener, const QString &configDir, int retryMs = 2000);
+    Service(CardOpener, const QString &configDir,
+            std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); },
+            int retryMs = 2000);
 
     // See Server::listen. Works before a card is there.
     bool listen(const QString &path, QString *error);
@@ -39,6 +41,7 @@ private:
     void openCard();
 
     const CardOpener opener_;
+    const std::function<bool()> otherMixerRunning_;
     QTimer retryTimer_;
     QString reason_;
     // Each needs those before it.

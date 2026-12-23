@@ -533,6 +533,78 @@ private slots:
         QCOMPARE(client.cell(0, 4, 0), 1.5);
     }
 
+    // --- Errors
+
+    void lastError()
+    {
+        Script script;
+        MixerClient client(script.path);
+        QSignalSpy changed(&client, &MixerClient::lastErrorChanged);
+        CONNECT(client);
+        QCOMPARE(client.lastError(), QString());
+        QTest::ignoreMessage(QtWarningMsg, "The mixer service says: Not like that.");
+        script.send(Error{ "Not like that." });
+        QTRY_COMPARE(client.lastError(), QString("Not like that."));
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(client.connected());
+
+        // It is about the service that said it.
+        script.server.close();
+        script.socket->abort();
+        QTRY_COMPARE(client.lastError(), QString());
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(!client.reached());
+    }
+
+    void otherVersion_data()
+    {
+        QTest::addColumn<int>("version");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("older") << kProtocolVersion - 1 << "An older mixer service is running";
+        QTest::newRow("newer") << kProtocolVersion + 1 << "A newer mixer service is running";
+    }
+    void otherVersion()
+    {
+        QFETCH(int, version);
+        QFETCH(QString, expected);
+        QTemporaryDir dir;
+        QLocalServer server;
+        QVERIFY(server.listen(dir.filePath("test.sock")));
+        connect(&server, &QLocalServer::newConnection, &server, [&] {
+            QLocalSocket *const socket = server.nextPendingConnection();
+            connect(socket, &QLocalSocket::readyRead, socket, [=] {
+                socket->write(encodeFrame(FrameType::Json, buildEvent(Error{ "Version!", version })));
+                socket->disconnectFromServer();
+            });
+        });
+        QTest::ignoreMessage(QtWarningMsg, "The mixer service says: Version!");
+        MixerClient client(dir.filePath("test.sock"));
+        QTRY_VERIFY(!client.lastError().isEmpty());
+        QVERIFY2(client.lastError().startsWith(expected), qPrintable(client.lastError()));
+        QCOMPARE(client.lastError().contains("pkill -x hdspmixerd"),
+                 version < kProtocolVersion);
+        QVERIFY(!client.connected());
+        QVERIFY(client.reached());
+        // It stays for as long as that service answers, and is logged once.
+        QSignalSpy changed(&client, &MixerClient::lastErrorChanged);
+        QTest::qWait(1200);
+        QCOMPARE(changed.count(), 0);
+        server.close();
+        QTRY_COMPARE(client.lastError(), QString());
+    }
+
+    void triesAtOnceWhenAsked()
+    {
+        QTemporaryDir dir;
+        MixerClient client(dir.filePath("test.sock"));
+        QVERIFY(!client.reached());
+        QTest::qWait(20);
+        QLocalServer server;
+        QVERIFY(server.listen(dir.filePath("test.sock")));
+        client.tryNow();
+        QVERIFY(QTest::qWaitFor([&] { return client.reached(); }, 100));
+    }
+
     // --- What the service says
 
     void olderValuesAreIgnored()

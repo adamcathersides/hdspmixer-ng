@@ -45,6 +45,7 @@ target_link_libraries(ipc PUBLIC core Qt6::Core)
 # The background service's state and logic.
 add_library(service STATIC
     src/service/engine.cpp
+    src/service/log_file.cpp
     src/service/server.cpp
     src/service/service.cpp
     src/service/store.cpp
@@ -66,7 +67,7 @@ set(ui_singletons Theme Tips)
 set(ui_components
     DragArea EditableText Fader FocusRing Label LevelField LinkButton
     LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
-    MixerRow MixerView NameField PairStrip PanControl ScrollHandle Scroller Strip StripMenu Tip
+    MixerRow MixerView NameField PairStrip PanControl ScrollHandle Scroller StatusBar Strip StripMenu Tip
     ToggleButton ViewSwitch
 )
 foreach(name IN LISTS ui_singletons ui_components)
@@ -94,7 +95,9 @@ qt_add_qml_module(ui
         src/app/meter_ballistics.h
         src/app/meter_item.cpp src/app/meter_item.h
         src/app/qml_types.h
+        src/app/service_launcher.cpp src/app/service_launcher.h
         src/app/strip_data.cpp src/app/strip_data.h
+        src/app/window_memory.cpp src/app/window_memory.h
     QML_FILES ${ui_qml}
     RESOURCES ${ui_fonts}
 )
@@ -112,6 +115,9 @@ target_compile_definitions(hdspmixerd PRIVATE HDSPMIXER_VERSION="${PROJECT_VERSI
 
 configure_file(data/hdspmixerd.service hdspmixerd.service @ONLY)
 install(TARGETS hdspmixerd hdspmixer-ng RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES data/hdspmixer-ng.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/hdspmixer-ng.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES src/app/fonts/OFL.txt DESTINATION ${CMAKE_INSTALL_DOCDIR})
 # Not CMAKE_INSTALL_LIBDIR: systemd does not look in lib64 or lib/<architecture>.
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/hdspmixerd.service DESTINATION lib/systemd/user)
 
@@ -143,15 +149,19 @@ hdsp_add_test(tst_client client service)
 hdsp_add_test(tst_app ui service)
 hdsp_add_test(tst_matrix_item ui service)
 target_sources(tst_matrix_item PRIVATE tests/ui_rig.h tests/madi_card.h)
+hdsp_add_test(tst_app_launch ui uiplugin service)
+target_compile_definitions(tst_app_launch PRIVATE
+    HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>" HDSPMIXER_PATH="$<TARGET_FILE:hdspmixer-ng>")
+add_dependencies(tst_app_launch hdspmixerd hdspmixer-ng)
 add_executable(tst_qml tests/tst_qml.cpp tests/ui_rig.h)
 target_link_libraries(tst_qml PRIVATE ui uiplugin service Qt6::QuickTest)
 target_compile_definitions(tst_qml PRIVATE QUICK_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}/tests/qml")
 add_test(NAME tst_qml COMMAND tst_qml)
 # None of them may open windows on somebody's desktop.
-set_tests_properties(tst_app tst_matrix_item tst_qml PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+set_tests_properties(tst_app tst_app_launch tst_matrix_item tst_qml PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # Warnings while a file is loaded belong to no test function.
-set_tests_properties(tst_app tst_matrix_item tst_qml PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
+set_tests_properties(tst_app tst_app_launch tst_matrix_item tst_qml PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
 
 # Pictures and frame times of the user interface with a simulated card.
 add_executable(screenshot tools/screenshot.cpp tests/ui_rig.h)

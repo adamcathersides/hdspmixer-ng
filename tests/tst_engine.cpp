@@ -399,6 +399,61 @@ private slots:
         QVERIFY(!QFile::exists(rig.file() + ".prev"));
     }
 
+    // The warning is about now, not about the start.
+    void otherMixerComesAndGoes()
+    {
+        Rig rig;
+        const QStringList warning{ "The old hdspmixer is also running. Close it so the two "
+                                   "don't overwrite each other." };
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings(), warning);
+        const Mixer before = e.mixer();
+        QSignalSpy status(&e, &Engine::statusChanged);
+        QSignalSpy reset(&e, &Engine::reset);
+        rig.otherMixer = false;
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings(), QStringList(), 5000);
+        rig.otherMixer = true;
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings(), warning, 5000);
+        QCOMPARE(status.count(), 2);
+        // It is only a warning.
+        QCOMPARE(reset.count(), 0);
+        QVERIFY(sameState(e.mixer(), before));
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+    }
+
+    // Reading takes over what is audible, so nothing may be written.
+    void readingChangesNothingAtTheCard()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 1.7, 0);
+        e.set({ Kind::SendPan, Row::Input, 0, 0 }, 0.3, 0);
+        e.set({ Kind::SendLevel, Row::Playback, 2, 1 }, 0.7, 0);
+        e.set({ Kind::Mute, Row::Playback, 2 }, 1, 0);
+        e.set({ Kind::Solo, Row::Playback, 4 }, 1, 0);
+        rig.settle();
+        rig.card.poke(5, 0, 65535); // more than the model can hold
+        rig.card.poke(5, 1, 65535);
+        rig.card.poke(6, 3, 12345);
+        rig.card.writes.clear();
+        const auto atCard = [&] {
+            std::vector<int> gains;
+            for (const GainWrite &g : e.mixer().gains())
+                gains.push_back(rig.card.gain(g.src, g.dst));
+            return gains;
+        };
+        const std::vector<int> before = atCard();
+        e.set(level(9), 0.4, 0); // not sent yet, so the card does not have it
+        e.readFromCard();
+        rig.settle();
+        QTest::qWait(1200); // longer than any retry
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(atCard(), before);
+        QCOMPARE(e.mixer().get({ Kind::Mute, Row::Playback, 2 }), std::optional(0.0));
+        QCOMPARE(e.mixer().get({ Kind::Solo, Row::Playback, 4 }), std::optional(0.0));
+    }
+
     void findsTheStockMixerInProc()
     {
         QTemporaryDir proc;

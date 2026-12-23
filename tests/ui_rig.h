@@ -3,6 +3,8 @@
 #pragma once
 
 #include "app/qml_types.h"
+#include "app/service_launcher.h"
+#include "app/window_memory.h"
 #include "card/sim_card.h"
 #include "client/mixer_client.h"
 #include "madi_card.h"
@@ -11,8 +13,11 @@
 #include "service/store.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QObject>
 #include <QTemporaryDir>
 #include <QWindow>
@@ -24,7 +29,18 @@ namespace hdsp {
 class UiRig : public QObject {
     Q_OBJECT
 public:
-    UiRig() : client_(dir_.filePath(QStringLiteral("ui.sock"))) { MixerForeign::instance = &client_; }
+    UiRig()
+        : client_(dir_.filePath(QStringLiteral("ui.sock"))),
+          launcher_(client_,
+                    { .unit = {}, // no systemd
+                      .programs = { dir_.filePath(QStringLiteral("service")) },
+                      .arguments = { QStringLiteral("--card"), QStringLiteral("sim") },
+                      .logFile = dir_.filePath(QStringLiteral("service.log")) },
+                    { .graceMs = 50, .answerMs = 700 })
+    {
+        MixerForeign::instance = &client_;
+        LauncherForeign::instance = &launcher_;
+    }
 
     MixerClient &client() { return client_; }
     CardBackend &card() { return *card_; }
@@ -46,8 +62,46 @@ public:
         server_->setNoCardReason(reason);
         listen();
     }
+    // Takes no client of this version.
+    Q_INVOKABLE void startOldService()
+    {
+        stop();
+        oldServer_ = std::make_unique<QLocalServer>();
+        connect(oldServer_.get(), &QLocalServer::newConnection, this, [this] {
+            QLocalSocket *const socket = oldServer_->nextPendingConnection();
+            socket->write(encodeFrame(FrameType::Json, buildEvent(Error{ QStringLiteral("Old."), 0 })));
+            socket->disconnectFromServer();
+        });
+        if (!oldServer_->listen(dir_.filePath(QStringLiteral("ui.sock"))))
+            qFatal("%s", qPrintable(oldServer_->errorString()));
+    }
+    // What Launcher starts: a shell script, or nothing if it is empty.
+    Q_INVOKABLE void putProgram(const QString &script)
+    {
+        const QString path = dir_.filePath(QStringLiteral("service"));
+        QFile::remove(path);
+        if (script.isEmpty())
+            return;
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            qFatal("%s", qPrintable(file.errorString()));
+        file.write("#!/bin/sh\n" + script.toUtf8() + '\n');
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    Q_INVOKABLE void setOtherMixer(bool running) { otherMixer_ = running; }
+    // How often a gain at the card was set.
+    Q_INVOKABLE int cardWrites() const { return sim_->writeCount(); }
+    // As a program that starts now would find it.
+    Q_INVOKABLE hdsp::WindowMemory *newMemory()
+    {
+        memory_.reset(); // saves
+        memory_ = std::make_unique<WindowMemory>(dir_.filePath(QStringLiteral("window.ini")));
+        QJSEngine::setObjectOwnership(memory_.get(), QJSEngine::CppOwnership);
+        return memory_.get();
+    }
     Q_INVOKABLE void stop()
     {
+        oldServer_.reset();
         server_.reset();
         engine_.reset();
         store_.reset();
@@ -89,7 +143,7 @@ private:
         const QString config = dir_.filePath(QStringLiteral("config%1").arg(++starts_));
         card_ = std::move(card);
         store_ = std::make_unique<Store>(config);
-        engine_ = std::make_unique<Engine>(*card_, *store_, [] { return false; });
+        engine_ = std::make_unique<Engine>(*card_, *store_, [this] { return otherMixer_; });
         engine_->start();
         server_ = std::make_unique<Server>();
         server_->setEngine(*engine_, *card_);
@@ -109,7 +163,11 @@ private:
     std::unique_ptr<Store> store_;
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<Server> server_;
+    std::unique_ptr<QLocalServer> oldServer_;
+    std::unique_ptr<WindowMemory> memory_;
+    bool otherMixer_ = false;
     MixerClient client_;
+    ServiceLauncher launcher_;
 };
 
 } // namespace hdsp

@@ -38,6 +38,9 @@ class MixerClient : public QObject {
     // "single", "double", "quad", or empty if no card was found yet.
     Q_PROPERTY(QString sampleSpeed READ sampleSpeed NOTIFY sampleSpeedChanged)
     Q_PROPERTY(QStringList warnings READ warnings NOTIFY warningsChanged)
+    // What went wrong last: a refused request, or a service that this client cannot
+    // use. Empty after a while, and once a service answers or there is none.
+    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
     // The output pair whose submix the inputs and playbacks show, from 0.
     // Limited to those there are.
     Q_PROPERTY(int selectedPair READ selectedPair WRITE setSelectedPair NOTIFY selectedPairChanged)
@@ -65,6 +68,12 @@ public:
     QString cardName() const { return cardName_; }
     QString sampleSpeed() const { return sampleSpeed_; }
     QStringList warnings() const { return warnings_; }
+    QString lastError() const { return lastError_; }
+    // Whether something answered the last time we tried to connect, be it a
+    // service that we can use or not.
+    bool reached() const { return reached_; }
+    // Tries to connect now, instead of at the next regular attempt.
+    void tryNow();
     int selectedPair() const { return selectedPair_; }
     void setSelectedPair(int);
     QStringList pairNames() const { return pairNames_; }
@@ -114,6 +123,7 @@ signals:
     void cardNameChanged();
     void sampleSpeedChanged();
     void warningsChanged();
+    void lastErrorChanged();
     void selectedPairChanged();
     void pairNamesChanged();
     void metersWantedChanged();
@@ -134,6 +144,7 @@ private:
 
     void tryToConnect();
     void onConnected();
+    void onNotConnected();
     void onDisconnected();
     void onReadyRead();
     bool handle(const Frame &); // false if it makes no sense
@@ -142,6 +153,7 @@ private:
     void apply(const ChannelName &, qint64 ack);
     void apply(const Status &);
     void apply(const Error &);
+    void setLastError(const QString &);
 
     bool canEdit() const;
     std::optional<ParamId> control(const QString &path) const;
@@ -163,9 +175,10 @@ private:
     const QString socketPath_;
     QLocalSocket socket_;
     FrameReader reader_;
-    QTimer reconnectTimer_, sendTimer_;
+    QTimer reconnectTimer_, sendTimer_, errorTimer_;
     QString lastError_;
 
+    bool reached_ = false;
     bool connected_ = false;
     bool cardPresent_ = false;
     std::optional<CardInfo> card_; // of the layout; none before the first state
