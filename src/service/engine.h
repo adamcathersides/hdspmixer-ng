@@ -36,7 +36,7 @@ public:
     Engine(CardBackend &, Store &,
            std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); },
            int lookMs = 3000);
-    ~Engine() override; // does savePending
+    ~Engine() override; // ends talkback and does savePending
 
     // Sends to the card and saves, at once, what is pending. False if saving
     // failed.
@@ -57,8 +57,10 @@ public:
     // Dim, mono, the Speaker B switch, and whether adoption has taken Speaker B's
     // role away belong to each speed's mix: what is adopted has them in its gains
     // already. Talkback carries over to a speed with a mix, but is off after a start.
-    // It ends before gains are adopted. If we know what the card holds, that and all
-    // other pending changes are sent first; else what is there is adopted as it is.
+    // It ends before gains are adopted, and at the end. If we know what the card
+    // holds, that and all other pending changes are sent first; else what is there is
+    // adopted as it is. Only in the first case can a speed without a mix keep the
+    // switches that are on: see Mixer::adoptKeepingSwitches.
     void start();
 
     // Has no strips while the card runs at a speed without a layout.
@@ -100,8 +102,9 @@ private:
     // What has to happen before gains may be written.
     enum class Sync {
         Done,
-        Adopt,   // take over the card's gains
-        Restore, // find out what the card holds, then send the mix
+        Adopt,        // take over the card's gains
+        AdoptKeeping, // the same, with the switches that are on
+        Restore,      // find out what the card holds, then send the mix
     };
     enum class Warning { OtherMixer, ChangedLevels, File, Layout, Read, Write, Save };
 
@@ -115,16 +118,19 @@ private:
     // cannot be told now.
     std::optional<bool> cardWasChanged();
     void showChangedLevels();
+    void showOtherMixer();
 
-    std::vector<Change> prepareAdoption(); // returns what became of talkback
+    bool knowsTheCard() const; // as far as we know when we last looked for the other mixer
+    void prepareAdoption();
     void changeSpeed(bool gainsLost);
     bool hasSavedMix() const; // for the card's present speed
-    void enterSpeed(bool mayRestore, bool silenceRest);
+    void enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches);
     struct CardGains {
         std::vector<GainWrite> values;
         Mixer mixer; // what we make of them
     };
-    std::optional<CardGains> readGains(); // all of the layout's, or nothing
+    // All of the layout's, or nothing
+    std::optional<CardGains> readGains(bool keepSwitches = false);
     std::optional<std::vector<GainWrite>> readRest(); // those of rest_, likewise
     bool syncWithCard(); // true if it adopted the card's gains
     void flush();
@@ -132,6 +138,7 @@ private:
     void report(const std::vector<Change> &, int origin);
     void scheduleSave();
     void save();
+    bool savesMix() const { return haveMix_ && !onlySilence_ && !keepsSavedMix_; }
     QJsonObject speedsToSave() const;
 
     Roles rolesHere() const; // those of roles_ that the mixer's layout has
@@ -151,6 +158,9 @@ private:
     bool haveMix_ = false; // mixer_ was restored or adopted, so it may be saved
     // But not this: the silence of a card that nobody has set yet.
     bool onlySilence_ = false;
+    // Nor this: what was adopted although the file has a mix. It stays until the
+    // user edits this one, or changes the speed.
+    bool keepsSavedMix_ = false;
     Sync sync_ = Sync::Adopt;
     bool cardPresent_ = false;
     // Crosspoints that the layout lacks, so that no control shows them, with the

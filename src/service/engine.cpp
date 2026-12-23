@@ -157,6 +157,13 @@ Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixer
 Engine::~Engine()
 {
     const QSignalBlocker quiet(this); // nobody should look at us any more
+    if (mixer_.get({ Kind::Talkback }) == 1.0) {
+        lookForOtherMixer();
+        if (knowsTheCard()) {
+            mixer_.set({ Kind::Talkback }, 0.0);
+            flush();
+        }
+    }
     savePending();
 }
 
@@ -200,7 +207,7 @@ void Engine::start()
     otherMixerTimer_.start();
     keepPrevious_ = otherMixer && saved;
     // Only here: later speed changes restore even if another mixer is running.
-    enterSpeed(!otherMixer, false);
+    enterSpeed(!otherMixer, false, false);
 }
 
 bool Engine::lookForOtherMixer()
@@ -231,6 +238,11 @@ void Engine::checkOtherMixer()
         }
     }
     showChangedLevels(); // first, so that there is no moment without a warning
+    showOtherMixer();
+}
+
+void Engine::showOtherMixer()
+{
     setWarning(Warning::OtherMixer,
                otherMixerRuns_ ? QStringLiteral("The old hdspmixer is also running. Close it so "
                                                 "the two don't overwrite each other.")
@@ -286,8 +298,18 @@ void Engine::report(const std::vector<Change> &changes, int origin)
     flushTimer_.start(0);
     if (std::any_of(changes.begin(), changes.end(),
                     [](const Change &change) { return isMixControl(change.id.kind); }))
-        onlySilence_ = false;
-    const bool saveMix = haveMix_ && !onlySilence_;
+        onlySilence_ = keepsSavedMix_ = false;
+    if (std::any_of(changes.begin(), changes.end(),
+                    [](const Change &change) { return isSwitch(change.id.kind); }))
+        keepsSavedMix_ = false;
+    // The card's gains are not made with what the user sets now.
+    if (sync_ == Sync::AdoptKeeping
+        && std::any_of(changes.begin(), changes.end(),
+                       [](const Change &change) {
+                           return isSwitch(change.id.kind) || change.id.kind == Kind::DimLevel;
+                       }))
+        sync_ = Sync::Adopt;
+    const bool saveMix = savesMix();
     bool save = false;
     for (const Change &change : changes) {
         save |= isShared(change.id.kind) || (saveMix && change.id.kind != Kind::Talkback);
@@ -374,6 +396,8 @@ void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
             *speed = mix;
         }
     }
+    if (sync_ == Sync::AdoptKeeping)
+        sync_ = Sync::Adopt; // as in report
     roles_ = roles;
     mixer_.setRoles(rolesHere());
     flushTimer_.start(0);
@@ -420,22 +444,31 @@ void Engine::readFromCard()
     if (!cardPresent_)
         return;
     lookForOtherMixer();
-    const std::vector<Change> talkback = prepareAdoption();
+    const bool talkback = mixer_.get({ Kind::Talkback }) == 1.0;
+    prepareAdoption();
     sync_ = Sync::Adopt;
-    if (syncWithCard())
+    const bool adopted = syncWithCard();
+    if (adopted || otherMixerRuns_)
+        showOtherMixer();
+    if (adopted)
         emit reset();
-    else if (!talkback.empty())
-        emit changed(talkback, 0);
+    else if (talkback)
+        emit changed({ { { Kind::Talkback }, 0.0 } }, 0);
 }
 
-// Another mixer must have been looked for. If it has changed something, what we
-// would send could be louder than what the card plays.
-std::vector<Change> Engine::prepareAdoption()
+// If another mixer has changed something, what we would send could be louder than
+// what the card plays.
+bool Engine::knowsTheCard() const
 {
-    const std::vector<Change> talkback = mixer_.set({ Kind::Talkback }, 0.0);
-    if (!otherMixerRuns_ && !unchecked_ && !changed_.contains(speed_))
-        flush(); // only if the card is there and in sync
-    return talkback;
+    return cardPresent_ && sync_ == Sync::Done && !otherMixerRuns_ && !unchecked_
+        && !changed_.contains(speed_);
+}
+
+void Engine::prepareAdoption()
+{
+    mixer_.set({ Kind::Talkback }, 0.0);
+    if (knowsTheCard())
+        flush();
 }
 
 QStringList Engine::warnings() const
@@ -463,8 +496,7 @@ void Engine::onLost()
     cardPresent_ = false;
     // A card that comes back has lost its gains. Whatever was going on, the mix
     // we have is then the right one.
-    if (haveMix_)
-        sync_ = Sync::Restore;
+    sync_ = haveMix_ ? Sync::Restore : Sync::Adopt;
     retryTimer_.stop();
     // So are those of the other mixer.
     unchecked_ = false;
@@ -498,6 +530,8 @@ void Engine::onSpeedChanged()
 
 void Engine::onRetry()
 {
+    if (sync_ == Sync::AdoptKeeping && (lookForOtherMixer() || unchecked_))
+        sync_ = Sync::Adopt;
     if (sync_ == Sync::Done)
         flush();
     else if (syncWithCard())
@@ -513,17 +547,22 @@ void Engine::changeSpeed(bool gainsLost)
     const bool mayRestore = gainsLost || (!perhapsChanged && changed_.empty());
     const bool hadMix = haveMix_ && !onlySilence_;
     if (hadMix) {
+        keepsSavedMix_ = false;
         speeds_ = speedsToSave();
         scheduleSave();
     }
-    if (!mayRestore || !hasSavedMix())
+    bool keepSwitches = false;
+    if (!mayRestore || !hasSavedMix()) {
         prepareAdoption();
+        // Unless something could not be written
+        keepSwitches = knowsTheCard() && writer_.holds(mixer_.gains());
+    }
     if (dirty_ && (hadMix || !mayRestore))
         save();
     if (!mayRestore)
         keepPrevious_ = true; // the mix that is not restored now
     // What is silenced must be in the file, or it could be lost.
-    enterSpeed(mayRestore, mayRestore && hadMix && !dirty_ && !otherMixerRuns_);
+    enterSpeed(mayRestore, mayRestore && hadMix && !dirty_ && !otherMixerRuns_, keepSwitches);
 }
 
 bool Engine::hasSavedMix() const
@@ -534,7 +573,7 @@ bool Engine::hasSavedMix() const
 
 // Makes the mixer for the card's present speed, with its saved mix if there is
 // one and it may be restored. Only then can the rest be silenced.
-void Engine::enterSpeed(bool mayRestore, bool silenceRest)
+void Engine::enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches)
 {
     speed_ = card_.speed();
     expansion_ = card_.expansion();
@@ -545,8 +584,9 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest)
         if (!isMixControl(control.id.kind))
             mixer_.set(control.id, control.value);
     haveMix_ = mayRestore && hasSavedMix();
-    sync_ = haveMix_ ? Sync::Restore : Sync::Adopt;
-    noSpeakerB_ = false;
+    sync_ = haveMix_ ? Sync::Restore : keepSwitches ? Sync::AdoptKeeping : Sync::Adopt;
+    if (!keepSwitches)
+        noSpeakerB_ = false;
     if (haveMix_) {
         const QJsonObject mix = speeds_.value(speedKey(speed_)).toObject();
         restore(mixer_, mix);
@@ -555,7 +595,7 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest)
         noSpeakerB_ = mix[kNoSpeakerB].toDouble() != 0.0;
     }
     mixer_.setRoles(rolesHere());
-    onlySilence_ = false;
+    onlySilence_ = keepsSavedMix_ = false;
     rest_ = haveMix_ && silenceRest ? crosspointsOutside(card_.type(), mixer_) : std::vector<GainWrite>();
 
     retryTimer_.stop();
@@ -570,18 +610,22 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest)
     emit reset();
 }
 
-std::optional<Engine::CardGains> Engine::readGains()
+std::optional<Engine::CardGains> Engine::readGains(bool keepSwitches)
 {
     if (!cardPresent_ || mixer_.layout().pairs.empty())
         return std::nullopt;
     CardGains card{ {}, mixer_ };
     bool complete = true;
-    card.mixer.adopt([&](int src, int dst) {
+    const auto read = [&](int src, int dst) {
         const std::optional<int> value = complete ? card_.readGain(src, dst) : std::nullopt;
         complete = value.has_value();
         card.values.push_back({ src, dst, value.value_or(0) });
         return value.value_or(0);
-    });
+    };
+    if (keepSwitches)
+        card.mixer.adoptKeepingSwitches(read);
+    else
+        card.mixer.adopt(read);
     return complete ? std::optional(std::move(card)) : std::nullopt;
 }
 
@@ -602,9 +646,10 @@ bool Engine::syncWithCard()
 {
     if (!cardPresent_ || mixer_.layout().pairs.empty())
         return false;
-    if (sync_ == Sync::Adopt)
+    const bool adopt = sync_ != Sync::Restore;
+    if (adopt)
         rest_.clear();
-    std::optional<CardGains> card = readGains();
+    std::optional<CardGains> card = readGains(sync_ == Sync::AdoptKeeping);
     const std::optional<std::vector<GainWrite>> rest = readRest();
     if (!card || !rest) {
         retryTimer_.start(kRetryMs);
@@ -626,7 +671,6 @@ bool Engine::syncWithCard()
     for (size_t i = 0; i + 1 < seen.size(); i += 2)
         if (differs(i) || differs(i + 1))
             writer_.tie(seen[i].src, seen[i].dst, seen[i + 1].dst);
-    const bool adopt = sync_ == Sync::Adopt;
     sync_ = Sync::Done;
     if (adopt) {
         noSpeakerB_ |= card->mixer.roles().speakerB != mixer_.roles().speakerB;
@@ -637,6 +681,7 @@ bool Engine::syncWithCard()
         const bool isFirst = !haveMix_ && !speeds_.contains(speedKey(speed_));
         onlySilence_ = isFirst
             && std::all_of(atCard.begin(), atCard.end(), [](const GainWrite &g) { return g.value == 0; });
+        keepsSavedMix_ = !haveMix_ && !isFirst;
         if (haveMix_ || (isFirst && !onlySilence_))
             scheduleSave();
         haveMix_ = true;
@@ -701,7 +746,7 @@ void Engine::save()
 QJsonObject Engine::speedsToSave() const
 {
     QJsonObject speeds = speeds_;
-    if (haveMix_ && !onlySilence_) {
+    if (savesMix()) {
         QJsonObject mix = toJson(mixer_, isMixControl);
         const QJsonObject switches = toJson(mixer_, isSwitch);
         for (auto it = switches.begin(); it != switches.end(); ++it)

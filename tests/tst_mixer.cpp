@@ -1060,6 +1060,100 @@ private slots:
         QVERIFY(m.roles() == expected);
     }
 
+    void adoptKeepingSwitches_data()
+    {
+        QTest::addColumn<bool>("dim");
+        QTest::addColumn<bool>("mono");
+        QTest::addColumn<bool>("speakerB");
+        for (int i = 0; i < 8; ++i)
+            QTest::addRow("%s%s%s", i & 1 ? "dim " : "", i & 2 ? "mono " : "", i & 4 ? "B" : "")
+                << bool(i & 1) << bool(i & 2) << bool(i & 4);
+    }
+    void adoptKeepingSwitches()
+    {
+        QFETCH(bool, dim);
+        QFETCH(bool, mono);
+        QFETCH(bool, speakerB);
+        const Roles roles{ 3, 1, { 12, -1, -1, -1 }, 25 };
+        Mixer before = randomMixer(3);
+        before.setRoles(roles);
+        for (int out : { 2, 3, 6, 7 })
+            before.set({ OutputLevel, Output, out }, 1.0);
+        const Matrix plain = matrix(before);
+        before.set({ DimLevel }, 0.05);
+        before.set({ Dim }, dim);
+        before.set({ Mono }, mono);
+        before.set({ SpeakerB }, speakerB);
+        const Matrix card = matrix(before);
+
+        // What it held before does not matter.
+        Mixer m = randomMixer(4);
+        m.setRoles(roles);
+        for (Kind kind : { Dim, DimLevel, Mono, SpeakerB })
+            m.set({ kind }, value(before, { kind }));
+        m.set({ Talkback }, 1.0);
+        int reads = 0;
+        m.adoptKeepingSwitches([&](int src, int dst) {
+            ++reads;
+            return card.at({ src, dst });
+        });
+        QCOMPARE(reads, 52 * 26);
+        for (const auto &[cell, gain] : matrix(m))
+            QVERIFY(std::abs(card.at(cell) - gain) <= 1);
+        QVERIFY(m.roles() == roles);
+        for (Kind kind : { Dim, DimLevel, Mono, SpeakerB })
+            QCOMPARE(value(m, { kind }), value(before, { kind }));
+        QCOMPARE(value(m, { Talkback }), 0.0);
+
+        // Without them Main plays what it did, but for the pan that mono takes.
+        for (Kind kind : { Dim, Mono, SpeakerB })
+            m.set({ kind }, 0.0);
+        const Matrix now = matrix(m);
+        for (int src = 0; src < 52; ++src) {
+            const int left = plain.at({ src, 6 }), right = plain.at({ src, 7 });
+            const int tolerance = dim ? 21 : 2; // half a step of the card, or two, undimmed
+            QVERIFY(std::abs(now.at({ src, 6 }) + now.at({ src, 7 }) - left - right) <= 2 * tolerance);
+            QVERIFY(mono || std::abs(now.at({ src, 6 }) - left) <= tolerance);
+            QCOMPARE(now.at({ src, 2 }), 0);
+            QCOMPARE(now.at({ src, 3 }), 0);
+        }
+    }
+
+    // All of it is plain adoption then.
+    void adoptCannotKeepSwitches_data()
+    {
+        QTest::addColumn<QString>("why");
+        for (const char *why : { "Main plays beside B", "B plays while off", "mono, but sides differ",
+                                 "too loud for dim", "dim level 0", "dim level nearly 0", "no Main" })
+            QTest::newRow(why) << QString(why);
+    }
+    void adoptCannotKeepSwitches()
+    {
+        QFETCH(QString, why);
+        Mixer m = mixer();
+        m.setRoles({ why == "no Main" ? -1 : 0, 1, {}, -1 });
+        m.set({ Dim }, 1.0);
+        m.set({ Mono }, why.startsWith("mono"));
+        m.set({ SpeakerB }, why == "Main plays beside B");
+        if (why.startsWith("dim level"))
+            m.set({ DimLevel }, why == "dim level 0" ? 0.0 : 0.0005);
+        Matrix card = matrix(mixer());
+        card[{ 3, 9 }] = 5000;
+        card[{ 0, 0 }] = why == "too loud for dim" ? 32768 : 10;
+        card[{ 0, 1 }] = why.startsWith("mono") ? 20 : 10;
+        if (why == "Main plays beside B" || why == "B plays while off")
+            card[{ 1, 2 }] = 100;
+        const auto read = [&](int src, int dst) { return card.at({ src, dst }); };
+        Mixer plain = m;
+        plain.adopt(read);
+        m.adoptKeepingSwitches(read);
+        QVERIFY(m.roles() == plain.roles());
+        for (const Change &c : plain.all())
+            QCOMPARE(value(m, c.id), c.value);
+        QCOMPARE(value(m, { Dim }), 0.0);
+        QVERIFY(matrix(m) == card);
+    }
+
     // One send cannot hold what talkback and the strip's own send make together.
     void adoptLimitsTheTalkInput()
     {
