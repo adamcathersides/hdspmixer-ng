@@ -126,6 +126,8 @@ private:
     Speed speed_ = Speed::Single; // of mixer_, as is the expansion
     Expansion expansion_;
     bool haveMix_ = false; // mixer_ was restored or adopted, so it may be saved
+    // But not this: the silence of a card that nobody has set yet.
+    bool onlySilence_ = false;
     Sync sync_ = Sync::Adopt;
     bool cardPresent_ = false;
     // Crosspoints that the layout lacks, so that no control shows them, with the

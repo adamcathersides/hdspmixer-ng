@@ -252,6 +252,7 @@ void Engine::report(const std::vector<Change> &changes, int origin)
     if (changes.empty())
         return;
     flushTimer_.start(0);
+    onlySilence_ = false;
     if (haveMix_)
         scheduleSave();
     emit changed(changes, origin);
@@ -373,11 +374,11 @@ void Engine::changeSpeed(bool gainsLost)
     if (perhapsChanged && haveMix_ && !gainsLost)
         changed_.insert(speed_);
     const bool mayRestore = gainsLost || (!perhapsChanged && changed_.empty());
-    if (haveMix_) {
+    const bool hadMix = haveMix_ && !onlySilence_;
+    if (hadMix) {
         speeds_ = speedsToSave();
         scheduleSave();
     }
-    const bool hadMix = haveMix_;
     if (dirty_ && (hadMix || !mayRestore))
         save();
     if (!mayRestore)
@@ -400,6 +401,7 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest)
     sync_ = haveMix_ ? Sync::Restore : Sync::Adopt;
     if (haveMix_)
         restore(mixer_, saved.toObject());
+    onlySilence_ = false;
     rest_ = haveMix_ && silenceRest ? crosspointsOutside(card_.type(), mixer_) : std::vector<GainWrite>();
 
     retryTimer_.stop();
@@ -477,9 +479,10 @@ bool Engine::syncWithCard()
         // After a reboot the card is silent, so this must be in the file by then.
         // But silence is no mix worth keeping, and a saved one is replaced only
         // if the user asked for that.
-        const bool isFirst = !speeds_.contains(speedKey(speed_))
-            && std::any_of(atCard.begin(), atCard.end(), [](const GainWrite &g) { return g.value > 0; });
-        if (haveMix_ || isFirst)
+        const bool isFirst = !haveMix_ && !speeds_.contains(speedKey(speed_));
+        onlySilence_ = isFirst
+            && std::all_of(atCard.begin(), atCard.end(), [](const GainWrite &g) { return g.value == 0; });
+        if (haveMix_ || (isFirst && !onlySilence_))
             scheduleSave();
         haveMix_ = true;
     } else {
@@ -539,7 +542,7 @@ void Engine::save()
 QJsonObject Engine::speedsToSave() const
 {
     QJsonObject speeds = speeds_;
-    if (haveMix_)
+    if (haveMix_ && !onlySilence_)
         speeds[speedKey(speed_)] = toJson(mixer_);
     return speeds;
 }

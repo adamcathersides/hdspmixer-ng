@@ -274,6 +274,34 @@ private slots:
         QCOMPARE(rig.card.attempts, 0);
     }
 
+    // Nor may it get into the file along with something else.
+    void silenceIsNotSavedWithOtherThings()
+    {
+        Rig rig;
+        rig.reboot();
+        Engine &e = rig.start();
+        e.setName(Row::Input, 0, "Vox", 0);
+        QVERIFY(e.savePending());
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        e.set(level(0), 0.5, 0);
+        QVERIFY(e.savePending());
+        QCOMPARE(rig.json()["speeds"].toObject().keys(), QStringList("double"));
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.0));
+        QCOMPARE(e.mixer().get(level(1)), std::optional(0.5)); // source 1 is strip 2 here
+        rig.stop();
+
+        // But an edit makes it the user's mix, silent or not.
+        Rig edited;
+        edited.reboot();
+        edited.start().set(level(0), 0.5, 0);
+        edited.engine->set(level(0), 0.0, 0);
+        edited.stop();
+        QCOMPARE(edited.json()["speeds"].toObject().keys(), QStringList("single"));
+    }
+
     void mixOfTheOtherMixerReplacesNoSavedOne()
     {
         Rig rig;
