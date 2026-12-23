@@ -233,8 +233,7 @@ bool Server::processNext(Client &client)
         error = QStringLiteral("Unknown frame type %1.").arg(frame->type);
 
     // Before the changes it makes are sent. A refused request is processed too.
-    if (client.greeted)
-        client.ack = std::max(client.ack, n);
+    client.ack = std::max(client.ack, n);
     if (request)
         handle(client, *request, n);
     else

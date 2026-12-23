@@ -541,6 +541,16 @@ private slots:
         QCOMPARE(rig.value("/input/1/mute"), 1.0);
     }
 
+    void requestBeforeHelloIsAcknowledged()
+    {
+        Rig rig;
+        TestClient a(rig.path);
+        a.send("{'t':'set','p':'/input/1/mute','v':1,'n':4}");
+        QCOMPARE(a.next()["t"].toString(), QString("error"));
+        QCOMPARE(a.hello()["ack"], QJsonValue(4));
+        QCOMPARE(rig.value("/input/1/mute"), 0.0);
+    }
+
     // The sender may have worked out its level and pan from values that another
     // client has changed meanwhile. With a number, telling it is always safe.
     void numberedCellIsAlwaysAnswered()

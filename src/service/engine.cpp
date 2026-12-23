@@ -110,6 +110,10 @@ Engine::~Engine()
 
 bool Engine::savePending()
 {
+    if (flushTimer_.isActive()) {
+        flushTimer_.stop();
+        flush();
+    }
     if (dirty_)
         save();
     return !dirty_;

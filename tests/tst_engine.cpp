@@ -632,6 +632,35 @@ private slots:
         QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.5);
     }
 
+    // Else the card would play something else than the saved mix until the next
+    // start.
+    void lastChangeReachesTheCardAtShutdown()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        QVERIFY(rig.engine->savePending());
+        QCOMPARE(rig.card.gain(0, 0), kUnity / 2);
+        rig.engine->set(level(0), 1.0, 0);
+        rig.stop();
+        QCOMPARE(rig.card.gain(0, 0), kUnity);
+    }
+
+    void nothingIsWrittenAtShutdownUnlessInSync()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.card.setPresent(false);
+        rig.stop();
+        QCOMPARE(rig.card.attempts, 0);
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.5);
+
+        rig.card.setPresent(true);
+        rig.card.failReads = true;
+        rig.start().set(level(0), 1.0, 0);
+        rig.stop();
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
     void saveFailureWarns()
     {
         Rig rig;

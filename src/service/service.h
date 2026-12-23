@@ -28,7 +28,7 @@ public:
     bool listen(const QString &path, QString *error);
     // Opens the card, or keeps trying.
     void start();
-    // Saves at once what is pending. False if that failed.
+    // See Engine::savePending. True if there is no card yet.
     bool savePending();
 
 signals:

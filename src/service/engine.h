@@ -28,9 +28,10 @@ public:
     // The card and the store must outlive the engine.
     Engine(CardBackend &, Store &,
            std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); });
-    ~Engine() override; // saves what is pending
+    ~Engine() override; // does savePending
 
-    // Saves at once what is pending. False if that failed.
+    // Sends to the card and saves, at once, what is pending. False if saving
+    // failed.
     bool savePending();
 
     // Restores the saved mix, or adopts the card's gains if there is none or
