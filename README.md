@@ -2,7 +2,8 @@
 
 A mixer for RME HDSP and HDSPe sound cards on Linux. It does the job of `hdspmixer`
 from alsa-tools with a modern window: mixer and matrix views, your own channel names,
-a control room, undo, snapshots, groups, themes and adjustable meters.
+a control room, undo, snapshots, groups, themes, adjustable meters, and remote control
+over MIDI and OSC.
 
 A small service, `hdspmixerd`, looks after the card in the background. The mix stays,
 and is saved, with the window closed. This project is not affiliated with RME.
@@ -25,11 +26,10 @@ The HDSP 9652 is the only card used so far, at 48 kHz. With an early version, th
 service started without writing to the card, a changed level was right at the card, and
 a restart with the saved mix wrote nothing. Not tested on a real card yet: how it
 sounds, other sample rates, the meters with a signal, sleep and resume, the control
-room, snapshots, groups, undo and start at login.
+room, snapshots, groups, undo, start at login, MIDI and OSC.
 
-Still to come: **MIDI and OSC remote control, of which there is none yet**; then layout
-presets, hidden channels, saving and loading files, several cards, loopback and clock
-status.
+Still to come: layout presets, hidden channels, saving and loading files, several cards,
+loopback and clock status.
 
 ## Install
 
@@ -128,6 +128,50 @@ outputs can be in fader groups only. Faders in a group move by the same distance
 moving one up also makes the others louder. The
 panel switches each group on and off.
 
+## MIDI
+
+Right-click a control, choose **Learn MIDI**, and move a knob, fader or button. Turn an
+endless knob both ways, so that the mixer can tell which kind it is. The settings list
+what was learned; there you can change or remove it.
+
+- **A knob that is not where the control is** does nothing until it gets there, so the
+  level does not jump. You can choose **Jump** for a knob instead; that may be loud.
+- **Buttons** switch at each press, or are on while held. Talk is always on only while held.
+- **Send values back** is for lights, rings and motor faders that show what the mixer does.
+
+`hdspmixerd --midi off` starts the service without MIDI.
+
+## OSC
+
+For apps on a phone or tablet, such as TouchOSC and Open Stage Control. OSC is off until
+you switch it on in the settings and choose a network. The service listens on that network
+only, at port 8000 unless you change it.
+
+**OSC has no password.** Only devices that you allow can change something, but another
+device can pretend to be one of them. Use it on a network that you trust.
+
+Move something in the app, and its device asks for access in the settings. Enter the port
+that the app receives on, often 9000, and its faders follow the mixer.
+
+| Address | Value |
+|---|---|
+| `/input/<n>/send/<pair>/level`, `/playback/...` | 0 to 1; 0.785 is 0 dB, 1 is +6 dB |
+| `/input/<n>/send/<pair>/pan`, `/playback/...` | 0 left, 0.5 centre, 1 right |
+| `/input/<n>/mute`, `solo` or `link`, `/playback/...` | 0 or 1 |
+| `/output/<n>/level` | 0 to 1; 1 is 0 dB |
+| `/output/<n>/link` | 0 or 1 |
+| `/master/mute`, `solo`, `dim`, `mono` or `speakerB` | 0 or 1 |
+| `/master/dimLevel`, `/talkback/level` | 0 to 1; 1 is 0 dB |
+| `/talkback/on` | 0 or 1 |
+| `/group/fader/<n>`, `/group/mute/<n>`, `/group/solo/<n>` | 0 or 1 |
+
+Add `/db` to a level's address to give it in dB; -144 is off. For `<pair>`, `main` and
+`phones1` to `phones4` work as well as the number. An address without a value asks for the
+present one. `/subscribe`, with an address or `/` for all, sends changes to the app until
+it is silent for 30 seconds; `/ping` keeps it alive.
+
+Talkback over OSC ends if the app sends nothing for 5 seconds.
+
 ## Meters and themes
 
 `Ctrl+,` or the button at the top opens the settings.
@@ -176,7 +220,8 @@ started the service without systemd, in `~/.local/state/hdspmixer-ng/hdspmixerd.
 ## Where things are kept
 
 The mix, snapshots, groups, roles and names are in `~/.config/hdspmixer-ng/`, one file
-per card, and the window's settings in `window.ini` there. `--sim` uses
+per card, with the MIDI mappings in another beside it. OSC settings are in `osc.json` and
+the window's settings in `window.ini` there. `--sim` uses
 `~/.config/hdspmixer-ng-sim/`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are respected.
 Removing a package leaves these files.
 
