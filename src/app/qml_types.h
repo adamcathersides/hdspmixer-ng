@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Makes the client library's types known to QML.
+#pragma once
+
+#include "client/mixer_client.h"
+
+#include <QQmlEngine>
+#include <QtQml/qqmlregistration.h>
+
+namespace hdsp {
+
+struct StripModelForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::StripModel)
+    QML_NAMED_ELEMENT(StripModel)
+    QML_UNCREATABLE("Belongs to Mixer.")
+};
+
+struct MeterStoreForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::MeterStore)
+    QML_ANONYMOUS
+};
+
+// The singleton Mixer. Set instance before loading any QML, and keep it for as
+// long as the engine lives.
+struct MixerForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::MixerClient)
+    QML_SINGLETON
+    QML_NAMED_ELEMENT(Mixer)
+public:
+    static inline MixerClient *instance = nullptr;
+    static MixerClient *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+} // namespace hdsp

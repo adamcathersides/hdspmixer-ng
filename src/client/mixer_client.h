@@ -42,6 +42,12 @@ class MixerClient : public QObject {
     Q_PROPERTY(int selectedPair READ selectedPair WRITE setSelectedPair NOTIFY selectedPairChanged)
     Q_PROPERTY(QStringList pairNames READ pairNames NOTIFY pairNamesChanged)
     Q_PROPERTY(bool metersWanted READ metersWanted WRITE setMetersWanted NOTIFY metersWantedChanged)
+    // Whether mute and solo buttons have any effect; "/master/mute" and
+    // "/master/solo" set them.
+    Q_PROPERTY(bool muteMaster READ muteMaster NOTIFY muteMasterChanged)
+    Q_PROPERTY(bool soloMaster READ soloMaster NOTIFY soloMasterChanged)
+    // Soloed strips, also while the solo master is off.
+    Q_PROPERTY(int soloCount READ soloCount NOTIFY soloCountChanged)
     Q_PROPERTY(hdsp::StripModel *inputs READ inputs CONSTANT)
     Q_PROPERTY(hdsp::StripModel *playbacks READ playbacks CONSTANT)
     Q_PROPERTY(hdsp::StripModel *outputs READ outputs CONSTANT)
@@ -62,6 +68,9 @@ public:
     QStringList pairNames() const { return pairNames_; }
     bool metersWanted() const { return metersWanted_; }
     void setMetersWanted(bool);
+    bool muteMaster() const { return muteMaster_; }
+    bool soloMaster() const { return soloMaster_; }
+    int soloCount() const { return soloCount_; }
     StripModel *inputs() { return &inputs_; }
     const StripModel *inputs() const { return &inputs_; }
     StripModel *playbacks() { return &playbacks_; }
@@ -87,6 +96,7 @@ public:
     // Does nothing if this is the pair's name already. An empty name restores
     // both originals.
     Q_INVOKABLE void renamePair(int row, int ch, const QString &name);
+    Q_INVOKABLE void clearSolos();
     // Replaces the mix with what the card plays.
     Q_INVOKABLE void readFromCard();
 
@@ -99,6 +109,9 @@ signals:
     void selectedPairChanged();
     void pairNamesChanged();
     void metersWantedChanged();
+    void muteMasterChanged();
+    void soloMasterChanged();
+    void soloCountChanged();
     // Any cell, of any pair. Muting and soloing do not change cells.
     void cellsChanged();
 
@@ -128,6 +141,7 @@ private:
     bool settleMoved(qint64 ack, const std::vector<ParamId> &links);
     void refresh(bool cells);
     void updatePairNames();
+    void updateSwitches();
 
     qint64 enqueue(Request);
     bool orderMatters(const Request &, const Request &) const;
@@ -150,6 +164,8 @@ private:
     QStringList warnings_, pairNames_;
     int selectedPair_ = 0;
     bool metersWanted_ = false;
+    bool muteMaster_ = true, soloMaster_ = true;
+    int soloCount_ = 0;
 
     // mixer_ is what we show. confirmed_ is what the service last told, or what
     // we have set since and it will not contradict. They differ only in the

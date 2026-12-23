@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Templates as T
+
+// All inputs, playbacks or outputs, with a header to fold them away.
+Item {
+    id: root
+
+    required property int row
+    required property StripModel model
+    required property string title
+    property bool expanded: true
+    property real scrollX: 0
+    property int labelWidth: Theme.labelWidth
+    property int pairWidth: 2 * Theme.minStripWidth + 1
+    property color accent: Theme.ink
+    property bool wheelAdjusts: true
+    readonly property bool output: row === 2
+    // Space above and below the strips
+    readonly property int margin: output ? 6 : 0
+    readonly property alias list: list
+    signal toggled
+    signal menuRequested(Strip strip, real x, real y)
+
+    clip: true
+
+    Rectangle {
+        anchors.fill: parent
+        color: root.output ? Theme.outputsGround : Theme.ground
+    }
+
+    T.AbstractButton {
+        id: header
+        objectName: "rowHeader"
+        width: root.expanded ? root.labelWidth : root.width
+        height: root.height
+        focusPolicy: Qt.StrongFocus
+        onClicked: root.toggled()
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
+        onHoveredChanged: hovered ? Tips.show(root.expanded ? header : label, root.expanded ? qsTr("Hide (%1)").arg(root.row + 1) : qsTr("Show (%1)").arg(root.row + 1))
+                                  : Tips.hideAny()
+        Accessible.name: root.title
+        Accessible.checkable: true
+        Accessible.checked: root.expanded
+
+        Label {
+            id: label
+            readonly property int middle: Math.round(root.labelWidth - Theme.labelWidth / 2)
+            x: root.expanded ? middle - width / 2 : root.labelWidth
+            y: Math.round((parent.height - height) / 2)
+            rotation: root.expanded ? -90 : 0
+            text: root.title
+            color: header.hovered || header.visualFocus ? Theme.ink : Theme.dim
+        }
+        // Points to where the strips will go, or come from.
+        Label {
+            x: label.middle - width / 2
+            y: Math.round((parent.height - height) / 2)
+            text: "\u203a"
+            font.pixelSize: 16
+            color: label.color
+            visible: !root.expanded
+        }
+        FocusRing {
+            anchors.margins: 1
+            accent: root.accent
+            visible: header.visualFocus
+        }
+    }
+
+    ListView {
+        id: list
+        objectName: "strips"
+        x: root.labelWidth
+        y: root.margin
+        width: root.width - x
+        height: root.height - 2 * root.margin
+        visible: root.expanded
+        orientation: ListView.Horizontal
+        interactive: false // MixerView scrolls all rows at once
+        clip: true
+        reuseItems: true
+        spacing: Theme.pairGap
+        contentX: root.scrollX
+        model: Math.ceil(root.model.count / 2)
+        delegate: PairStrip {
+            width: root.pairWidth
+            height: list.height
+            row: root.row
+            model: root.model
+            mixAccent: root.accent
+            wheelAdjusts: root.wheelAdjusts
+            ListView.onPooled: cancelEdits()
+            onMenuRequested: (strip, x, y) => root.menuRequested(strip, x, y)
+        }
+    }
+}

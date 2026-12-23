@@ -4,6 +4,7 @@
 #include "ipc/messages.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace hdsp {
 
@@ -24,10 +25,10 @@ bool MeterStore::over(int index) const
 
 void MeterStore::clearOvers()
 {
-    if (std::none_of(over_.begin(), over_.end(), [](uint8_t over) { return over != 0; }))
+    if (!anyOver_)
         return;
     std::fill(over_.begin(), over_.end(), 0);
-    emit updated();
+    notify();
 }
 
 void MeterStore::setCount(int count)
@@ -37,7 +38,7 @@ void MeterStore::setCount(int count)
     peak_.assign(size_t(count), 0.0f);
     rms_.assign(size_t(count), 0.0f);
     over_.assign(size_t(count), 0);
-    emit updated();
+    notify();
 }
 
 void MeterStore::acceptFrame(QByteArrayView payload)
@@ -47,7 +48,7 @@ void MeterStore::acceptFrame(QByteArrayView payload)
         return;
     for (size_t i = 0; i < over_.size(); ++i)
         over_[i] |= frameOver_[i];
-    emit updated();
+    notify();
 }
 
 void MeterStore::clear()
@@ -55,7 +56,15 @@ void MeterStore::clear()
     std::fill(peak_.begin(), peak_.end(), 0.0f);
     std::fill(rms_.begin(), rms_.end(), 0.0f);
     std::fill(over_.begin(), over_.end(), 0);
+    notify();
+}
+
+void MeterStore::notify()
+{
     emit updated();
+    const bool any = std::any_of(over_.begin(), over_.end(), [](uint8_t over) { return over != 0; });
+    if (std::exchange(anyOver_, any) != any)
+        emit anyOverChanged();
 }
 
 } // namespace hdsp

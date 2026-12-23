@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QtQuick
+import QtTest
+import Hdspmixer
+import Rig
+
+Item {
+    Component {
+        id: mainComponent
+        Main {}
+    }
+
+    TestCase {
+        name: "Main"
+        when: windowShown
+
+        property Main main: null
+
+        function init() {
+            failOnWarning(/.?/);
+            main = createTemporaryObject(mainComponent, null);
+            tryCompare(main, "visible", true);
+            main.requestActivate();
+        }
+        function cleanup() {
+            Rig.stop();
+            tryCompare(Mixer, "connected", false);
+        }
+        function start() {
+            Rig.start();
+            tryCompare(main, "ready", true);
+            mixer().forceActiveFocus();
+        }
+        function mixer() { return findChild(main.contentItem, "mixer"); }
+        function child(name) { return findChild(main.contentItem, name); }
+
+        function test_message() {
+            const message = child("message");
+            verify(message.visible && !mixer().visible);
+            compare(message.title, "Waiting for the mixer service");
+            Rig.startWithout("No RME card found.");
+            tryCompare(message, "title", "No sound card");
+            compare(message.reason, "No RME card found.");
+            start();
+            verify(!message.visible && mixer().visible);
+            Rig.setPresent(false);
+            tryCompare(message, "visible", true);
+            Rig.setPresent(true);
+            tryCompare(message, "visible", false);
+            Rig.stop();
+            tryCompare(message, "visible", true);
+        }
+
+        function test_metersOnlyWhileInView() {
+            compare(Mixer.metersWanted, true);
+            main.showMinimized();
+            compare(Mixer.metersWanted, false);
+            main.showNormal();
+            compare(Mixer.metersWanted, true);
+            main.hide();
+            compare(Mixer.metersWanted, false);
+        }
+
+        function test_title() {
+            start();
+            compare(child("title").text, "Mix to " + Mixer.pairNames[0]);
+            Mixer.renamePair(2, 2, "Phones");
+            Mixer.selectedPair = 1;
+            compare(child("title").text, "Mix to Phones");
+            Mixer.selectedPair = 0;
+        }
+
+        function test_rowKeys() {
+            start();
+            for (let row = 0; row < 3; ++row) {
+                keyClick(String(row + 1));
+                verify(!mixer().rows[row].expanded);
+                keyClick(String(row + 1));
+                verify(mixer().rows[row].expanded);
+            }
+            keyClick("m");
+            verify(mixer().stripAround(main.activeFocusItem));
+            // In a field they are text.
+            mixer().rows[0].list.itemAtIndex(0).stripOf(0).editName();
+            for (const c of "1 m")
+                keyClick(c);
+            keyClick(Qt.Key_Return);
+            compare(Mixer.pairName(0, 0).slice(0, 3), "1 m");
+            verify(mixer().rows[0].expanded);
+        }
+
+        function test_masters() {
+            start();
+            const mute = child("muteMaster"), solo = child("soloMaster"), clear = child("clearSolos");
+            verify(mute.on && solo.on && !clear.visible);
+            mouseClick(mute);
+            verify(!Mixer.muteMaster && !mute.on);
+            Mixer.set("/input/1/solo", 1);
+            Mixer.set("/playback/9/solo", 1);
+            tryVerify(() => clear.visible && clear.width > 40);
+            waitForRendering(main.contentItem);
+            mouseClick(clear);
+            compare(Mixer.soloCount, 0);
+            verify(!clear.visible);
+            mouseClick(solo);
+            verify(!Mixer.soloMaster);
+        }
+
+        function test_serviceDiesInMidDrag() {
+            start();
+            const fader = findChild(mixer().rows[1].list.itemAtIndex(0), "fader");
+            mousePress(fader, 10, 50);
+            mouseMove(fader, 10, 60);
+            Rig.stop();
+            tryCompare(fader, "dragging", false);
+            mouseMove(fader, 10, 90);
+            mouseRelease(fader, 10, 90);
+            Rig.start();
+            tryCompare(main, "ready", true);
+            compare(Mixer.cell(1, 0, 0), 1);
+        }
+
+        function test_sizes() {
+            start();
+            compare([main.width, main.height], [Math.min(1600, main.screen.width), Math.min(960, main.screen.height)]);
+            main.width = 900;
+            main.height = 560;
+            waitForRendering(main.contentItem);
+            verify(mixer().maxScrollX > 0 && mixer().maxScrollY > 0);
+        }
+    }
+}

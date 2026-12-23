@@ -1143,6 +1143,55 @@ private slots:
 
     // --- Meters
 
+    void masters()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        QSignalSpy mute(&client, &MixerClient::muteMasterChanged);
+        QSignalSpy solo(&client, &MixerClient::soloMasterChanged);
+        QVERIFY(client.muteMaster() && client.soloMaster());
+        client.set(QStringLiteral("/master/mute"), 0);
+        QVERIFY(!client.muteMaster() && client.soloMaster()); // at once
+        QCOMPARE(mute.count(), 1);
+        QCOMPARE(solo.count(), 0);
+        QTRY_VERIFY(!other.muteMaster());
+        other.set(QStringLiteral("/master/solo"), 0);
+        QTRY_VERIFY(!client.soloMaster());
+        QCOMPARE(mute.count(), 1);
+        QCOMPARE(solo.count(), 1);
+        MixerClient late(rig.path);
+        CONNECT(late);
+        QVERIFY(!late.muteMaster() && !late.soloMaster());
+    }
+
+    void soloCount()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        QSignalSpy changed(&client, &MixerClient::soloCountChanged);
+        QCOMPARE(client.soloCount(), 0);
+        client.clearSolos();
+        QCOMPARE(changed.count(), 0);
+        client.set(QStringLiteral("/input/3/solo"), 1);
+        QCOMPARE(client.soloCount(), 1);
+        client.set(QStringLiteral("/input/3/mute"), 1);
+        QCOMPARE(changed.count(), 1);
+        client.set(QStringLiteral("/playback/5/link"), 1);
+        client.set(QStringLiteral("/playback/5/solo"), 1); // and its partner
+        QCOMPARE(client.soloCount(), 3);
+        QTRY_COMPARE(other.soloCount(), 3);
+        other.clearSolos();
+        QCOMPARE(other.soloCount(), 0);
+        QTRY_COMPARE(client.soloCount(), 0);
+        QVERIFY(role(client.inputs(), 2, StripModel::MutedRole).toBool());
+        QCOMPARE(rig.value(QStringLiteral("/input/3/solo")), 0.0);
+        QCOMPARE(rig.value(QStringLiteral("/playback/6/solo")), 0.0);
+    }
+
     void metersOnlyWhileWanted()
     {
         Rig rig;
@@ -1188,6 +1237,7 @@ private slots:
         CONNECT(client);
         const MeterStore &meters = *client.meters();
         QSignalSpy updated(&meters, &MeterStore::updated);
+        QSignalSpy anyOver(&meters, &MeterStore::anyOverChanged);
         std::vector<float> peak(78), rms(78);
         std::vector<uint8_t> over(78);
         const auto send = [&] {
@@ -1206,9 +1256,11 @@ private slots:
         send();
         QTRY_COMPARE(updated.count(), 2);
         QCOMPARE(meters.peak(2), 0.25f);
-        QVERIFY(meters.over(2));
+        QVERIFY(meters.over(2) && meters.anyOver());
+        QCOMPARE(anyOver.count(), 1);
         client.meters()->clearOvers();
-        QVERIFY(!meters.over(2));
+        QVERIFY(!meters.over(2) && !meters.anyOver());
+        QCOMPARE(anyOver.count(), 2);
         for (int i : { -1, 78, 1000 })
             QVERIFY(meters.peak(i) == 0 && meters.rms(i) == 0 && !meters.over(i));
         // Of another layout.

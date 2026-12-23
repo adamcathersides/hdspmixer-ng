@@ -82,6 +82,7 @@ void StripModel::reset(const Mixer &mixer, int pair, const std::vector<QString> 
     if (row_ == Row::Output)
         meterOffset += layout.playbacks.size();
 
+    const int before = count();
     beginResetModel();
     strips_.clear();
     for (size_t i = 0; i < channels.size(); ++i) {
@@ -98,6 +99,8 @@ void StripModel::reset(const Mixer &mixer, int pair, const std::vector<QString> 
         strips_.push_back(std::move(strip));
     }
     endResetModel();
+    if (count() != before)
+        emit countChanged();
 }
 
 void StripModel::setName(int ch, const QString &name)

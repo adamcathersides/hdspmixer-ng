@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QtQuick
+import QtQuick.Templates as T
+
+// One channel, or both of a linked pair: then strip is the first, whose controls
+// move the partner's along.
+Item {
+    id: root
+
+    required property int row // see MixerClient
+    required property StripData strip
+    required property StripData partner
+    property bool stereo: false
+    property color accent: Theme.ink
+    property bool selected: false // an output whose mix is shown
+    property bool wheelAdjusts: true
+    readonly property bool output: row === 2
+    readonly property string levelPath: strip.path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/level"
+    readonly property string panPath: strip.path + "/send/" + (Mixer.selectedPair + 1) + "/pan"
+    readonly property bool muted: strip.muted || stereo && partner.muted
+    readonly property bool soloed: strip.soloed || stereo && partner.soloed
+    readonly property bool audible: strip.audible || stereo && partner.audible
+    // What it is called, for people who cannot see it.
+    readonly property string title: name.text
+    signal pressed
+    signal menuRequested(real x, real y)
+
+    // From top to bottom, for the keyboard.
+    readonly property list<Item> controls: [select, name, pan, fader, level, mute, solo]
+
+    function resetLevel() {
+        Mixer.set(levelPath, 1);
+    }
+    function editName() {
+        name.edit();
+    }
+    function cancelEdits() {
+        name.cancel();
+        level.cancel();
+        fader.cancel();
+        pan.cancel();
+    }
+
+    // Remembers what a drag began with: another mix may be selected meanwhile.
+    component Hold: QtObject {
+        property string path
+        function begin(which: string) {
+            path = which;
+            Mixer.beginEdit(path);
+        }
+        function end() {
+            Mixer.endEdit(path);
+            path = "";
+        }
+    }
+    Hold { id: levelHold }
+    Hold { id: panHold }
+
+    Connections {
+        target: root.strip
+        function onIdentityChanged() { root.cancelEdits(); }
+    }
+
+    // --- Where things are
+
+    readonly property int side: 5
+    readonly property int zoneTop: output ? 6 + 4 + 5 + 17 + 5 : 6 + 17 + 5 + 13 + 5
+    readonly property int zoneBottom: height - 6 - (output ? 0 : 21 + 5) - 17 - 5
+    readonly property int meterWidth: Math.max(8, Math.min(12, Math.round((stereo ? width / 2 : width) * 0.13)))
+    readonly property int faderWidth: Math.min(46, stereo ? width / 2 - 17 : width - 17 - meterWidth)
+    readonly property int faderGap: Math.min(12, Math.max(5, Math.round(width / 12)))
+    // From the middle to the fader on one side and the meters on the other.
+    readonly property int arm: Math.min(width / 4, 46)
+    readonly property int faderX: stereo ? Math.round(width / 2 - arm - faderWidth / 2)
+                                         : Math.round((width - faderWidth - faderGap - meterWidth) / 2)
+    readonly property int metersX: stereo ? Math.round(width / 2 + arm) - meterWidth - 1
+                                          : faderX + faderWidth + faderGap
+
+    T.AbstractButton {
+        id: select
+        objectName: "select"
+        x: root.side
+        y: 6
+        width: root.width - 2 * root.side
+        height: 4
+        visible: root.output
+        focusPolicy: Qt.StrongFocus
+        onClicked: root.pressed()
+        Keys.onReturnPressed: root.pressed()
+        Keys.onEnterPressed: root.pressed()
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: qsTr("Show the mix to %1").arg(root.title)
+        Accessible.checkable: true
+        Accessible.checked: root.selected
+        background: Rectangle {
+            radius: 2
+            color: root.accent
+            opacity: root.selected ? 1 : 0.4
+            Behavior on opacity { NumberAnimation { duration: Theme.transition } }
+        }
+        FocusRing {
+            accent: root.accent
+            anchors.margins: -3
+            visible: select.visualFocus
+        }
+    }
+
+    NameField {
+        id: name
+        objectName: "name"
+        x: root.side
+        y: root.output ? 15 : 6
+        width: root.width - 2 * root.side
+        accent: root.accent
+        text: {
+            if (!root.stereo)
+                return root.strip.name;
+            // pairName depends on both names, but does not say when they change.
+            return root.strip.name + root.partner.name === "" ? "" : Mixer.pairName(root.row, root.strip.channel);
+        }
+        originalName: root.stereo ? root.strip.originalName + " / " + root.partner.originalName : root.strip.originalName
+        onCommitted: typed => root.stereo ? Mixer.renamePair(root.row, root.strip.channel, typed)
+                                          : Mixer.rename(root.row, root.strip.channel, typed)
+    }
+
+    PanControl {
+        id: pan
+        objectName: "pan"
+        x: root.side
+        y: 28
+        width: root.width - 2 * root.side
+        visible: !root.output
+        accent: root.accent
+        stereo: root.stereo
+        value: root.strip.pan
+        partnerValue: root.partner.pan
+        wheelAdjusts: root.wheelAdjusts
+        Accessible.name: (stereo ? qsTr("Stereo width of %1") : qsTr("Pan of %1")).arg(root.title)
+        onEditStarted: panHold.begin(root.panPath)
+        onEdited: value => Mixer.set(panHold.path || root.panPath, value)
+        onEditFinished: panHold.end()
+    }
+
+    Item {
+        id: zone
+        y: root.zoneTop
+        width: root.width
+        height: root.zoneBottom - y
+        opacity: root.audible ? 1 : 0.38
+        Behavior on opacity { NumberAnimation { duration: Theme.transition } }
+
+        Fader {
+            id: fader
+            objectName: "fader"
+            x: root.faderX
+            width: root.faderWidth
+            height: parent.height
+            accent: root.accent
+            maxLevel: root.output ? 1 : 2
+            position: root.strip.position
+            defaultPosition: Levels.toPosition(1, maxLevel)
+            wheelAdjusts: root.wheelAdjusts
+            Accessible.name: qsTr("Level of %1").arg(root.title)
+            onEditStarted: levelHold.begin(root.levelPath)
+            onEdited: position => Mixer.set(levelHold.path || root.levelPath, Levels.fromPosition(position, maxLevel))
+            onEditFinished: levelHold.end()
+        }
+
+        // The over light is above the fader's travel, the bar next to it.
+        MeterItem {
+            objectName: "meter"
+            x: root.metersX
+            y: 4
+            width: root.meterWidth
+            height: parent.height - 14
+            source: Mixer.meters
+            index: root.strip.meterIndex
+        }
+        MeterItem {
+            objectName: "partnerMeter"
+            x: root.metersX + root.meterWidth + 2
+            y: 4
+            width: root.meterWidth
+            height: parent.height - 14
+            source: Mixer.meters
+            index: root.partner.meterIndex
+            visible: root.stereo
+        }
+        MouseArea {
+            x: root.metersX - 2
+            width: (root.stereo ? 2 * root.meterWidth + 2 : root.meterWidth) + 4
+            height: parent.height
+            onClicked: Mixer.meters.clearOvers()
+        }
+    }
+
+    LevelField {
+        id: level
+        objectName: "level"
+        x: root.stereo ? root.width / 2 - root.arm - width / 2 : (root.width - width) / 2
+        y: root.zoneBottom + 5
+        width: root.stereo ? Math.min(60, 2 * root.arm - 22) : Math.min(60, root.width - 22)
+        accent: root.accent
+        level: root.strip.level
+        maxLevel: root.output ? 1 : 2
+        Accessible.role: Accessible.EditableText
+        Accessible.name: qsTr("Level of %1 in dB").arg(root.title)
+        Accessible.description: text
+        onEdited: level => Mixer.set(root.levelPath, level)
+    }
+    Label {
+        x: root.metersX
+        y: level.y
+        width: root.meterWidth
+        height: 17
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        color: Theme.faint
+        text: qsTr("L")
+        visible: root.stereo
+    }
+    Label {
+        x: root.metersX + root.meterWidth + 2
+        y: level.y
+        width: root.meterWidth
+        height: 17
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        color: Theme.faint
+        text: qsTr("R")
+        visible: root.stereo
+    }
+
+    ToggleButton {
+        id: mute
+        objectName: "mute"
+        x: root.side
+        y: root.height - 27
+        width: Math.floor((root.width - 2 * root.side - 3) / 2)
+        visible: !root.output
+        text: qsTr("M")
+        on: root.muted
+        onColor: Theme.mute
+        onTextColor: Theme.muteInk
+        accent: root.accent
+        Accessible.name: qsTr("Mute %1").arg(root.title)
+        onActivated: Mixer.set(root.strip.path + "/mute", on ? 0 : 1)
+    }
+    ToggleButton {
+        id: solo
+        objectName: "solo"
+        x: root.width - root.side - width
+        y: mute.y
+        width: mute.width
+        visible: !root.output
+        text: qsTr("S")
+        on: root.soloed
+        onColor: Theme.solo
+        onTextColor: Theme.soloInk
+        accent: root.accent
+        Accessible.name: qsTr("Solo %1").arg(root.title)
+        onActivated: Mixer.set(root.strip.path + "/solo", on ? 0 : 1)
+    }
+
+    // On top, to see every press first. It lets the left button through.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: event => {
+            Tips.hideAny();
+            root.pressed();
+            if (event.button === Qt.RightButton)
+                root.menuRequested(event.x, event.y);
+            else
+                event.accepted = false;
+        }
+    }
+}

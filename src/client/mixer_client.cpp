@@ -279,6 +279,7 @@ void MixerClient::apply(const State &state, qint64 ack)
     if (pairChanged)
         emit selectedPairChanged();
     updatePairNames();
+    updateSwitches();
     emit cellsChanged();
 
     if (std::exchange(cardName_, card.name) != card.name)
@@ -385,6 +386,7 @@ void MixerClient::refresh(bool cells)
 {
     for (Row row : kRows)
         model(int(row))->refresh(mixer_, selectedPair_);
+    updateSwitches();
     if (cells)
         emit cellsChanged();
 }
@@ -398,6 +400,23 @@ void MixerClient::updatePairNames()
         return;
     pairNames_ = names;
     emit pairNamesChanged();
+}
+
+// Copies of what mixer_ says about mute and solo as a whole.
+void MixerClient::updateSwitches()
+{
+    const bool mute = mixer_.get({ Kind::MuteMaster }) != 0.0;
+    const bool solo = mixer_.get({ Kind::SoloMaster }) != 0.0;
+    int count = 0;
+    for (Row row : { Row::Input, Row::Playback })
+        for (int ch = 0; ch < model(int(row))->rowCount(); ++ch)
+            count += mixer_.get({ Kind::Solo, row, ch }) == 1.0;
+    if (std::exchange(muteMaster_, mute) != mute)
+        emit muteMasterChanged();
+    if (std::exchange(soloMaster_, solo) != solo)
+        emit soloMasterChanged();
+    if (std::exchange(soloCount_, count) != count)
+        emit soloCountChanged();
 }
 
 // --- What the user does
@@ -547,6 +566,16 @@ void MixerClient::renamePair(int row, int ch, const QString &name)
     }
     rename(row, first, base.isEmpty() ? base : base + QLatin1String(" L"));
     rename(row, first + 1, base.isEmpty() ? base : base + QLatin1String(" R"));
+}
+
+void MixerClient::clearSolos()
+{
+    for (Row row : { Row::Input, Row::Playback })
+        for (int ch = 0; ch < model(int(row))->rowCount(); ++ch) {
+            const ParamId solo{ Kind::Solo, row, ch };
+            if (mixer_.get(solo) == 1.0)
+                set(QString::fromStdString(toPath(solo)), 0.0);
+        }
 }
 
 void MixerClient::readFromCard()

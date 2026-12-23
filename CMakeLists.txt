@@ -2,13 +2,17 @@
 cmake_minimum_required(VERSION 3.22)
 project(hdspmixer-ng VERSION 0.1.0 LANGUAGES CXX)
 
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, Debug or RelWithDebInfo" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 add_compile_options(-Wall -Wextra)
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Network Test)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core Network Gui Qml Quick QuickControls2 Test QuickTest)
 find_package(ALSA REQUIRED)
 include(GNUInstallDirs)
 
@@ -55,12 +59,57 @@ add_library(client STATIC
 )
 target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)
 
+qt_extract_metatypes(client) # for the QML names given to its types in ui
+
+# The user interface: the QML module Hdspmixer and the C++ types it uses.
+set(ui_singletons Theme Tips)
+set(ui_components
+    EditableText Fader FocusRing Label LevelField LinkButton Main MasterSwitches MessageView
+    MixerRow MixerView NameField PairStrip PanControl ScrollHandle Strip StripMenu Tip
+    ToggleButton
+)
+foreach(name IN LISTS ui_singletons ui_components)
+    list(APPEND ui_qml src/app/qml/${name}.qml)
+    set_source_files_properties(src/app/qml/${name}.qml PROPERTIES QT_RESOURCE_ALIAS ${name}.qml)
+endforeach()
+foreach(name IN LISTS ui_singletons)
+    set_source_files_properties(src/app/qml/${name}.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+endforeach()
+foreach(weight IN ITEMS Medium SemiBold)
+    set(font src/app/fonts/BarlowSemiCondensed-${weight}.ttf)
+    list(APPEND ui_fonts ${font})
+    set_source_files_properties(${font} PROPERTIES QT_RESOURCE_ALIAS fonts/${weight}.ttf)
+endforeach()
+qt_add_library(ui STATIC)
+qt_add_qml_module(ui
+    URI Hdspmixer
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hdspmixer
+    IMPORTS QtQuick QtQuick.Templates
+    SOURCES
+        src/app/levels.cpp src/app/levels.h
+        src/app/meter_ballistics.h
+        src/app/meter_item.cpp src/app/meter_item.h
+        src/app/qml_types.h
+        src/app/strip_data.cpp src/app/strip_data.h
+    QML_FILES ${ui_qml}
+    RESOURCES ${ui_fonts}
+)
+# The generated code includes the headers without a folder.
+target_include_directories(ui PRIVATE src/app src/client)
+target_link_libraries(ui PUBLIC core client Qt6::Quick Qt6::QuickControls2)
+
+add_executable(hdspmixer-ng src/app/main.cpp)
+target_link_libraries(hdspmixer-ng PRIVATE ui uiplugin)
+target_compile_definitions(hdspmixer-ng PRIVATE HDSPMIXER_VERSION="${PROJECT_VERSION}")
+
 add_executable(hdspmixerd src/service/main.cpp)
 target_link_libraries(hdspmixerd PRIVATE service)
 target_compile_definitions(hdspmixerd PRIVATE HDSPMIXER_VERSION="${PROJECT_VERSION}")
 
 configure_file(data/hdspmixerd.service hdspmixerd.service @ONLY)
-install(TARGETS hdspmixerd RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS hdspmixerd hdspmixer-ng RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # Not CMAKE_INSTALL_LIBDIR: systemd does not look in lib64 or lib/<architecture>.
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/hdspmixerd.service DESTINATION lib/systemd/user)
 
@@ -88,6 +137,21 @@ hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")
 add_dependencies(tst_server hdspmixerd)
 hdsp_add_test(tst_client client service)
+
+hdsp_add_test(tst_app ui service)
+add_executable(tst_qml tests/tst_qml.cpp tests/ui_rig.h)
+target_link_libraries(tst_qml PRIVATE ui uiplugin service Qt6::QuickTest)
+target_compile_definitions(tst_qml PRIVATE QUICK_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}/tests/qml")
+add_test(NAME tst_qml COMMAND tst_qml)
+# Neither may open windows on somebody's desktop.
+set_tests_properties(tst_app tst_qml PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# Warnings while a file is loaded belong to no test function.
+set_tests_properties(tst_app tst_qml PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
+
+# Pictures and frame times of the user interface with a simulated card.
+add_executable(screenshot tools/screenshot.cpp tests/ui_rig.h)
+target_link_libraries(screenshot PRIVATE ui uiplugin service)
 
 # Not a test: timing depends on what else the machine does.
 add_executable(bench_latency tests/bench_latency.cpp)

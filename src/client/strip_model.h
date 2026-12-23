@@ -14,6 +14,7 @@ namespace hdsp {
 
 class StripModel : public QAbstractListModel {
     Q_OBJECT
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
 public:
     enum Role {
         NameRole = Qt::UserRole, // "name": the user's, or else the original
@@ -36,6 +37,7 @@ public:
 
     explicit StripModel(Row row, QObject *parent = nullptr);
 
+    int count() const { return int(strips_.size()); }
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -54,6 +56,9 @@ public:
         AsOne,  // a single signal
     };
     void refresh(const Mixer &, int pair, Report = Report::Exact);
+
+signals:
+    void countChanged();
 
 private:
     struct Strip {
