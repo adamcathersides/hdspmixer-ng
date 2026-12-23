@@ -10,6 +10,12 @@ Copyright: 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 License: OFL-1.1
 Comment: The fonts are built into the program.
 
+Files: src/app/fonts/LiberationSans-*.ttf src/app/fonts/OFL-Liberation.txt
+Copyright: 2010 Google Corporation, with Reserved Font Arimo, Tinos and Cousine
+ 2012 Red Hat, Inc., with Reserved Font Name Liberation
+License: OFL-1.1
+Comment: The fonts are built into the program.
+
 License: GPL-2.0-or-later
  This program is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free Software

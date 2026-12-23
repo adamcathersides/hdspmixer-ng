@@ -10,5 +10,5 @@ Rectangle {
     color: "transparent"
     border.color: accent
     border.width: 2
-    radius: 5
+    radius: Theme.focusRadius
 }

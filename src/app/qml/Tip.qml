@@ -23,9 +23,9 @@ Item {
         y: Math.round(at.y)
         width: label.width + 18
         height: label.height + 12
-        radius: 5
+        radius: Theme.focusRadius
         color: Theme.popup
-        border.color: "#555d66"
+        border.color: Theme.popupLine
         opacity: Tips.visible ? 1 : 0
         visible: opacity > 0
 
