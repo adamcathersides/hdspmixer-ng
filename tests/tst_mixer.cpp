@@ -1094,8 +1094,8 @@ private slots:
         // Nothing else that it held before matters.
         Mixer m = randomMixer(4);
         m.setRoles(roles);
-        for (const auto &[out, level] : outputs)
-            m.set({ OutputLevel, Output, out }, level);
+        for (int out = 0; out < 26; ++out)
+            m.set({ OutputLevel, Output, out }, value(before, { OutputLevel, Output, out }));
         for (Kind kind : { Dim, DimLevel, Mono, SpeakerB })
             m.set({ kind }, value(before, { kind }));
         m.set({ Talkback }, 1.0);
@@ -1112,7 +1112,7 @@ private slots:
             QCOMPARE(value(m, { kind }), value(before, { kind }));
         QCOMPARE(value(m, { Talkback }), 0.0);
         for (int out = 0; out < 26; ++out)
-            QCOMPARE(value(m, { OutputLevel, Output, out }), outputs.contains(out) ? outputs.at(out) : 1.0);
+            QCOMPARE(value(m, { OutputLevel, Output, out }), value(before, { OutputLevel, Output, out }));
 
         // Without them Main plays what it did, but for the pan that mono takes.
         for (Kind kind : { Dim, Mono, SpeakerB })
@@ -1245,6 +1245,57 @@ private slots:
             QCOMPARE(m.roles().speakerB, -1);
             QCOMPARE(gain(m, src, playing), 1);
         }
+    }
+
+    // The outputs that are neither Main nor Speaker B, without a Main as well
+    void adoptKeepsOtherOutputLevels_data()
+    {
+        QTest::addColumn<int>("main");
+        QTest::addColumn<bool>("phones");
+        QTest::addColumn<double>("left");
+        QTest::addColumn<double>("right");
+        QTest::addColumn<int>("card"); // on both sides
+        QTest::addColumn<bool>("keeps");
+        for (int main : { -1, 0 }) {
+            const char *with = main < 0 ? "no Main" : "Main";
+            QTest::addRow("phones, %s", with) << main << true << 0.05 << 0.05 << 1638 << true;
+            QTest::addRow("other output, %s", with) << main << false << 0.05 << 0.05 << 1638 << true;
+            QTest::addRow("sides differ, %s", with) << main << true << 0.9 << 0.3 << 8000 << true;
+            QTest::addRow("phones, too loud, %s", with) << main << true << 0.05 << 0.05 << 32768 << true;
+            QTest::addRow("other output, too loud, %s", with) << main << false << 0.05 << 0.05 << 32768 << false;
+            QTest::addRow("phones off, but the card plays, %s", with) << main << true << 0.0 << 0.0 << 3000 << true;
+            QTest::addRow("phones nearly off, %s", with) << main << true << 0.0001 << 0.0001 << 2 << true;
+        }
+    }
+    void adoptKeepsOtherOutputLevels()
+    {
+        QFETCH(int, main);
+        QFETCH(bool, phones);
+        QFETCH(double, left);
+        QFETCH(double, right);
+        QFETCH(int, card);
+        QFETCH(bool, keeps);
+        Mixer m = mixer();
+        m.setRoles({ main, -1, { phones ? 12 : -1, -1, -1, -1 }, 25 });
+        m.set({ OutputLevel, Output, 24 }, left);
+        m.set({ OutputLevel, Output, 25 }, right);
+        Matrix atCard = matrix(mixer());
+        atCard[{ 5, 24 }] = atCard[{ 5, 25 }] = card;
+        m.adoptKeepingSwitches([&](int src, int dst) { return atCard.at({ src, dst }); });
+        QCOMPARE(value(m, { OutputLevel, Output, 24 }), keeps ? left : 1.0);
+        QCOMPARE(value(m, { OutputLevel, Output, 25 }), keeps ? right : 1.0);
+        const double level = value(m, { SendLevel, Input, 5, 12 }), side = value(m, { SendPan, Input, 5, 12 });
+        QVERIFY(level > 0.0 && level <= kMaxLevel && side >= 0.0 && side <= 1.0);
+        // Never louder than the card; the same if a send can make it.
+        const bool same = !keeps || (card <= 2 * left * 32768 * 0.5 + 1 && left > 0.0);
+        for (const auto &[cell, gain] : matrix(m)) {
+            QVERIFY(gain <= atCard.at(cell) + 1);
+            QVERIFY(!same || std::abs(gain - atCard.at(cell)) <= 1);
+        }
+        m.set({ TalkbackLevel }, 1.0);
+        m.set({ Talkback }, 1.0);
+        if (phones)
+            QCOMPARE(gain(m, 25, 24), int(std::lround(left * 32768)));
     }
 };
 

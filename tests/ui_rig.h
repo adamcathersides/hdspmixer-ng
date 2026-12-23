@@ -48,7 +48,6 @@ public:
     }
 
     MixerClient &client() { return client_; }
-    CardBackend &card() { return *card_; }
 
     // With a new card and nothing saved. The client connects at once.
     Q_INVOKABLE void start()

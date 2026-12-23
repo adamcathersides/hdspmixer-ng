@@ -500,11 +500,15 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
                     out["partnerPan"] = *m.state.partnerPan;
                 return out;
             },
+            [](const Hold &m) {
+                return QJsonObject{ { "t", "hold" },
+                                    { "path", QString::fromStdString(toPath(m.id)) },
+                                    { "value", m.value } };
+            },
             [](const ChannelName &m) { return toJson(m); },
             [](const SubscribeMeters &m) {
                 return QJsonObject{ { "t", "meters" }, { "on", m.on } };
             },
-            [](const ReadCard &) { return QJsonObject{ { "t", "readCard" } }; },
             [](const SetRole &m) {
                 return QJsonObject{ { "t", "role" },
                                     { "pair", m.pair + 1 },
@@ -539,7 +543,7 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
         json["g"] = numbers.g;
     if (numbers.e > 0
         && (std::holds_alternative<SetParam>(request) || std::holds_alternative<SetCell>(request)
-            || std::holds_alternative<RestoreSend>(request)))
+            || std::holds_alternative<RestoreSend>(request) || std::holds_alternative<Hold>(request)))
         json["e"] = numbers.e;
     return compact(json);
 }
@@ -565,7 +569,7 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
 
     static constexpr QLatin1String changing[] = {
         QLatin1String("set"), QLatin1String("cell"), QLatin1String("restore"),
-        QLatin1String("name"), QLatin1String("readCard"), QLatin1String("role"),
+        QLatin1String("hold"), QLatin1String("name"), QLatin1String("role"),
         QLatin1String("talkInput"), QLatin1String("group"), QLatin1String("snapshot"),
         QLatin1String("undo"), QLatin1String("redo"),
     };
@@ -577,7 +581,7 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
         numbers->g = *g;
     }
     if (type == QLatin1String("set") || type == QLatin1String("cell")
-        || type == QLatin1String("restore")) {
+        || type == QLatin1String("restore") || type == QLatin1String("hold")) {
         const std::optional<qint64> e = toCounter(json["e"]);
         if (!e)
             return fail(QStringLiteral("The message's \"e\" is not a whole number from 0 up."));
@@ -603,14 +607,16 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
         const auto partnerPan = toNumber(json["partnerPan"]);
         if (row && ch && pair && level && pan && (partnerPan || !json.contains("partnerPan")))
             return RestoreSend{ *row, *ch, *pair, { *level, *pan, partnerPan } };
+    } else if (type == QLatin1String("hold")) {
+        const auto change = toChange(json["path"].toString(), json["value"]);
+        if (change && numbers->e > 0)
+            return Hold{ change->id, change->value };
     } else if (type == QLatin1String("name")) {
         if (const auto name = toChannelName(json))
             return *name;
     } else if (type == QLatin1String("meters")) {
         if (json["on"].isBool())
             return SubscribeMeters{ json["on"].toBool() };
-    } else if (type == QLatin1String("readCard")) {
-        return ReadCard{};
     } else if (type == QLatin1String("role")) {
         const auto pair = toIndex(json["pair"]);
         const auto role = roleFromName(json["role"].toString());

@@ -49,9 +49,9 @@ public:
     // another mixer is running. Until then there are no controls. What was adopted
     // because there is none is saved, unless it is silence.
     // Later, a warning says while another mixer is running. If that has changed
-    // gains by the time it ends, another warning stays until they are read, or are
-    // as before. Until then nothing is restored: the user has not decided yet
-    // which mix is the right one. So each speed takes over what the card plays.
+    // gains by the time it ends, another warning stays until they are as before.
+    // Until then nothing is restored, but by the next start. If the speed changes, the
+    // new one takes over what the card plays.
     //
     // If the speed changes while we run, all is silenced that the new layout has no
     // controls for: the mix that needed it is saved by then. Not if the speed has no
@@ -85,6 +85,9 @@ public:
     // alone: the others are not to make the jump back to the hand. Without a number
     // there is no telling, and they do make it.
     void set(const ParamId &, double value, int origin, qint64 edit = 0);
+    // The gesture starts with the control at this value, as far as the hand knows.
+    // Changes nothing, but counts as if the gesture had set it: see set.
+    void hold(const ParamId &, double value, int origin, qint64 edit);
     void setCell(Row, int ch, int outCh, double gain, int origin, qint64 edit = 0);
     void restoreSend(Row, int ch, int pair, const SendState &, int origin, qint64 edit = 0);
 
@@ -122,10 +125,6 @@ public:
     void setRole(int pair, Role);
     void setTalkInput(int input); // -1 for none
 
-    // Replaces the current speed's mix with the card's gains; names stay, and roles
-    // as Mixer::adopt says. Ignored while the card is absent.
-    void readFromCard();
-
     bool cardPresent() const { return cardPresent_; }
     QStringList warnings() const;
 
@@ -161,10 +160,8 @@ private:
     // cannot be told now.
     std::optional<bool> cardWasChanged();
     void showChangedLevels();
-    void showOtherMixer();
 
     bool knowsTheCard() const; // as far as we know when we last looked for the other mixer
-    void prepareAdoption();
     void changeSpeed(bool gainsLost);
     bool hasSavedMix() const; // for the card's present speed
     void enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches);
@@ -181,7 +178,7 @@ private:
     // What the user has changed: adds it to the history as well.
     void reportEdit(const std::vector<Change> &, int origin, qint64 edit);
     bool mayMoveGroups(const ParamId &, int origin, qint64 edit) const;
-    void rememberGesture(const ParamId &, int origin, qint64 edit);
+    void rememberGesture(const ParamId &, double value, int origin, qint64 edit);
     void showHistory(); // emits historyChanged if it has
     void forgetHistory(); // and the balance of the groups
     // Sets each control by itself. Returns what has changed.
@@ -231,7 +228,7 @@ private:
     QElapsedTimer clock_;                  // for the history
     qint64 recalls_ = 0;
     GroupBalance balance_;
-    // A gesture's control, and the value it gave that last.
+    // A gesture's control, and the value it gave that last, or found it at.
     struct Gesture {
         int origin;
         qint64 edit;
