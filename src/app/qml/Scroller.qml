@@ -9,9 +9,11 @@ QtObject {
     property real y: 0
     property real viewWidth: 0
     property real viewHeight: 0
+    property real covered: 0 // of the view's width, at the right
+    readonly property real seenWidth: Math.max(0, viewWidth - Math.max(0, covered))
     property real contentWidth: 0
     property real contentHeight: 0
-    readonly property real maxX: Math.max(0, contentWidth - viewWidth)
+    readonly property real maxX: Math.max(0, contentWidth - seenWidth)
     readonly property real maxY: Math.max(0, contentHeight - viewHeight)
     // A wheel that scrolls must not turn what comes under the pointer.
     readonly property bool wheeling: pause.running
@@ -38,7 +40,7 @@ QtObject {
 
     // Brings a part of the content into view, scrolling as little as it takes.
     function reveal(left: real, width: real, top: real, height: real) {
-        x = Math.max(0, Math.min(maxX, Math.max(left + width - viewWidth, Math.min(x, left))));
+        x = Math.max(0, Math.min(maxX, Math.max(left + width - seenWidth, Math.min(x, left))));
         y = Math.max(0, Math.min(maxY, Math.max(top + height - viewHeight, Math.min(y, top))));
     }
 }

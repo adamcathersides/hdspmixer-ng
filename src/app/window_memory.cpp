@@ -26,6 +26,7 @@ WindowMemory::WindowMemory(const QString &file)
         if (ok && number >= 1 && number <= kRows && !hiddenRows_.contains(number - 1))
             hiddenRows_.append(number - 1);
     }
+    panel_ = settings_.value("panel", true).toBool();
     mix_ = std::max(settings_.value("mix", 1).toInt() - 1, 0);
 
     saveTimer_.setSingleShot(true);
@@ -49,6 +50,7 @@ void WindowMemory::save()
     settings_.setValue("maximized", maximized_);
     settings_.setValue("matrix", matrix_);
     settings_.setValue("hiddenRows", rows.join(u' '));
+    settings_.setValue("panel", panel_);
     settings_.setValue("mix", mix_ + 1);
     settings_.sync();
 }

@@ -7,15 +7,21 @@ EditableText {
 
     property real level: 0
     property real maxLevel: 2
+    property color offInk: Theme.faint
     signal edited(real level)
 
     text: Levels.text(level)
-    color: level > 0 ? Theme.ink : Theme.faint
+    color: level > 0 ? Theme.levelInk : offInk
     maximumLength: 12
     onPressed: edit()
     onCommitted: typed => {
         const parsed = Levels.parse(typed, maxLevel);
         if (!isNaN(parsed))
             edited(parsed);
+    }
+    background: Rectangle {
+        radius: 2
+        color: Theme.levelGround
+        visible: color.a > 0
     }
 }

@@ -7,6 +7,8 @@
 #include "core/layout.h"
 #include "core/mixer.h"
 #include "core/param.h"
+#include "core/target.h"
+#include "midi/mapping.h"
 
 #include <QByteArray>
 #include <QByteArrayView>
@@ -23,7 +25,7 @@
 
 namespace hdsp {
 
-inline constexpr int kProtocolVersion = 3;
+inline constexpr int kProtocolVersion = 4;
 // Up to here every integer is exact in JSON.
 inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 
@@ -53,8 +55,6 @@ struct ChannelName {
 inline constexpr int kMaxNameLength = 64;
 // The name as the service stores it: on one line, trimmed, and not too long.
 QString cleanName(QString, int maxLength = kMaxNameLength);
-
-inline constexpr int kSnapshotSlots = 8;
 
 // --- From a client
 
@@ -86,10 +86,18 @@ struct RestoreSend {
     int ch, pair;
     SendState state;
 };
+// A hand is on a control, where the client shows that value: sent on a press, before
+// the gesture "e" moves anything. It changes nothing. But if the control is
+// elsewhere, by now or when the gesture first sets it, that moves it alone and not
+// its groups. It needs an "e", and is answered only if there is no such control.
+// {"t":"hold","p":"/input/1/send/1/level","v":0.5,"e":5,"n":8,"g":1}
+struct Hold {
+    ParamId id;
+    double value;
+};
 struct SubscribeMeters {
     bool on;
 };
-struct ReadCard { };
 // {"t":"role","pair":1,"role":"main"}
 struct SetRole {
     int pair;
@@ -118,12 +126,37 @@ struct SnapshotAction {
 struct Undo { };
 struct Redo { };
 
-using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, ChannelName, SubscribeMeters,
-                             ReadCard, SetRole, SetTalkInput, SetGroupMember, SnapshotAction,
-                             Undo, Redo>;
+// MIDI, see service/midi_mappings.h. Only the first is about the present layout and
+// so needs a "g". It is answered with MidiLearnEvents, the others with a MidiEvent
+// to everyone, or an error.
+// {"t":"midiLearn","p":"/input/1/send/1/level"}, or an action, as in "/snapshot/1/recall"
+struct MidiLearn {
+    Target target;
+};
+// {"t":"midiCancel"}
+struct MidiCancel { };
+// All of the mapping, as in MidiEvent but without "p":
+// {"t":"midiEdit","id":3,"device":"Knob box: MIDI 1","type":"cc",...}
+struct MidiEdit {
+    Mapping mapping;
+};
+// {"t":"midiRemove","id":3}
+struct MidiRemove {
+    int id;
+};
+// {"t":"midiFeedback","device":"Knob box: MIDI 1","on":false}
+struct MidiFeedbackSwitch {
+    QString device;
+    bool on;
+};
 
-// A client may number the requests that change something (all but hello and
-// meters), counting up from 1. All messages of the service but status and error
+using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, Hold, ChannelName,
+                             SubscribeMeters, SetRole, SetTalkInput, SetGroupMember,
+                             SnapshotAction, Undo, Redo, MidiLearn, MidiCancel, MidiEdit,
+                             MidiRemove, MidiFeedbackSwitch>;
+
+// A client may number the requests about the mixer (all but hello and meters),
+// counting up from 1. All messages of the service but status and error
 // carry an "ack": the highest number it has processed from that client, or 0. So a
 // value for a control that the client has set in a request with a higher number is
 // out of date, and to be ignored.
@@ -131,17 +164,21 @@ using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, ChannelName,
 // They must also carry the "g" of the state that they are based on. It counts the
 // layouts: at another sample rate the same path is another channel. A request with
 // another g than the service's present one is acknowledged and otherwise ignored;
-// the state with the new layout is on its way then.
+// the state with the new layout is on its way then. What is not about a layout has no
+// g: see needsLayout.
 //
-// set, cell and restore can carry an "e": a number that this client has for each
-// gesture, such as a drag. What has the same is undone together.
+// set, cell and restore can carry an "e", and hold must: a number that this client has
+// for each gesture, such as a drag. What has the same is undone together.
 struct Numbers {
     qint64 n = 0; // 0 for none
     qint64 g = 0;
     qint64 e = 0; // 0 for none
 };
 
-// Values must be finite. g is left out of requests that change nothing.
+// Whether a request has to carry the g.
+bool needsLayout(const Request &);
+
+// Values must be finite.
 QByteArray buildRequest(const Request &, Numbers = {});
 // Sets n even if the rest of the message is wrong, to 0 if it has none.
 std::optional<Request> parseRequest(const QByteArray &json, Numbers *, QString *error);
@@ -171,6 +208,27 @@ struct SnapshotsEvent {
 struct HistoryEvent {
     bool undo = false, redo = false;
 };
+// Everything about MIDI but what is being learned:
+// {"t":"midi","problem":"","devices":[{"name":"Knob box: MIDI 1","present":true,
+//  "output":true,"feedback":true}],"mappings":[{"id":3,"p":"/input/3/send/8/level",...}]}
+// The rest of a mapping is as in toJson(Mapping).
+struct MidiEvent {
+    struct Device { // that is there, or has a mapping or a setting
+        QString name;
+        bool present = false;
+        bool output = false;  // can be told values
+        bool feedback = true; // and is to be
+        bool operator==(const Device &) const = default;
+    };
+    struct Entry {
+        Mapping mapping;
+        std::optional<Target> target; // in the present layout, if that has it
+        bool operator==(const Entry &) const = default;
+    };
+    QString problem; // empty: MIDI works
+    std::vector<Device> devices;
+    std::vector<Entry> mappings;
+};
 struct State {
     CardInfo card;
     Layout layout; // empty if the card has none at this speed
@@ -186,6 +244,7 @@ struct State {
     Groups groups = {};
     SnapshotsEvent snapshots = {};
     HistoryEvent history = {};
+    MidiEvent midi = {};
 };
 // 0 for none: {"t":"roles","main":1,"speakerB":0,"phones":[13,0,0,0],"talkInput":26}
 struct RolesEvent {
@@ -204,6 +263,20 @@ struct Status {
     std::optional<Speed> speed; // may arrive just before the state with that speed's layout
     QStringList warnings;
 };
+// To the client that learns, or wanted to:
+// {"t":"midiLearn","p":"/input/1/send/1/level","how":"learned","id":3}
+struct MidiLearnEvent {
+    enum How { Learning, Learned, Cancelled, TimedOut, Busy }; // busy: somebody else learns
+    Target target;
+    How how;
+    int mapping = 0; // its id, if learned
+};
+// To everyone, at most every 50 ms: a knob turns without effect, because it is not
+// where the control is. {"t":"midiWait","p":"/input/1/send/1/level","pos":0.42}
+struct MidiWaitEvent {
+    ParamId id;
+    double position; // of the knob, 0..1
+};
 struct Error {
     QString text;
     // Of the protocol that the service speaks, if it refuses the client's.
@@ -211,7 +284,7 @@ struct Error {
 };
 
 using Event = std::variant<State, Changed, ChannelName, Status, Error, RolesEvent, GroupsEvent,
-                           SnapshotsEvent, HistoryEvent>;
+                           SnapshotsEvent, HistoryEvent, MidiEvent, MidiLearnEvent, MidiWaitEvent>;
 
 QByteArray buildEvent(const Event &, qint64 ack = 0);
 // Fails also for a state whose channels are not those of our own layout.

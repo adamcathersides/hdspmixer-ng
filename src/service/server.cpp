@@ -3,6 +3,7 @@
 
 #include "core/gain.h"
 #include "ipc/frame.h"
+#include "service/midi_mappings.h"
 
 #include <QElapsedTimer>
 #include <QLocalSocket>
@@ -35,6 +36,11 @@ constexpr int kCloseMs = 1000;
 constexpr ParamId kTalkback{ Kind::Talkback };
 
 static_assert(kSnapshotSlots == Snapshots::kSlots);
+
+Error noControl(const ParamId &id)
+{
+    return { QStringLiteral("There is no control %1.").arg(QString::fromStdString(toPath(id))) };
+}
 
 // Whether the other end is closed, even if there is still something to read.
 bool hungUp(const QLocalSocket &socket)
@@ -114,7 +120,6 @@ struct Server::Client {
     bool refused = false; // nothing it says counts any more
     bool gone = false;    // disconnected; what it sent before still counts
     bool scheduled = false;
-    bool talks = false; // holds talkback
 
     bool listens() const
     {
@@ -156,7 +161,6 @@ void Server::setEngine(Engine &engine, CardBackend &card)
         if (layout_ != layout)
             ++g_;
         layout_ = layout;
-        checkTalkback();
         broadcast(state());
         updateMeterTimer();
     };
@@ -171,6 +175,11 @@ void Server::setEngine(Engine &engine, CardBackend &card)
     connect(engine_, &Engine::historyChanged, this, [this] { broadcast(history()); });
     connect(engine_, &Engine::reset, this, sendState);
     sendState();
+}
+
+void Server::setMidi(MidiMappings &midi)
+{
+    midi_ = &midi;
 }
 
 bool Server::listen(const QString &path, QString *error)
@@ -211,8 +220,8 @@ void Server::process(int id)
         return;
     Client &client = *it->second;
     // However it left, and before its last requests: they may take long.
-    if (client.talks && hungUp(*client.socket))
-        stopTalking(client);
+    if (holdsTalkback(client) && hungUp(*client.socket))
+        engine_->releaseTalk(id);
 
     QElapsedTimer elapsed;
     elapsed.start();
@@ -266,8 +275,8 @@ bool Server::processNext(Client &client)
         handle(client, *request, numbers);
     } else {
         send(client, Error{ error });
-        if (client.talks)
-            stopTalking(client); // that may be what it wanted to say
+        if (holdsTalkback(client))
+            letGoOfTalkback(client); // that may be what it wanted to say
     }
     return true;
 }
@@ -304,14 +313,12 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
     // In any layout. The state with the present one says that talkback is on, so
     // everyone is told, the sender as well.
     if (aboutTalkback && limited(Kind::Talkback, param->value) == 0.0) {
-        stopTalking(client);
-        if (talks())
-            send(client, Changed{ { { kTalkback, 1.0 } } });
+        letGoOfTalkback(client);
         return;
     }
     // Meant for the channels of another layout. The client has the new state by
     // now, or will find it next.
-    if (numbers.g != g_)
+    if (needsLayout(request) && numbers.g != g_)
         return;
     if (aboutTalkback) {
         startTalking(client, *param);
@@ -327,13 +334,10 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
                 setCell(client, message, numbers);
             } else if constexpr (std::is_same_v<T, RestoreSend>) {
                 restoreSend(client, message, numbers.e);
+            } else if constexpr (std::is_same_v<T, Hold>) {
+                hold(client, message, numbers.e);
             } else if constexpr (std::is_same_v<T, ChannelName>) {
                 setName(client, message);
-            } else if constexpr (std::is_same_v<T, ReadCard>) {
-                if (engine_->cardPresent())
-                    engine_->readFromCard();
-                else
-                    send(client, Error{ QStringLiteral("The card is not connected.") });
             } else if constexpr (std::is_same_v<T, SetRole>) {
                 setRole(client, message);
             } else if constexpr (std::is_same_v<T, SetTalkInput>) {
@@ -346,6 +350,8 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
                 engine_->undo();
             } else if constexpr (std::is_same_v<T, Redo>) {
                 engine_->redo();
+            } else {
+                send(client, Error{ midi().problem }); // all others are about MIDI
             }
         },
         request);
@@ -359,8 +365,7 @@ void Server::set(Client &client, const SetParam &message, qint64 edit)
     engine_->set(message.id, message.value, client.id, edit);
     const std::optional<double> stored = engine_->mixer().get(message.id);
     if (!stored) {
-        send(client, Error{ QStringLiteral("There is no control %1.")
-                                .arg(QString::fromStdString(toPath(message.id))) });
+        send(client, noControl(message.id));
         return;
     }
 
@@ -371,6 +376,14 @@ void Server::set(Client &client, const SetParam &message, qint64 edit)
                  [&](const Change &change) { return change.id != message.id; });
     if (!news.empty())
         send(client, Changed{ news });
+}
+
+void Server::hold(Client &client, const Hold &message, qint64 edit)
+{
+    if (engine_->mixer().get(message.id))
+        engine_->hold(message.id, message.value, client.id, edit);
+    else
+        send(client, noControl(message.id));
 }
 
 // The sender works out level and pan of the send like the engine does. If the
@@ -461,18 +474,13 @@ void Server::setGroupMember(Client &client, const SetGroupMember &message)
 
 void Server::act(Client &client, const SnapshotAction &message)
 {
-    const auto isActive = [&] {
-        return engine_->activeSnapshot() == message.slot && !engine_->snapshotModified();
-    };
     switch (message.action) {
     case SnapshotAction::Store:
-        engine_->storeSnapshot(message.slot);
-        if (!isActive())
+        if (!engine_->storeSnapshot(message.slot))
             send(client, Error{ QStringLiteral("There is no mix to store yet.") });
         break;
     case SnapshotAction::Recall:
-        engine_->recallSnapshot(message.slot);
-        if (!isActive())
+        if (!engine_->recallSnapshot(message.slot))
             send(client, Error{ QStringLiteral("There is no mix to recall.") });
         break;
     case SnapshotAction::Clear:
@@ -494,33 +502,24 @@ void Server::startTalking(Client &client, const SetParam &message)
 {
     if (hungUp(*client.socket))
         return;
-    set(client, message, 0);
-    client.talks = talks();
+    engine_->holdTalk(client.id);
+    set(client, message, 0); // changes nothing, and tells it if that was refused
 }
 
-void Server::stopTalking(Client &client)
+void Server::letGoOfTalkback(Client &client)
 {
-    client.talks = false;
-    if (talks() && std::none_of(clients_.begin(), clients_.end(),
-                                [](const auto &entry) { return entry.second->talks; }))
-        engine_->set(kTalkback, 0.0, 0);
+    engine_->releaseTalk(client.id);
+    if (engine_->mixer().get(kTalkback) == 1.0)
+        send(client, Changed{ { { kTalkback, 1.0 } } });
 }
 
-bool Server::talks() const
+bool Server::holdsTalkback(const Client &client) const
 {
-    return engine_ && engine_->mixer().get(kTalkback) == 1.0;
-}
-
-void Server::checkTalkback()
-{
-    if (!talks())
-        for (const auto &[id, client] : clients_)
-            client->talks = false;
+    return engine_ && engine_->holdsTalk(client.id);
 }
 
 void Server::onChanged(const std::vector<Change> &changes, int origin)
 {
-    checkTalkback();
     if (origin != 0)
         ownChanges_ = changes;
     broadcast(Changed{ changes }, origin);
@@ -598,8 +597,8 @@ void Server::refuse(Client &client, const QString &reason, std::optional<int> ve
 {
     send(client, Error{ reason, version });
     client.refused = true;
-    if (client.talks)
-        stopTalking(client);
+    if (holdsTalkback(client))
+        engine_->releaseTalk(client.id);
     // Waits until the client has read the reason, but not forever.
     client.socket->disconnectFromServer();
     QTimer::singleShot(kCloseMs, client.socket, [socket = client.socket] { socket->abort(); });
@@ -609,13 +608,14 @@ State Server::state() const
 {
     if (!engine_)
         return { .card = { std::nullopt, {}, {}, {}, false }, .layout = {}, .names = {},
-                 .values = {}, .warnings = { noCardReason_ }, .g = g_, .snapshots = snapshots() };
+                 .values = {}, .warnings = { noCardReason_ }, .g = g_, .snapshots = snapshots(),
+                 .midi = midi() };
 
     const Layout &layout = engine_->mixer().layout();
     State state{ { card_->type(), engine_->speed(), engine_->expansion(), card_->displayName(),
                    engine_->cardPresent() },
                  layout, {}, engine_->mixer().all(), engine_->warnings(), g_,
-                 engine_->mixer().roles(), engine_->groups(), snapshots(), history() };
+                 engine_->mixer().roles(), engine_->groups(), snapshots(), history(), midi() };
     const auto addNames = [&](Row row, const std::vector<Channel> &channels) {
         for (int ch = 0; ch < int(channels.size()); ++ch)
             if (const QString name = engine_->name(row, ch);
@@ -645,6 +645,11 @@ SnapshotsEvent Server::snapshots() const
 HistoryEvent Server::history() const
 {
     return { engine_->canUndo(), engine_->canRedo() };
+}
+
+MidiEvent Server::midi() const
+{
+    return { QStringLiteral("MIDI is switched off."), {}, {} };
 }
 
 } // namespace hdsp

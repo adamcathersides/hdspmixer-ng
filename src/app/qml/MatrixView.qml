@@ -11,6 +11,7 @@ FocusScope {
     // Without a graphics driver Qt leaves the cells out. Nobody can use what is
     // not there to be seen.
     property bool canDraw: GraphicsInfo.api !== GraphicsInfo.Software
+    property real covered: 0 // as in MixerView
     property alias scrollX: scroll.x
     property alias scrollY: scroll.y
     readonly property alias maxScrollX: scroll.maxX
@@ -70,6 +71,7 @@ FocusScope {
         id: scroll
         viewWidth: cells.width
         viewHeight: cells.height
+        covered: root.covered - root.barSpace
         contentWidth: cells.matrix.width
         contentHeight: cells.matrix.height
     }
@@ -198,9 +200,9 @@ FocusScope {
         id: horizontal
         x: cells.x
         y: root.height - height - 1
-        width: cells.width
+        width: scroll.seenWidth
         orientation: Qt.Horizontal
-        size: scroll.viewWidth / Math.max(scroll.contentWidth, 1)
+        size: scroll.seenWidth / Math.max(scroll.contentWidth, 1)
         position: scroll.x / Math.max(scroll.contentWidth, 1)
         onPositionChanged: if (pressed) scroll.x = position * scroll.contentWidth
     }

@@ -8,13 +8,22 @@ Window {
     readonly property bool ready: Mixer.connected && Mixer.cardPresent && Mixer.outputs.count > 0
     property bool matrixShown: false
     property bool wasReady: false
+    readonly property bool tight: width < 800 // too narrow for all of the header
     property alias canDraw: matrix.canDraw
     property WindowMemory memory: null // must not go before this does
+    property int panelFoldsBelow: 1100 // starts with the panel folded if it is narrower
 
     // Whatever goes on in the other view ends, because that is hidden and disabled.
     function showMatrix(show: bool) {
         matrixShown = show;
         (show ? matrix : mixer).forceActiveFocus(Qt.OtherFocusReason);
+    }
+
+    // Before undo, redo and the recall of a snapshot: what is being dragged is an edit
+    // of its own, and the hand that is still there must not change what comes after it.
+    function endDrags() {
+        mixer.endDrags();
+        matrix.cells.endDrag();
     }
 
     title: Mixer.cardName === "" ? "hdspmixer-ng" : Mixer.cardName
@@ -34,6 +43,7 @@ Window {
                 mixer.rows[row].expanded = false;
             matrixShown = memory.matrix;
         }
+        panel.expanded = (memory?.panel ?? true) && (memory?.maximized ? Screen.width : width) >= panelFoldsBelow;
         remembering = true;
         if (memory?.maximized)
             showMaximized();
@@ -81,6 +91,10 @@ Window {
         value: root.visible && root.visibility !== Window.Minimized && !root.matrixShown
     }
 
+    Binding { target: Mixer.meters; property: "overSamples"; value: Look.overSamples }
+    Binding { target: Mixer.meters; property: "overHoldMs"; value: Look.overHold === "3" ? 3000 : 0 }
+    Binding { target: Mixer.meters; property: "holdPeaks"; value: Look.meterHold < 0 }
+
     // In the matrix, digits are levels.
     Shortcut { sequence: "1"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(0) }
     Shortcut { sequence: "2"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(1) }
@@ -99,10 +113,38 @@ Window {
         autoRepeat: false
         onActivated: root.showMatrix(!root.matrixShown)
     }
+    Shortcut {
+        sequence: "Ctrl+,"
+        enabled: root.ready
+        autoRepeat: false
+        onActivated: settings.toggle()
+    }
+
+    // First, so that Shift+Tab goes there from the top.
+    LoginQuestion {
+        id: loginQuestion
+        objectName: "loginQuestion"
+        z: 1
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Math.max(implicitHeight, statusBar.height) // all of it
+        ready: root.ready
+        accent: mixer.accent
+        view: root.matrixShown ? matrix : mixer
+    }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        // If nothing that has the focus wants it.
+        Keys.onEscapePressed: event => {
+            event.accepted = settings.open || loginQuestion.visible;
+            if (settings.open)
+                settings.close();
+            else if (!event.isAutoRepeat)
+                loginQuestion.refuse();
+        }
 
         Item {
             Layout.fillWidth: true
@@ -118,10 +160,10 @@ Window {
                     Layout.preferredHeight: 50
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
-                    spacing: 20
+                    spacing: root.tight ? 8 : 20
 
                     Rectangle {
-                        Layout.rightMargin: -11
+                        Layout.rightMargin: root.tight ? 0 : -11
                         implicitWidth: 12
                         implicitHeight: 12
                         radius: 6
@@ -138,10 +180,30 @@ Window {
                     MasterSwitches {
                         accent: mixer.accent
                     }
+                    HistoryButtons {
+                        visible: !root.tight // the keys still work
+                        accent: mixer.accent
+                        usable: root.ready
+                        onUndoRequested: {
+                            root.endDrags();
+                            Mixer.undo();
+                        }
+                        onRedoRequested: {
+                            root.endDrags();
+                            Mixer.redo();
+                        }
+                    }
                     ViewSwitch {
                         accent: mixer.accent
                         matrix: root.matrixShown
                         onChosen: matrix => root.showMatrix(matrix)
+                    }
+                    SettingsButton {
+                        id: settingsButton
+                        objectName: "settings"
+                        accent: mixer.accent
+                        on: settings.open
+                        onActivated: settings.toggle()
                     }
                 }
 
@@ -154,16 +216,44 @@ Window {
                         id: mixer
                         objectName: "mixer"
                         anchors.fill: parent
+                        anchors.rightMargin: panel.width
                         focus: true
                         visible: !root.matrixShown
+                        covered: settings.overlap(mixer)
                         enabled: root.ready && visible
                     }
                     MatrixView {
                         id: matrix
                         objectName: "matrix"
                         anchors.fill: parent
+                        anchors.rightMargin: panel.width
                         visible: root.matrixShown
+                        covered: settings.overlap(matrix)
                         enabled: root.ready && visible
+                    }
+                    // Beside the panel, so that it hides none of it, and Talk can be reached.
+                    SettingsPage {
+                        id: settings
+                        objectName: "settingsPage"
+                        anchors.right: panel.left
+                        height: parent.height
+                        accent: mixer.accent
+                        usable: root.ready
+                        opener: settingsButton
+                        view: root.matrixShown ? matrix : mixer
+                    }
+                    ControlPanel {
+                        id: panel
+                        objectName: "panel"
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: implicitWidth
+                        enabled: root.ready
+                        accent: mixer.accent
+                        onRecalling: root.endDrags()
+                        // In a narrow window it is no choice for wide ones.
+                        onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
                     }
                 }
             }
@@ -188,9 +278,10 @@ Window {
         }
 
         StatusBar {
+            id: statusBar
+            objectName: "statusBar"
             Layout.fillWidth: true
             ready: root.ready
-            accent: mixer.accent
             readout: root.matrixShown ? matrix.readout : ""
             notice: matrix.canDraw ? "" : qsTr("No meters and no matrix: they need a graphics driver with OpenGL or Vulkan.")
             hints: root.matrixShown ? [
