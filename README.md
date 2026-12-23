@@ -26,16 +26,18 @@ The HDSP 9652 is the only card used so far, at 48 kHz. With an early version, th
 service started without writing to the card, a changed level was right at the card, and
 a restart with the saved mix wrote nothing. Not tested on a real card yet: how it
 sounds, other sample rates, the meters with a signal, sleep and resume, the control
-room, snapshots, groups, undo, start at login, MIDI and OSC.
+room, snapshots, groups, undo, start at login and OSC. MIDI has been tried with one
+controller.
 
 Still to come: layout presets, hidden channels, saving and loading files, several cards,
 loopback and clock status.
 
 ## Install
 
-There are no released packages yet; [build from source](#build-from-source) for now.
-Packages for x86-64 are being prepared: `.deb` for Debian 13 and Ubuntu 26.04, `.rpm`
-for Fedora, and one for Arch.
+From version 0.1.0 on, packages for x86-64 are on the
+[releases page](https://github.com/adamcathersides/hdspmixer-ng/releases): `.deb` for
+Debian 13 and Ubuntu 26.04, `.rpm` for Fedora, and one for Arch. Or
+[build from source](#build-from-source).
 
 Ubuntu 24.04 is too old: it has Qt 6.4, and 6.6 is needed.
 

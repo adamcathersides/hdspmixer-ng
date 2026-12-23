@@ -55,5 +55,8 @@ commit, and push a tag with the same number, such as `v0.2.0`. The workflow
 `packages.yml` builds all targets, and makes a GitHub release of them with
 `SHA256SUMS` if all succeed. A tag that is not the version fails.
 
+Versions 0.x become pre-releases. The release begins with `release-notes.md`: bring that
+up to date first.
+
 For a new release of Fedora, Ubuntu or Debian, change the image in `build.sh` and
 the table above.
