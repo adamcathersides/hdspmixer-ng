@@ -12,6 +12,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <poll.h>
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 
 #include <alsa/asoundlib.h>
@@ -47,7 +49,11 @@ struct Driver {
     int speed = 0; // an HDSPe's, reported with the levels
     hdsp_9632_aeb boards{};
     bool is9632 = false;
+    int levelsError = 0; // that reading the levels fails with, negative
 
+    int levelReads = 0, rateReads = 0; // failed ones included
+    int eventsTaken = 0;
+    int handles = 0;                   // open now
     std::map<std::pair<int, int>, int> gains; // all that were written
     QStringList mistakes; // calls that the real drivers would not understand
 
@@ -61,6 +67,22 @@ Driver driver;
 
 constexpr int kCard = 5;
 char handle; // what the handles point to; nothing looks into it
+
+// Readable while there are control events.
+int eventsFd()
+{
+    static const int fd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC | EFD_SEMAPHORE);
+    return fd;
+}
+void raiseEvent()
+{
+    QCOMPARE(::eventfd_write(eventsFd(), 1), 0);
+}
+bool takeEvent()
+{
+    eventfd_t one;
+    return ::eventfd_read(eventsFd(), &one) == 0;
+}
 
 // Different for each position and row.
 uint32_t peakAt(int row, int at)
@@ -110,10 +132,12 @@ int snd_ctl_open(snd_ctl_t **ctl, const char *name, int)
     if (name != "hw:" + std::to_string(kCard))
         return -ENOENT;
     *ctl = reinterpret_cast<snd_ctl_t *>(&handle);
+    ++driver.handles;
     return 0;
 }
 int snd_ctl_close(snd_ctl_t *)
 {
+    --driver.handles;
     return 0;
 }
 int snd_ctl_card_info(snd_ctl_t *, snd_ctl_card_info_t *)
@@ -128,18 +152,23 @@ int snd_ctl_subscribe_events(snd_ctl_t *, int)
 {
     return 0;
 }
-int snd_ctl_poll_descriptors(snd_ctl_t *, struct pollfd *, unsigned int)
+int snd_ctl_poll_descriptors(snd_ctl_t *, struct pollfd *descriptors, unsigned int)
 {
-    return 0;
+    descriptors[0] = { eventsFd(), POLLIN, 0 };
+    return 1;
 }
 int snd_ctl_read(snd_ctl_t *, snd_ctl_event_t *)
 {
-    return 0;
+    if (!takeEvent())
+        return -EAGAIN;
+    ++driver.eventsTaken;
+    return 1;
 }
 int snd_ctl_elem_read(snd_ctl_t *, snd_ctl_elem_value_t *value)
 {
     const char *name = snd_ctl_elem_value_get_name(value);
     if (std::strcmp(name, "System Sample Rate") == 0) {
+        ++driver.rateReads;
         if (snd_ctl_elem_value_get_interface(value) != driver.rateInterface)
             return -ENOENT;
         snd_ctl_elem_value_set_integer(value, 0, driver.rate);
@@ -166,10 +195,12 @@ int snd_hwdep_open(snd_hwdep_t **hwdep, const char *name, int)
     if (name != "hw:" + std::to_string(kCard))
         return -ENOENT;
     *hwdep = reinterpret_cast<snd_hwdep_t *>(&handle);
+    ++driver.handles;
     return 0;
 }
 int snd_hwdep_close(snd_hwdep_t *)
 {
+    --driver.handles;
     return 0;
 }
 int snd_hwdep_ioctl(snd_hwdep_t *, unsigned int request, void *arg)
@@ -192,6 +223,9 @@ int snd_hwdep_ioctl(snd_hwdep_t *, unsigned int request, void *arg)
         return 0;
     }
     if (request == SNDRV_HDSPM_IOCTL_GET_PEAK_RMS && driver.hdspe) {
+        ++driver.levelReads;
+        if (driver.levelsError)
+            return driver.levelsError;
         auto &levels = *static_cast<hdspm_peak_rms *>(arg);
         fillPeaks(levels.input_peaks, 0);
         fillPeaks(levels.playback_peaks, 1);
@@ -360,6 +394,7 @@ const std::vector<Original> &originals()
 void plugIn(const Original &card)
 {
     driver = {};
+    while (takeEvent()) { }
     driver.longName = card.longName;
     driver.hdspe = card.playbackOffset == 64;
     driver.sources = card.sources;
@@ -593,6 +628,104 @@ private slots:
         driver.speed = 2;
         QTRY_COMPARE(changed.count(), 1);
         QCOMPARE(int(opened->speed()), int(Speed::Quad));
+    }
+
+    // Our own writes raise events, and an HDSPe's speed takes hundreds of register
+    // reads: a moving fader must not cause them.
+    void eventsReadOnlyAnHdspsSpeed_data()
+    {
+        QTest::addColumn<QByteArray>("card");
+        QTest::addColumn<bool>("reads");
+        QTest::newRow("9652") << QByteArray("9652 single") << true;
+        QTest::newRow("9632") << QByteArray("9632 single") << true;
+        QTest::newRow("MADI") << QByteArray("MADI single") << false;
+        QTest::newRow("RayDAT") << QByteArray("RayDAT single") << false;
+    }
+    void eventsReadOnlyAnHdspsSpeed()
+    {
+        QFETCH(QByteArray, card);
+        QFETCH(bool, reads);
+        plugIn(originalFor(card));
+        const auto opened = open();
+        QVERIFY(opened);
+        QSignalSpy changed(opened.get(), &CardBackend::speedChanged);
+        const int levelReads = driver.levelReads, rateReads = driver.rateReads;
+        QElapsedTimer time;
+        time.start();
+        constexpr int kEvents = 50;
+        driver.rate = 96000;
+        for (int i = 0; i < kEvents; ++i) {
+            raiseEvent();
+            QTRY_COMPARE(driver.eventsTaken, i + 1);
+        }
+        const int polls = int(time.elapsed() / 500) + 1;
+        if (reads) {
+            QVERIFY(driver.rateReads - rateReads >= kEvents);
+            QCOMPARE(changed.count(), 1);
+        } else {
+            QVERIFY(driver.levelReads - levelReads <= polls);
+            QCOMPARE(driver.rateReads, rateReads);
+        }
+        QCOMPARE(driver.mistakes, QStringList());
+    }
+
+    void hdspeThatCannotBeReadAtFirst()
+    {
+        plugIn(originalFor("RayDAT single"));
+        driver.levelsError = -EIO;
+        QString error;
+        QVERIFY(!open(&error));
+        QVERIFY2(error.startsWith(QLatin1String("Cannot open RME RayDAT")), qPrintable(error));
+        QCOMPARE(driver.handles, 0);
+        driver.levelsError = 0;
+        QVERIFY(open(&error)); // as the service does after a while
+    }
+
+    void hdspeThatCannotBeReadForAWhile()
+    {
+        plugIn(originalFor("RayDAT double"));
+        const auto card = open();
+        QVERIFY(card);
+        QSignalSpy changed(card.get(), &CardBackend::speedChanged);
+        QSignalSpy lost(card.get(), &CardBackend::lost);
+        driver.levelsError = -EIO;
+        driver.speed = qs;
+        const int reads = driver.levelReads;
+        QTRY_VERIFY(driver.levelReads >= reads + 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(int(card->speed()), int(Speed::Double));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(lost.count(), 0);
+        driver.levelsError = 0;
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(int(card->speed()), int(Speed::Quad));
+    }
+
+    void hdspeThatGoesAwayAndComesBack()
+    {
+        plugIn(originalFor("RayDAT single"));
+        const auto card = open();
+        QVERIFY(card);
+        QCOMPARE(driver.handles, 2);
+        QSignalSpy lost(card.get(), &CardBackend::lost);
+        QSignalSpy found(card.get(), &CardBackend::found);
+        driver.levelsError = -ENODEV;
+        QTRY_COMPARE(lost.count(), 1);
+        QCOMPARE(driver.handles, 0);
+
+        // There again, but not ready
+        driver.levelsError = -EIO;
+        driver.speed = ds;
+        const int reads = driver.levelReads;
+        QTRY_VERIFY_WITH_TIMEOUT(driver.levelReads > reads, 10000);
+        QCOMPARE(driver.handles, 0);
+        QCOMPARE(found.count(), 0);
+
+        driver.levelsError = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(found.count(), 1, 10000);
+        QCOMPARE(driver.handles, 2);
+        QCOMPARE(int(card->speed()), int(Speed::Double));
+        QCOMPARE(lost.count(), 1);
     }
 
     // The original finds no card then, either.

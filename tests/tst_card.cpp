@@ -6,6 +6,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <set>
 
 using namespace hdsp;
 
@@ -265,6 +266,26 @@ private slots:
         QVERIFY(m.over[kOutput1]);
         QVERIFY(!m.over[0]);
         QVERIFY(!m.over[kOutput1 + 2]);
+    }
+
+    // So that every threshold can be tried.
+    void overCountsVary()
+    {
+        SimCard card;
+        double now = 0;
+        card.setClock([&] { return now; });
+        clearGains(card);
+        QVERIFY(card.writeGain(26, 0, 65535));
+        std::set<int> counts;
+        for (; now < 60; now += 0.02)
+            counts.insert(meters(card).over[kOutput1]);
+        QCOMPARE(*counts.begin(), 0);
+        QVERIFY(counts.contains(1) && counts.contains(3) && *counts.rbegin() >= 10);
+        QVERIFY(card.writeGain(27, 0, 65535));
+        QVERIFY(card.writeGain(28, 0, 65535));
+        for (; now < 120; now += 0.02)
+            counts.insert(meters(card).over[kOutput1]);
+        QCOMPARE(*counts.rbegin(), 15);
     }
 
     void seededGainsAreNotRewritten()

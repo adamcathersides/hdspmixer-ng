@@ -16,6 +16,8 @@ Item {
     property bool wheelAdjusts: true
     readonly property int nameSize: name.fittingSize
     property int partnerNameSize: Theme.fontSize
+    property int badgeRoom: 0 // kept free at the bottom of an output
+    readonly property bool talks: strip.role === "talk" || stereo && partner.role === "talk"
     readonly property bool output: row === 2
     readonly property string levelPath: strip.path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/level"
     readonly property string panPath: strip.path + "/send/" + (Mixer.selectedPair + 1) + "/pan"
@@ -45,6 +47,10 @@ Item {
     function cancelEdits() {
         name.cancel();
         level.cancel();
+        endDrags();
+    }
+    // What is being typed stays.
+    function endDrags() {
         fader.cancel();
         pan.cancel();
     }
@@ -82,7 +88,7 @@ Item {
 
     readonly property int side: 5
     readonly property int zoneTop: output ? 6 + 4 + 5 + 17 + 5 : 6 + 17 + 5 + 13 + 5
-    readonly property int zoneBottom: height - 6 - (output ? 0 : 21 + 5) - 17 - 5
+    readonly property int zoneBottom: height - 6 - (output ? badgeRoom : 21 + 5) - 17 - 5
     readonly property int meterWidth: stereo ? Math.max(10, Math.min(12, Math.round(width * 0.09))) : Math.max(8, Math.min(12, Math.round(width * 0.13)))
     readonly property int metersWidth: stereo ? 2 * meterWidth + 2 : meterWidth
     readonly property int faderWidth: Math.min(46, stereo ? width / 2 - 16 : width - 17 - meterWidth)
@@ -191,6 +197,8 @@ Item {
             width: root.meterWidth
             height: parent.height - 14
             source: Mixer.meters
+            look: Look
+            colors: Theme.meter
             index: root.strip.meterIndex
         }
         MeterItem {
@@ -200,6 +208,8 @@ Item {
             width: root.meterWidth
             height: parent.height - 14
             source: Mixer.meters
+            look: Look
+            colors: Theme.meter
             index: root.partner.meterIndex
             visible: root.stereo
         }
@@ -207,7 +217,24 @@ Item {
             x: root.metersX - 2
             width: root.metersWidth + 4
             height: parent.height
-            onClicked: Mixer.meters.clearOvers()
+            hoverEnabled: true
+            onEntered: Tips.show(this, qsTr("Click to clear the held peaks and over lights of all channels"))
+            onExited: Tips.hide(this)
+            onClicked: Mixer.meters.clearHeld()
+        }
+    }
+
+    // Over the top end of the fader, which takes no travel from it. The cap passes under it.
+    Loader {
+        x: Math.round(root.faderX + (root.faderWidth - width) / 2)
+        y: root.zoneTop + 3
+        active: root.talks
+        sourceComponent: RoleBadge {
+            objectName: "talkBadge"
+            text: qsTr("Talk")
+            lit: Mixer.talkback
+            litColor: Theme.talk
+            litTextColor: Theme.talkInk
         }
     }
 
@@ -219,6 +246,7 @@ Item {
         width: root.stereo ? Math.min(46, 2 * (Math.floor(root.width / 2) - 8 - root.faderX) - root.faderWidth) : Math.min(60, root.width - 22)
         accent: root.accent
         level: root.strip.level
+        offInk: root.selected && Theme.levelGround.a === 0 ? Theme.selectedFaint : Theme.faint
         maxLevel: root.output ? 1 : 2
         Accessible.role: Accessible.EditableText
         Accessible.name: qsTr("Level of %1 in dB").arg(root.title)
@@ -233,7 +261,7 @@ Item {
         height: 17
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Theme.faint
+        color: root.selected ? Theme.selectedFaint : Theme.faint
         text: qsTr("L")
         visible: root.stereo
     }
@@ -244,7 +272,7 @@ Item {
         height: 17
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Theme.faint
+        color: root.selected ? Theme.selectedFaint : Theme.faint
         text: qsTr("R")
         visible: root.stereo
     }
@@ -278,6 +306,11 @@ Item {
         accent: root.accent
         Accessible.name: qsTr("Solo %1").arg(root.title)
         onActivated: Mixer.set(root.strip.path + "/solo", on ? 0 : 1)
+    }
+
+    GroupMark {
+        strip: root.strip
+        partner: root.stereo ? root.partner : null
     }
 
     // On top, to see every press first. It lets the left button through.

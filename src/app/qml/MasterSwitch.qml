@@ -31,7 +31,7 @@ ToggleButton {
             width: 26
             height: 14
             radius: 7
-            color: root.holding ? root.holdingColor : root.on ? "#737c86" : Theme.well
+            color: root.holding ? root.holdingColor : root.on ? Theme.switchOn : Theme.well
             border.color: root.on ? "transparent" : Theme.faint
             Behavior on color { ColorAnimation { duration: Theme.transition } }
 
@@ -41,7 +41,7 @@ ToggleButton {
                 width: 10
                 height: 10
                 radius: 5
-                color: root.on ? Theme.ink : Theme.faint
+                color: root.on ? Theme.switchKnob : Theme.faint
                 Behavior on x { NumberAnimation { duration: Theme.transition } }
             }
         }
