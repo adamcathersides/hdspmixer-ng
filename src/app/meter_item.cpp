@@ -15,24 +15,17 @@ namespace {
 struct Color {
     float r, g, b;
 };
-constexpr Color rgb(unsigned hex)
+Color rgb(const QColor &c)
 {
-    return { float(hex >> 16 & 255) / 255, float(hex >> 8 & 255) / 255, float(hex & 255) / 255 };
+    return { c.redF(), c.greenF(), c.blueF() };
 }
-constexpr Color kWell = rgb(0x15171a), kLine = rgb(0xeceae4), kOver = rgb(0xef5b45);
 
-// The bar's colours by height: green, yellow from about -12 dB, red near the top.
-struct Stop {
-    float at;
-    Color color;
-};
-constexpr std::array kStops{ Stop{ 0.0f, rgb(0x2fa572) }, Stop{ 0.62f, rgb(0x4cc38a) },
-                             Stop{ 0.82f, rgb(0xe6c34a) }, Stop{ 0.97f, rgb(0xef5b45) },
-                             Stop{ 1.0f, rgb(0xef5b45) } };
+// Where the bar's colours are: yellow from about -12 dB, red near the top.
+constexpr std::array kStops{ 0.0f, 0.62f, 0.82f, 0.97f, 1.0f };
 
 constexpr float kOverHeight = 4.0f, kOverGap = 2.0f, kLineHeight = 2.0f;
-// Well (3), over light, bar segments, line; 6 vertices each.
-constexpr int kVertices = 6 * (3 + 1 + int(kStops.size()) - 1 + 1);
+// Well (3) and over light; 6 vertices each.
+constexpr int kAlways = 6 * (3 + 1);
 
 Color mix(Color a, Color b, float t)
 {
@@ -57,14 +50,22 @@ public:
     {
         rect(x, top, width, bottom, color, color);
     }
+    // Makes what is there darker.
+    void shade(float x, float top, float width, float bottom, float part)
+    {
+        alpha_ = uchar(std::lround(part * 255));
+        rect(x, top, width, bottom, Color{ 0, 0, 0 });
+        alpha_ = 255;
+    }
 
 private:
     void point(float x, float y, Color c)
     {
         const auto byte = [](float v) { return uchar(std::lround(v * 255)); };
-        (out_++)->set(x, y, byte(c.r), byte(c.g), byte(c.b), 255);
+        (out_++)->set(x, y, byte(c.r), byte(c.g), byte(c.b), alpha_);
     }
     QSGGeometry::ColoredPoint2D *out_;
+    uchar alpha_ = 255;
 };
 
 } // namespace
@@ -94,18 +95,57 @@ void MeterItem::setSource(MeterStore *source)
     if (source == source_)
         return;
     leave();
+    if (source_)
+        source_->disconnect(this);
     source_ = source;
+    if (source_)
+        connect(source_, &MeterStore::heldCleared, this, [this] {
+            state_.hold = std::min(state_.hold, wanted().hold);
+        });
     join();
     restart();
     emit sourceChanged();
 }
 
-void MeterItem::setRangeDb(double range)
+void MeterItem::setLook(Look *look)
 {
-    if (!(range > 0.0) || std::exchange(rangeDb_, range) == range)
+    if (look == look_)
         return;
-    restart();
-    emit rangeDbChanged();
+    if (look_)
+        look_->disconnect(this);
+    look_ = look;
+    if (look_)
+        connect(look_, &Look::changed, this, &MeterItem::restyle);
+    restyle();
+    emit lookChanged();
+}
+
+void MeterItem::setColors(MeterColors *colors)
+{
+    if (colors == colors_)
+        return;
+    colors_ = colors;
+    update();
+    emit colorsChanged();
+}
+
+void MeterItem::setOverLight(bool on)
+{
+    if (std::exchange(overLight_, on) == on)
+        return;
+    update();
+    emit overLightChanged();
+}
+
+void MeterItem::restyle()
+{
+    const MeterStyle now = look_ ? look_->meterStyle() : MeterStyle{};
+    if (now == style_)
+        return;
+    state_.restyle(std::exchange(style_, now), now);
+    if (ticker_)
+        ticker_->wake();
+    update();
 }
 
 void MeterItem::restart()
@@ -150,27 +190,48 @@ void MeterItem::leave()
     ticker_ = nullptr;
 }
 
+MeterItem::Wanted MeterItem::wanted() const
+{
+    if (!source_)
+        return {};
+    const auto rms = [&] {
+        return MeterBallistics::fraction(source_->rms(index_), style_.rangeDb,
+                                         source_->hasRms(index_) ? style_.rmsGainDb : 0.0);
+    };
+    const auto held = [&] {
+        return MeterBallistics::fraction(source_->heldPeak(index_), style_.rangeDb);
+    };
+    switch (style_.shows) {
+    case MeterStyle::Peak:
+        return { MeterBallistics::fraction(source_->peak(index_), style_.rangeDb), held() };
+    case MeterStyle::Rms:
+        return { rms(), 0.0 };
+    case MeterStyle::Both:
+        break;
+    }
+    return { rms(), held() };
+}
+
 bool MeterItem::atRest() const
 {
-    return !source_
-        || (state_.settled(MeterBallistics::fraction(source_->rms(index_), rangeDb_),
-                           MeterBallistics::fraction(source_->peak(index_), rangeDb_))
-            && drawn_ == toDraw());
+    if (!source_)
+        return true;
+    const Wanted now = wanted();
+    return state_.settled(now.bar, now.hold) && drawn_ == toDraw();
 }
 
 bool MeterItem::advance(double seconds)
 {
     if (!source_)
         return false;
-    const double rms = MeterBallistics::fraction(source_->rms(index_), rangeDb_);
-    const double peak = MeterBallistics::fraction(source_->peak(index_), rangeDb_);
-    state_.advance(rms, peak, seconds, rangeDb_);
+    const Wanted to = wanted();
+    state_.advance(to.bar, to.hold, seconds, style_);
     const Drawn now = toDraw();
     if (now != drawn_) {
         drawn_ = now;
         update();
     }
-    return !state_.settled(rms, peak);
+    return !state_.settled(to.bar, to.hold);
 }
 
 double MeterItem::pixelRatio() const
@@ -178,11 +239,32 @@ double MeterItem::pixelRatio() const
     return window() ? window()->effectiveDevicePixelRatio() : 1.0;
 }
 
+MeterSegments MeterItem::segments() const
+{
+    const int length = int(std::floor(barLength() * pixelRatio() + 1e-3));
+    return colors_ && colors_->shaded > 0 ? MeterSegments::shaded(length, pixelRatio())
+                                          : MeterSegments::of(length, pixelRatio());
+}
+
+double MeterItem::head() const
+{
+    return frame() + (overLight_ ? kOverHeight + kOverGap : 0.0f);
+}
+
+double MeterItem::barLength() const
+{
+    return std::max(0.0, height() - head() - frame());
+}
+
 MeterItem::Drawn MeterItem::toDraw() const
 {
-    const double length = std::max(0.0, height() - kOverHeight - kOverGap) * pixelRatio();
-    return { int(std::lround(state_.bar * length)), int(std::lround(state_.hold * length)),
-             source_ && source_->over(index_) };
+    const bool over = source_ && source_->over(index_);
+    if (style_.segments) {
+        const MeterSegments s = segments();
+        return { s.top(s.lit(state_.bar)), s.top(s.lit(state_.hold)), over };
+    }
+    const double length = barLength() * pixelRatio();
+    return { int(std::lround(state_.bar * length)), int(std::lround(state_.hold * length)), over };
 }
 
 QSGNode *MeterItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
@@ -190,43 +272,105 @@ QSGNode *MeterItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     drawn_ = toDraw(); // the size may be new
     ++paintCount_;
     const float w = float(width()), h = float(height());
-    if (w <= 0 || h <= kOverHeight + kOverGap) {
+    if (!colors_ || w <= 0 || h <= kOverHeight + kOverGap || barLength() <= 0 || w <= 2 * frame()) {
         delete old;
         return nullptr;
     }
 
+    const Color well = rgb(colors_->well), unlit = rgb(colors_->unlit), line = rgb(colors_->line),
+                overLight = rgb(colors_->over), top = rgb(colors_->top);
+    const std::array four{ rgb(colors_->low), rgb(colors_->mid), rgb(colors_->high), top, top };
+    static_assert(four.size() == kStops.size());
+    // The bar's colours and where they are
+    const bool ramp = colors_->ramp.size() > 1 && colors_->ramp.size() == colors_->rampAt.size();
+    const int stops = ramp ? int(colors_->ramp.size()) : int(kStops.size());
+    const auto bar = [&](int i) { return ramp ? rgb(colors_->ramp[i]) : four[size_t(i)]; };
+    const auto stop = [&](int i) { return ramp ? float(colors_->rampAt[i]) : kStops[size_t(i)]; };
+    const int rows = std::max(1, int(colors_->lineRows.size()));
+    const float frame = float(this->frame()), inner = w - 2 * frame;
+    const bool bands = colors_->bands;
+    const float ratio = float(pixelRatio());
+    const MeterSegments steps = style_.segments ? segments() : MeterSegments{};
+    // Segments need one more for the unlit ones, and one for each gap or dark half.
+    const int vertices = kAlways + 6 * (stops - 1 + rows + (style_.segments ? 1 + steps.count : 0));
     auto *node = static_cast<QSGGeometryNode *>(old);
     if (!node) {
         node = new QSGGeometryNode;
         auto *geometry =
-            new QSGGeometry(QSGGeometry::defaultAttributes_ColoredPoint2D(), kVertices);
+            new QSGGeometry(QSGGeometry::defaultAttributes_ColoredPoint2D(), vertices);
         geometry->setDrawingMode(QSGGeometry::DrawTriangles);
         node->setGeometry(geometry);
         node->setMaterial(new QSGVertexColorMaterial);
         node->setFlags(QSGNode::OwnsGeometry | QSGNode::OwnsMaterial);
+    } else if (node->geometry()->vertexCount() != vertices) {
+        node->geometry()->allocate(vertices);
     }
-
     Writer out(node->geometry()->vertexDataAsColoredPoint2D());
-    const float ratio = float(pixelRatio());
-    const float top = kOverHeight + kOverGap, length = h - top;
 
-    // The well, with its corners taken off.
-    out.rect(1, 0, w - 2, 1, kWell);
-    out.rect(0, 1, w, h - 1, kWell);
-    out.rect(1, h - 1, w - 2, h, kWell);
-    // Always there, so that the number of vertices stays the same.
-    out.rect(1, 1, w - 2, drawn_.over ? kOverHeight : 1, kOver);
+    // The well. Without a frame its corners are taken off.
+    const float corner = frame > 0 ? 0 : 1;
+    out.rect(corner, 0, w - 2 * corner, 1, well);
+    out.rect(0, 1, w, h - 1, well);
+    out.rect(corner, h - 1, w - 2 * corner, h, well);
 
-    const float bar = std::min(length, float(drawn_.bar) / ratio) / length;
-    for (size_t i = 0; i + 1 < kStops.size(); ++i) {
-        const Stop &low = kStops[i], &high = kStops[i + 1];
-        const float from = std::min(bar, low.at), to = std::min(bar, high.at);
-        const Color above = mix(low.color, high.color, (to - low.at) / (high.at - low.at));
-        out.rect(0, h - to * length, w, h - from * length, to > low.at ? above : low.color,
-                 low.color);
+    // The bar up to a height, in colours that belong to a full length.
+    const auto drawBar = [&](float bottom, float length, float height) {
+        const float part = length > 0 ? std::min(length, height) / length : 0;
+        for (int i = 0; i + 1 < stops; ++i) {
+            const float low = stop(i), high = stop(i + 1);
+            const float from = std::min(part, low), to = std::min(part, high);
+            const Color above = bands ? bar(i) : mix(bar(i), bar(i + 1), (to - low) / (high - low));
+            out.rect(frame, bottom - to * length, inner, bottom - from * length, to > low ? above : bar(i), bar(i));
+        }
+    };
+
+    const auto drawLine = [&](float top, float bottom) {
+        if (colors_->lineRows.isEmpty()) {
+            out.rect(frame, top, inner, bottom, line);
+            return;
+        }
+        for (int i = 0; i < rows; ++i)
+            out.rect(frame, top + (bottom - top) * float(i) / float(rows), inner,
+                     top + (bottom - top) * float(i + 1) / float(rows), rgb(colors_->lineRows[i]));
+    };
+
+    if (style_.segments) {
+        // Whole device pixels from the item's top. A strip may stand between two of
+        // them, or be scrolled there. The little more keeps every edge away from the
+        // middle of a pixel, where rounding would make some segments higher.
+        const auto y = [&](int pixels) { return (float(pixels) + 0.06f) / ratio; };
+        const int edge = int(std::lround(frame * ratio));
+        const int bottom = int(std::floor(h * ratio + 1e-3f)) - edge, full = steps.length();
+        const auto up = [&](int pixels) { return y(bottom - pixels); };
+        const int light = !overLight_ ? 0
+            : steps.foot > 0          ? int(std::lround(kOverHeight * ratio)) : steps.height;
+        out.rect(frame, y(edge), inner, y(edge + light), drawn_.over ? overLight : unlit);
+        out.rect(frame, up(full), inner, y(bottom), unlit);
+        drawBar(y(bottom), float(full) / ratio, float(drawn_.bar) / ratio);
+        const int high = colors_->lineRows.isEmpty() ? steps.height : int(std::lround(float(rows) * ratio));
+        // Whole at the bottom, too, and nothing at all without a level
+        const int foot = drawn_.hold > 0 ? std::max(0, drawn_.hold - high) : 0;
+        if (steps.foot > 0) {
+            for (int i = 1; i <= steps.count; ++i) {
+                const int at = steps.top(i - 1);
+                out.shade(frame, up(at + steps.foot), inner, up(at), float(colors_->shaded));
+            }
+            drawLine(up(drawn_.hold), up(foot));
+        } else {
+            drawLine(up(drawn_.hold), up(foot));
+            for (int i = 1; i <= steps.count; ++i) // the last one is above them all
+                out.rect(frame, up(steps.top(i) + steps.gap), inner, up(steps.top(i)), well);
+        }
+    } else {
+        // Always there, so that the number of vertices stays the same.
+        const float left = std::max(1.0f, frame);
+        out.rect(left, left, w - 2 * left, drawn_.over && overLight_ ? left - 1 + kOverHeight : left, overLight);
+        const float bottom = h - frame;
+        drawBar(bottom, float(barLength()), float(drawn_.bar) / ratio);
+        const float high = colors_->lineRows.isEmpty() ? kLineHeight : float(rows);
+        const float hold = drawn_.hold > 0 ? std::max(float(drawn_.hold) / ratio, high) : 0;
+        drawLine(bottom - hold, bottom - std::max(0.0f, hold - high));
     }
-    const float hold = drawn_.hold > 0 ? std::max(float(drawn_.hold) / ratio, kLineHeight) : 0;
-    out.rect(0, h - hold, w, h - std::max(0.0f, hold - kLineHeight), kLine);
 
     node->markDirty(QSGNode::DirtyGeometry);
     return node;

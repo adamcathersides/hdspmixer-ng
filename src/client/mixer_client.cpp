@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "client/mixer_client.h"
 
+#include "client/control_names.h"
+#include "core/control_value.h"
+
+#include <QJsonObject>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -66,7 +71,7 @@ bool sameTarget(const Request &a, const Request &b)
         const ChannelName &y = std::get<ChannelName>(b);
         return x->row == y.row && x->ch == y.ch;
     }
-    return std::holds_alternative<ReadCard>(a);
+    return false;
 }
 
 // Linking changes the partner's levels, and unlinking does not undo that.
@@ -102,57 +107,19 @@ std::optional<ParamId> stripControl(const Request &request)
     return set->id;
 }
 
-// --- Names of pairs
-
-// The name without the given last word, if it ends in that.
-std::optional<QStringView> withoutSuffix(QStringView name, QLatin1String suffix)
-{
-    if (!name.endsWith(suffix, Qt::CaseInsensitive))
-        return std::nullopt;
-    const QStringView stem = name.chopped(suffix.size());
-    if (stem.isEmpty())
-        return std::nullopt;
-    // "MainL" ends in a word of its own, "Hall" does not.
-    const QChar before = stem.back(), first = name[stem.size()];
-    if (before.isLetter() && !(before.isLower() && first.isUpper()))
-        return std::nullopt;
-    return stem;
-}
-
-QStringView withoutNumber(QStringView name)
-{
-    while (!name.isEmpty() && name.back().isDigit())
-        name.chop(1);
-    return name;
-}
-
-QString commonName(const QString &a, const QString &b)
-{
-    if (a == b)
-        return a;
-    for (const auto &[left, right] : { std::pair(QLatin1String("left"), QLatin1String("right")),
-                                       std::pair(QLatin1String("l"), QLatin1String("r")) }) {
-        QStringView stem = withoutSuffix(a, left).value_or(QStringView());
-        if (stem != withoutSuffix(b, right).value_or(QStringView()))
-            continue;
-        while (!stem.isEmpty() && (stem.back().isSpace() || stem.back() == u'-' || stem.back() == u'_'))
-            stem.chop(1);
-        if (!stem.isEmpty())
-            return stem.trimmed().toString();
-    }
-    const QStringView stem = withoutNumber(a);
-    if (stem == withoutNumber(b) && stem.size() < a.size() && stem.size() < b.size())
-        return a + u'+' + b.mid(stem.size());
-    return a + QLatin1String(" / ") + b;
-}
-
 } // namespace
 
 // --- Connection
 
 MixerClient::MixerClient(const QString &socketPath, QObject *parent)
-    : QObject(parent), socketPath_(socketPath)
+    : QObject(parent), socketPath_(socketPath),
+      midi_({ .name = [this](const Target &target) { return nameOf(target); },
+              .keyName = [this](const QString &key) { return nameOf(key); },
+              .position = [this](const ParamId &id) {
+                  return positionOf(id, mixer_.get(id).value_or(0.0));
+              } })
 {
+    connect(&snapshots_, &SnapshotModel::dataChanged, this, [this] { midi_.namesChanged(); });
     connect(&socket_, &QLocalSocket::connected, this, &MixerClient::onConnected);
     connect(&socket_, &QLocalSocket::disconnected, this, &MixerClient::onDisconnected);
     connect(&socket_, &QLocalSocket::errorOccurred, this, &MixerClient::onNotConnected);
@@ -211,8 +178,9 @@ void MixerClient::onDisconnected()
     lastNumber_ = 0;
     edits_.clear();
     moved_.clear();
-    held_.clear();
+    interruptEdits();
     nameEdits_.clear();
+    midi_.forgetLearning();
     reconnectTimer_.start();
     meters_.clear();
     const bool wasConnected = std::exchange(connected_, false);
@@ -264,6 +232,9 @@ bool MixerClient::handle(const Frame &frame)
                 apply(message, ack);
             else if constexpr (std::is_same_v<T, SnapshotsEvent>)
                 snapshots_.set(message);
+            else if constexpr (std::is_same_v<T, MidiEvent> || std::is_same_v<T, MidiLearnEvent>
+                               || std::is_same_v<T, MidiWaitEvent>)
+                midi_.set(message);
             else
                 apply(message);
         },
@@ -290,7 +261,8 @@ void MixerClient::apply(const State &state, qint64 ack)
         const bool talks = mixer_.get(kTalkback) != 0.0;
         std::erase_if(edits_, [&](const auto &edit) { return edit.first != kTalkback || talks; });
         nameEdits_.clear();
-        held_.clear();
+        interruptEdits();
+        midi_.forgetLearning(); // the service ends it, too
     }
 
     Mixer confirmed(state.layout);
@@ -347,12 +319,17 @@ void MixerClient::apply(const State &state, qint64 ack)
         for (int ch = 0; ch < int(rowNames.size()); ++ch)
             strips->setName(ch, rowNames[size_t(ch)]);
     }
-    meters_.setCount(inputs_.rowCount() + playbacks_.rowCount() + outputs_.rowCount());
+    const int sources = inputs_.rowCount() + playbacks_.rowCount();
+    meters_.setCount(sources + outputs_.rowCount());
+    meters_.setRmsCount(card.outputRms ? sources + outputs_.rowCount() : sources);
     if (pairChanged)
         emit selectedPairChanged();
     updatePairNames();
     updateSwitches();
+    updateGroupsFilled();
     snapshots_.set(state.snapshots);
+    midi_.set(state.midi);
+    midi_.positionsChanged();
     apply(state.history);
     emit cellsChanged();
 
@@ -392,6 +369,8 @@ void MixerClient::apply(const Changed &changed, qint64 ack)
 
     cells |= settleMoved(ack, links);
     refresh(cells);
+    if (!links.empty())
+        midi_.namesChanged();
 }
 
 void MixerClient::apply(const ChannelName &name, qint64 ack)
@@ -432,6 +411,7 @@ void MixerClient::apply(const GroupsEvent &event)
     groups_ = event.groups;
     for (Row row : kRows)
         model(int(row))->setGroups(groups_);
+    updateGroupsFilled();
 }
 
 void MixerClient::apply(const HistoryEvent &history)
@@ -502,6 +482,7 @@ void MixerClient::refresh(bool cells)
     for (Row row : kRows)
         model(int(row))->refresh(mixer_, selectedPair_);
     updateSwitches();
+    midi_.positionsChanged();
     if (cells)
         emit cellsChanged();
 }
@@ -511,10 +492,11 @@ void MixerClient::updatePairNames()
     QStringList names;
     for (int ch = 0; ch + 1 < outputs_.rowCount(); ch += 2)
         names.append(pairName(int(Row::Output), ch));
-    if (names == pairNames_)
-        return;
-    pairNames_ = names;
-    emit pairNamesChanged();
+    if (names != pairNames_) {
+        pairNames_ = names;
+        emit pairNamesChanged();
+    }
+    midi_.namesChanged(); // any strip may have another
 }
 
 // Copies of what mixer_ says about all but strips.
@@ -557,6 +539,16 @@ void MixerClient::updateSwitches()
 
     for (const auto signal : news)
         emit (this->*signal)();
+}
+
+void MixerClient::updateGroupsFilled()
+{
+    QList<bool> filled;
+    for (const auto &groups : groups_.members)
+        for (const std::set<Strip> &group : groups)
+            filled.append(!group.empty());
+    if (std::exchange(groupsFilled_, filled) != filled)
+        emit groupsFilledChanged();
 }
 
 // --- What the user does
@@ -605,7 +597,7 @@ std::optional<ParamId> MixerClient::control(const QString &path) const
 void MixerClient::set(const QString &path, double v)
 {
     const std::optional<ParamId> id = control(path);
-    if (id && std::isfinite(v))
+    if (id && std::isfinite(v) && !interrupted_.contains(keyOf(*id)))
         set(*id, v, editOf(*id));
 }
 
@@ -620,6 +612,8 @@ void MixerClient::set(const ParamId &id, double v, qint64 edit)
     edited(enqueue(SetParam{ id, *mixer_.get(id) }, edit), { keyOf(id) }, changes);
     if (changesNothing)
         refresh(settleMoved(0, { keyOf(id) }));
+    if (id.kind == Kind::Link)
+        midi_.namesChanged();
 }
 
 void MixerClient::setCell(int row, int ch, int outCh, double gain)
@@ -628,7 +622,7 @@ void MixerClient::setCell(int row, int ch, int outCh, double gain)
         return;
     const ParamId level{ Kind::SendLevel, Row(row), ch, outCh / 2 };
     const ParamId pan{ Kind::SendPan, Row(row), ch, outCh / 2 };
-    if (!mixer_.get(level))
+    if (!mixer_.get(level) || interrupted_.contains(level))
         return;
     const std::vector<Change> changes = mixer_.setCell(Row(row), ch, outCh, gain);
     edited(enqueue(SetCell{ Row(row), ch, outCh, gain }, editOf(level)), { level, pan }, changes);
@@ -647,6 +641,9 @@ void MixerClient::restoreSend(const QVariant &saved)
     if (!canEdit() || !saved.canConvert<RestoreSend>())
         return;
     const RestoreSend send = saved.value<RestoreSend>();
+    const ParamId level{ Kind::SendLevel, send.row, send.ch, send.pair };
+    if (interrupted_.contains(level))
+        return;
     const auto changes = mixer_.restore(send.row, send.ch, send.pair, send.state);
     if (!changes)
         return; // the service would refuse it as well
@@ -656,8 +653,7 @@ void MixerClient::restoreSend(const QVariant &saved)
             for (Kind kind : { Kind::SendLevel, Kind::SendPan })
                 own.push_back({ kind, send.row, ch, send.pair });
     // Sent even if nothing changed here, as in set.
-    const qint64 edit = editOf({ Kind::SendLevel, send.row, send.ch, send.pair });
-    edited(enqueue(send, edit), own, *changes);
+    edited(enqueue(send, editOf(level)), own, *changes);
 }
 
 // own are the controls that request n is about; the changes include them.
@@ -680,15 +676,28 @@ void MixerClient::edited(qint64 n, const std::vector<ParamId> &own,
 void MixerClient::beginEdit(const QString &path)
 {
     const std::optional<ParamId> id = control(path);
+    if (id) {
+        interrupted_.erase(keyOf(*id));
+    } else if (const auto later = fromPath(path.toStdString()); later && *later != kTalkback) {
+        // It may be possible again before the hand lets go.
+        interrupted_.insert(keyOf(*later));
+    }
     if (!id || *id == kTalkback || !held_.try_emplace(keyOf(*id), lastEdit_ + 1).second)
         return;
     ++lastEdit_;
     // The service has to know where the hand is before it moves. If something else,
-    // such as a snapshot, then moves the fader away from it, the first step of the
-    // hand does not throw the fader's group. The value is the one it has, so this is
-    // not a step to undo.
+    // such as a snapshot, moves the fader away from it, now or while this is on its
+    // way, the first step of the hand does not throw the fader's group.
     if (id->kind == Kind::SendLevel || id->kind == Kind::OutputLevel)
-        set(*id, *mixer_.get(*id), lastEdit_);
+        enqueue(Hold{ *id, *mixer_.get(*id) }, lastEdit_);
+}
+
+// A drag cannot go on in another mix: there it would be a jump.
+void MixerClient::interruptEdits()
+{
+    for (const auto &[id, edit] : held_)
+        interrupted_.insert(id);
+    held_.clear();
 }
 
 qint64 MixerClient::editOf(const ParamId &id) const
@@ -700,6 +709,8 @@ qint64 MixerClient::editOf(const ParamId &id) const
 void MixerClient::endEdit(const QString &path)
 {
     const std::optional<ParamId> id = fromPath(path.toStdString());
+    if (id)
+        interrupted_.erase(keyOf(*id));
     if (!id || held_.erase(keyOf(*id)) == 0)
         return;
     const ParamId key = keyOf(*id);
@@ -771,12 +782,6 @@ void MixerClient::clearSolos()
         }
 }
 
-void MixerClient::readFromCard()
-{
-    if (canEdit())
-        enqueue(ReadCard{});
-}
-
 void MixerClient::setRole(int pair, const QString &role)
 {
     const std::optional<Role> wanted = roleFromName(role);
@@ -836,6 +841,93 @@ void MixerClient::redo()
 {
     if (canEdit())
         enqueue(Redo{});
+}
+
+// --- MIDI
+
+void MixerClient::learn(const QString &path)
+{
+    const std::optional<Target> target = targetFromPath(path.toStdString());
+    const auto *const id = target ? std::get_if<ParamId>(&*target) : nullptr;
+    if (!target || !canEdit() || (id && !mixer_.get(*id)))
+        return;
+    cancelLearn();
+    enqueue(MidiLearn{ *target });
+}
+
+void MixerClient::cancelLearn()
+{
+    if (connected_ && midi_.learnState() == QLatin1String("learning"))
+        enqueue(MidiCancel{});
+}
+
+void MixerClient::editMapping(int id, const QString &option, const QString &value)
+{
+    const std::optional<Mapping> before = midi_.mapping(id);
+    if (!connected_ || !before
+        || !QStringList{ "pickup", "encoder", "button" }.contains(option))
+        return;
+    QJsonObject json = toJson(*before);
+    json[option] = value;
+    std::optional<Mapping> mapping = mappingFromJson(json);
+    if (!mapping)
+        return;
+    mapping->id = id;
+    midi_.edit(*mapping);
+    enqueue(MidiEdit{ *mapping });
+}
+
+void MixerClient::removeMapping(int id)
+{
+    if (connected_ && midi_.mapping(id))
+        enqueue(MidiRemove{ id });
+}
+
+void MixerClient::keepOnlyMapping(int id)
+{
+    for (int other : midi_.othersOfSource(id))
+        removeMapping(other);
+}
+
+void MixerClient::setMidiFeedback(const QString &device, bool on)
+{
+    if (connected_ && isMidiName(device))
+        enqueue(MidiFeedbackSwitch{ device, on });
+}
+
+// A linked pair has one name for both strips.
+QString MixerClient::nameOf(const Target &target) const
+{
+    const auto *const id = std::get_if<ParamId>(&target);
+    if (!id) {
+        const Action action = std::get<Action>(target);
+        const QString plain = controlName(target, {}, {});
+        if (action.what == Action::Undo || action.what == Action::Redo)
+            return plain;
+        const QString name = snapshots_.data(snapshots_.index(action.slot), SnapshotModel::NameRole).toString();
+        // Without one of its own it is called by its number.
+        return name.isEmpty() || name == QStringLiteral("Snapshot %1").arg(action.slot + 1)
+            ? plain
+            : tr("%1, %2").arg(plain, name);
+    }
+    if (!isStripControl(id->kind))
+        return controlName(target, {}, {});
+    const StripModel *const strips = model(int(id->row));
+    const bool both = id->kind == Kind::Link || mixer_.get({ Kind::Link, id->row, id->ch }) == 1.0;
+    QString strip = both ? pairName(int(id->row), id->ch) : strips->name(id->ch);
+    if (id->row == Row::Playback)
+        strip = tr("Playback %1").arg(strip);
+    return controlName(target, strip, pairNames_.value(id->pair));
+}
+
+QString MixerClient::nameOf(const QString &key) const
+{
+    std::vector<Layout> layouts;
+    for (Speed speed : { Speed::Single, Speed::Double, Speed::Quad })
+        if (card_ && card_->type)
+            if (auto layout = layoutFor(*card_->type, speed, card_->expansion))
+                layouts.push_back(std::move(*layout));
+    return controlNameFromKey(key, layouts);
 }
 
 // --- Sending

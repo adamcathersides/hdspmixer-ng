@@ -22,6 +22,9 @@
 
 namespace hdsp {
 
+class MidiClients;
+class MidiMappings;
+
 // The right to be the only service on a socket path, for as long as this
 // exists. Take it before touching the card.
 class SocketClaim {
@@ -45,6 +48,10 @@ public:
     // Once, with an engine that was started. Both must outlive the server.
     void setEngine(Engine &, CardBackend &);
 
+    // Once, after setEngine. Without it clients are told that MIDI is off. It must
+    // outlive the server.
+    void setMidi(MidiMappings &);
+
     // Only this user can connect. The path must be free; see SocketClaim.
     bool listen(const QString &path, QString *error);
 
@@ -61,6 +68,7 @@ private:
     bool processNext(Client &); // false if there is no complete frame
     void handle(Client &, const Request &, Numbers);
     void set(Client &, const SetParam &, qint64 edit);
+    void hold(Client &, const Hold &, qint64 edit);
     void setCell(Client &, const SetCell &, Numbers);
     void restoreSend(Client &, const RestoreSend &, qint64 edit);
     void setName(Client &, const ChannelName &);
@@ -70,9 +78,8 @@ private:
     void act(Client &, const SnapshotAction &);
 
     void startTalking(Client &, const SetParam &);
-    void stopTalking(Client &); // ends talkback if nobody else holds it
-    bool talks() const;         // whether talkback is on
-    void checkTalkback();       // nobody holds it if the engine has ended it
+    void letGoOfTalkback(Client &); // and tells it if somebody else holds it
+    bool holdsTalkback(const Client &) const;
 
     void send(Client &, const Event &);
     void sendFrame(Client &, const QByteArray &);
@@ -83,9 +90,11 @@ private:
     State state() const;
     SnapshotsEvent snapshots() const;
     HistoryEvent history() const;
+    MidiEvent midi() const;
 
     Engine *engine_ = nullptr; // both are null until there is a card
     CardBackend *card_ = nullptr;
+    std::unique_ptr<MidiClients> midi_;
     QString noCardReason_;
     QLocalServer server_;
     std::map<int, std::unique_ptr<Client>> clients_; // by origin id
