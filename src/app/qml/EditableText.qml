@@ -18,7 +18,9 @@ T.Control {
     property int maximumLength: 64
     property bool editing: false
     property string tip
-    property string initial // what the field began with
+    property string initial // what it was when the field appeared
+    property string typedFirst // the key that made it appear, instead of that
+    property T.Control home: root // gets the focus back from the keyboard
     readonly property alias truncated: label.truncated
     // The field is in a focus scope of its own.
     readonly property bool holdsFocus: focus || loader.focus
@@ -26,9 +28,11 @@ T.Control {
     signal pressed(var mouse)
     signal doubleClicked
 
-    function edit() {
+    // Begins with the whole text selected, or with a key that was typed already.
+    function edit(typed) {
         if (!enabled || !visible || editing)
             return;
+        typedFirst = typed ?? "";
         Tips.hide(root);
         initial = text;
         editing = true;
@@ -39,7 +43,7 @@ T.Control {
         const focused = loader.focus;
         editing = false;
         if (focused)
-            focus = true; // which the field had
+            home.focus = true; // which the field had
     }
     // Asked while a part of the window is being hidden or disabled, from the top
     // down: that may not have reached this item yet.
@@ -55,7 +59,7 @@ T.Control {
         const typed = (loader.item as Field).text;
         editing = false; // first, because it takes the focus away
         if (keepFocus)
-            forceActiveFocus(Qt.TabFocusReason);
+            home.forceActiveFocus(Qt.TabFocusReason);
         if (typed !== initial)
             committed(typed);
     }
@@ -132,8 +136,9 @@ T.Control {
             font: label.font
             Accessible.name: root.Accessible.name
             Component.onCompleted: {
-                text = root.initial; // no binding: it is the user's now
-                selectAll();
+                text = root.typedFirst || root.initial; // no binding: it is the user's now
+                if (root.typedFirst === "")
+                    selectAll();
                 forceActiveFocus(Qt.OtherFocusReason);
                 begun = true;
             }
@@ -152,7 +157,7 @@ T.Control {
             }
             Keys.onEscapePressed: {
                 root.cancel();
-                root.focusReason = Qt.TabFocusReason; // the key shows where it is
+                root.home.focusReason = Qt.TabFocusReason; // the key shows where it is
             }
         }
     }

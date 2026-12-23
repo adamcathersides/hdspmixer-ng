@@ -12,10 +12,10 @@ FocusScope {
     Behavior on accent { ColorAnimation { duration: Theme.transition } }
 
     readonly property list<MixerRow> rows: [inputs, playbacks, outputs]
-    property real scrollX: 0
-    property real scrollY: 0
-    readonly property real maxScrollX: Math.max(0, contentWidth - viewWidth)
-    readonly property real maxScrollY: Math.max(0, contentHeight - viewHeight)
+    property alias scrollX: scroll.x
+    property alias scrollY: scroll.y
+    readonly property alias maxScrollX: scroll.maxX
+    readonly property alias maxScrollY: scroll.maxY
 
     function toggleRow(row: int) {
         menu.close();
@@ -51,34 +51,23 @@ FocusScope {
         return lowest(row) + (row.expanded ? Math.floor(spare / unfolded) : 0);
     }
 
-    onMaxScrollXChanged: scrollX = Math.min(scrollX, maxScrollX)
-    onMaxScrollYChanged: scrollY = Math.min(scrollY, maxScrollY)
-
+    Scroller {
+        id: scroll
+        viewWidth: root.viewWidth
+        viewHeight: root.viewHeight
+        contentWidth: root.contentWidth
+        contentHeight: root.contentHeight
+    }
     Timer {
         id: folding
         interval: Theme.transition + 50
         onTriggered: root.settleFocus()
     }
-    // A wheel that scrolls must not turn a fader that comes under the pointer.
-    Timer {
-        id: scrolling
-        interval: 350
-    }
 
     MouseArea {
         anchors.fill: parent
         onPressed: rest.forceActiveFocus(Qt.MouseFocusReason)
-        onWheel: event => {
-            const smooth = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0;
-            const x = smooth ? event.pixelDelta.x : event.angleDelta.x * 0.7;
-            const y = smooth ? event.pixelDelta.y : event.angleDelta.y * 0.7;
-            // With nothing to scroll up or down, an ordinary wheel goes sideways.
-            const sideways = root.maxScrollY > 0 ? x : x + y;
-            root.scrollX = Math.max(0, Math.min(root.maxScrollX, root.scrollX - sideways));
-            root.scrollY = Math.max(0, Math.min(root.maxScrollY, root.scrollY - y));
-            scrolling.restart();
-            Tips.hideAny();
-        }
+        onWheel: event => scroll.wheel(event)
     }
 
     component Row: MixerRow {
@@ -88,7 +77,7 @@ FocusScope {
         labelWidth: root.labelWidth
         pairWidth: root.pairWidth
         accent: root.accent
-        wheelAdjusts: !scrolling.running
+        wheelAdjusts: !scroll.wheeling
         onToggled: (x, y) => {
             guard.cover(this, x, y);
             root.toggleRow(row);
@@ -296,7 +285,7 @@ FocusScope {
         const target = rows[row];
         if (!target.expanded || channel < 0 || channel >= target.model.count)
             return false;
-        reveal((channel >> 1) * (pairWidth + Theme.pairGap), pairWidth, target.y + scrollY, target.height);
+        scroll.reveal((channel >> 1) * (pairWidth + Theme.pairGap), pairWidth, target.y + scrollY, target.height);
         target.list.forceLayout();
         const strip = stripOf(row, channel);
         if (!strip)
@@ -309,12 +298,6 @@ FocusScope {
                     return true;
                 }
         return false;
-    }
-
-    // Scrolls as little as it takes. All relative to the content.
-    function reveal(x: real, w: real, y: real, h: real) {
-        scrollX = Math.max(0, Math.min(maxScrollX, Math.max(x + w - viewWidth, Math.min(scrollX, x))));
-        scrollY = Math.max(0, Math.min(maxScrollY, Math.max(y + h - viewHeight, Math.min(scrollY, y))));
     }
 
     readonly property Item focusItem: Window.activeFocusItem
@@ -335,7 +318,7 @@ FocusScope {
             return;
         // A header is beside the strips, wherever those are scrolled to.
         const x = place ? (place.channel >> 1) * (pairWidth + Theme.pairGap) : scrollX;
-        reveal(x, place ? pairWidth : 0, row.y + scrollY, row.height);
+        scroll.reveal(x, place ? pairWidth : 0, row.y + scrollY, row.height);
     }
 
     // Left and right go to the next strip, up and down through one strip's

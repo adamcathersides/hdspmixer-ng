@@ -6,6 +6,13 @@ Window {
     id: root
 
     readonly property bool ready: Mixer.connected && Mixer.cardPresent && Mixer.outputs.count > 0
+    property bool matrixShown: false
+
+    // Whatever goes on in the other view ends, because that is hidden and disabled.
+    function showMatrix(show: bool) {
+        matrixShown = show;
+        (show ? matrix : mixer).forceActiveFocus(Qt.OtherFocusReason);
+    }
 
     title: Mixer.cardName === "" ? "hdspmixer-ng" : Mixer.cardName
     color: Theme.ground
@@ -23,13 +30,27 @@ Window {
     Binding {
         target: Mixer
         property: "metersWanted"
-        value: root.visible && root.visibility !== Window.Minimized
+        value: root.visible && root.visibility !== Window.Minimized && !root.matrixShown
     }
 
-    Shortcut { sequence: "1"; onActivated: mixer.toggleRow(0) }
-    Shortcut { sequence: "2"; onActivated: mixer.toggleRow(1) }
-    Shortcut { sequence: "3"; onActivated: mixer.toggleRow(2) }
-    Shortcut { sequence: "M"; onActivated: mixer.focusFirst() }
+    // In the matrix, digits are levels.
+    Shortcut { sequence: "1"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(0) }
+    Shortcut { sequence: "2"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(1) }
+    Shortcut { sequence: "3"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(2) }
+    Shortcut {
+        sequence: "M"
+        enabled: root.ready
+        onActivated: {
+            root.showMatrix(false);
+            mixer.focusFirst();
+        }
+    }
+    Shortcut {
+        sequence: "X"
+        enabled: root.ready
+        autoRepeat: false
+        onActivated: root.showMatrix(!root.matrixShown)
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -56,10 +77,15 @@ Window {
                 elide: Text.ElideRight
                 font.pixelSize: 19
                 font.weight: Font.DemiBold
-                text: qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
+                text: root.matrixShown ? qsTr("Every source, every output") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
             }
             MasterSwitches {
                 accent: mixer.accent
+            }
+            ViewSwitch {
+                accent: mixer.accent
+                matrix: root.matrixShown
+                onChosen: matrix => root.showMatrix(matrix)
             }
             Label {
                 readonly property string rate: ({
@@ -70,13 +96,26 @@ Window {
             }
         }
 
-        MixerView {
-            id: mixer
-            objectName: "mixer"
+        // Both always have their size, so that each keeps its scroll position.
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            focus: true
-            enabled: root.ready
+
+            MixerView {
+                id: mixer
+                objectName: "mixer"
+                anchors.fill: parent
+                focus: true
+                visible: !root.matrixShown
+                enabled: root.ready && visible
+            }
+            MatrixView {
+                id: matrix
+                objectName: "matrix"
+                anchors.fill: parent
+                visible: root.matrixShown
+                enabled: root.ready && visible
+            }
         }
 
         Rectangle {
@@ -86,18 +125,40 @@ Window {
 
             Label {
                 objectName: "hint"
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                color: Mixer.warnings.length > 0 ? Theme.solo : Theme.dim
-                text: Mixer.warnings.length > 0 ? Mixer.warnings.join("   ") : [
+                readonly property list<string> mixerHints: [
                     qsTr("Click an output to edit its mix"),
                     qsTr("Double-click a fader for 0 dB, or a name to rename it"),
                     qsTr("Hold Shift for fine moves"),
-                    qsTr("1, 2, 3 show or hide a row")
-                ].join("      ")
+                    qsTr("1, 2, 3 show or hide a row"),
+                    qsTr("X for the matrix")
+                ]
+                readonly property list<string> matrixHints: [
+                    qsTr("Click a cell for 0 dB or off"),
+                    qsTr("Drag or scroll to set the level, or type it"),
+                    qsTr("Hold Shift for fine moves"),
+                    qsTr("X for the mixer")
+                ]
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16 + (readout.visible ? readout.width + 24 : 0)
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                color: Mixer.warnings.length > 0 ? Theme.solo : Theme.dim
+                text: Mixer.warnings.length > 0 ? Mixer.warnings.join("   ")
+                    : (root.matrixShown ? matrixHints : mixerHints).join("      ")
+            }
+            Label {
+                id: readout
+                objectName: "readout"
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                height: parent.height
+                width: Math.min(implicitWidth, parent.width * 0.6)
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideMiddle
+                font.weight: Font.DemiBold
+                visible: root.matrixShown
+                text: matrix.readout
             }
         }
     }

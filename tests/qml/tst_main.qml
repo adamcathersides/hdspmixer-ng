@@ -194,6 +194,158 @@ Item {
                 compare(mixer().rows[1].focusedPair(), mixer().rows[1].list.itemAtIndex(3));
         }
 
+        // --- The two views
+
+        function matrix() { return child("matrix"); }
+        function cellAt(row, column) {
+            const cells = matrix().cells, m = cells.matrix;
+            return cells.mapFromItem(m, m.columnX(column) + 10, m.rowY(row) + 10);
+        }
+
+        function test_switchingViews() {
+            start();
+            verify(mixer().visible && !matrix().visible);
+            keyClick("x");
+            verify(!mixer().visible && matrix().visible && matrix().cells.activeFocus);
+            compare(child("title").text, "Every source, every output");
+            verify(child("showMatrix").on && !child("showMixer").on);
+            compare(Mixer.metersWanted, false);
+            keyClick("x");
+            verify(mixer().visible && !matrix().visible && mixer().activeFocus);
+            compare(Mixer.metersWanted, true);
+            mouseClick(child("showMatrix"));
+            verify(matrix().visible && matrix().cells.activeFocus);
+            keyClick("m");
+            verify(mixer().visible && mixer().stripAround(main.activeFocusItem));
+            mouseClick(child("showMatrix"));
+            mouseClick(child("showMixer"));
+            verify(mixer().visible);
+        }
+
+        function test_viewsKeepTheirPlace() {
+            start();
+            main.width = 900;
+            main.height = 560;
+            tryVerify(() => mixer().maxScrollX > 60 && matrix().maxScrollY > 200);
+            mixer().scrollX = 55;
+            matrix().scrollY = 190;
+            for (let i = 0; i < 4; ++i) {
+                keyClick("x");
+                waitForRendering(main.contentItem);
+                compare([mixer().scrollX, matrix().scrollY], [55, 190]);
+            }
+        }
+
+        function test_digitsInTheMatrixAreLevels() {
+            start();
+            keyClick("x");
+            for (const c of "-123")
+                keyClick(c);
+            verify(matrix().cells.editing);
+            keyClick(Qt.Key_Escape);
+            keyClick("1");
+            verify(matrix().cells.editing);
+            keyClick("x"); // text, too
+            verify(matrix().visible);
+            keyClick(Qt.Key_Return);
+            for (const row of mixer().rows)
+                verify(row.expanded);
+            compare(Mixer.cell(0, 0, 0), 0);
+        }
+
+        function test_readoutInTheFooter() {
+            start();
+            keyClick("x");
+            keyClick(Qt.Key_Right);
+            compare(child("readout").text, matrix().readout);
+            verify(child("readout").visible && matrix().readout !== "");
+            keyClick("x");
+            verify(!child("readout").visible);
+        }
+
+        // --- Leaving a view ends what goes on there
+
+        function test_leavingTheMixerInMidDrag() {
+            start();
+            const fader = findChild(mixer().rows[1].list.itemAtIndex(0), "fader");
+            mousePress(fader, 10, 50);
+            mouseMove(fader, 10, 60);
+            const level = Mixer.cell(1, 0, 0);
+            verify(level < 1);
+            keyClick("x");
+            verify(!fader.dragging);
+            const at = cellAt(5, 5);
+            mouseMove(matrix().cells, at.x, at.y);
+            mouseRelease(matrix().cells, at.x, at.y);
+            compare(Mixer.cell(1, 0, 0), level);
+            compare(Mixer.cell(0, 5, 5), 0);
+        }
+
+        function test_leavingTheMatrixInMidDrag() {
+            start();
+            keyClick("x");
+            const cells = matrix().cells, at = cellAt(5, 5);
+            mousePress(cells, at.x, at.y);
+            mouseMove(cells, at.x, at.y - 50);
+            const level = Mixer.cell(0, 5, 5);
+            verify(cells.dragging && level > 0);
+            main.showMatrix(false);
+            verify(!cells.dragging);
+            mouseMove(main.contentItem, 300, 300);
+            mouseRelease(main.contentItem, 300, 300);
+            compare(Mixer.cell(0, 5, 5), level);
+            // A press that is still to become a click
+            main.showMatrix(true);
+            mousePress(cells, at.x, at.y);
+            main.showMatrix(false);
+            main.showMatrix(true);
+            mouseRelease(cells, at.x, at.y);
+            compare(Mixer.cell(0, 5, 5), level);
+        }
+
+        function test_leavingTheMatrixWhileTyping() {
+            start();
+            keyClick("x");
+            for (const c of "-6")
+                keyClick(c);
+            mouseClick(child("showMixer")); // a click elsewhere
+            verify(mixer().visible && !matrix().cells.editing);
+            compare(Levels.text(Mixer.cell(0, 0, 0)), "-6.0");
+        }
+
+        function test_windowLosesFocusWhileTypingInTheMatrix() {
+            start();
+            keyClick("x");
+            keyClick("-");
+            keyClick("3");
+            const other = createTemporaryObject(otherWindow, null);
+            other.requestActivate();
+            tryCompare(other, "active", true);
+            wait(50);
+            compare(Mixer.cell(0, 0, 0), 0);
+            main.requestActivate();
+            tryCompare(main, "active", true);
+            verify(matrix().cells.editing);
+            keyClick("0");
+            keyClick(Qt.Key_Return);
+            compare(Levels.text(Mixer.cell(0, 0, 0)), "-30.0");
+        }
+
+        function test_serviceDiesInTheMatrix() {
+            start();
+            keyClick("x");
+            const cells = matrix().cells, at = cellAt(5, 5);
+            mousePress(cells, at.x, at.y);
+            Rig.stop();
+            tryCompare(main, "ready", false);
+            Rig.start();
+            tryCompare(main, "ready", true);
+            mouseRelease(cells, at.x, at.y);
+            compare(Mixer.cell(0, 5, 5), 0);
+            verify(matrix().visible);
+            tryVerify(() => cells.activeFocus);
+        }
+
         function test_sizes() {
             start();
             compare([main.width, main.height], [Math.min(1600, main.screen.width), Math.min(960, main.screen.height)]);

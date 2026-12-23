@@ -64,9 +64,10 @@ qt_extract_metatypes(client) # for the QML names given to its types in ui
 # The user interface: the QML module Hdspmixer and the C++ types it uses.
 set(ui_singletons Theme Tips)
 set(ui_components
-    DragArea EditableText Fader FocusRing Label LevelField LinkButton Main MasterSwitch MasterSwitches MessageView
-    MixerRow MixerView NameField PairStrip PanControl ScrollHandle Strip StripMenu Tip
-    ToggleButton
+    DragArea EditableText Fader FocusRing Label LevelField LinkButton
+    LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
+    MixerRow MixerView NameField PairStrip PanControl ScrollHandle Scroller Strip StripMenu Tip
+    ToggleButton ViewSwitch
 )
 foreach(name IN LISTS ui_singletons ui_components)
     list(APPEND ui_qml src/app/qml/${name}.qml)
@@ -89,6 +90,7 @@ qt_add_qml_module(ui
     IMPORTS QtQuick QtQuick.Templates
     SOURCES
         src/app/levels.cpp src/app/levels.h
+        src/app/matrix_item.cpp src/app/matrix_item.h
         src/app/meter_ballistics.h
         src/app/meter_item.cpp src/app/meter_item.h
         src/app/qml_types.h
@@ -139,15 +141,17 @@ add_dependencies(tst_server hdspmixerd)
 hdsp_add_test(tst_client client service)
 
 hdsp_add_test(tst_app ui service)
+hdsp_add_test(tst_matrix_item ui service)
+target_sources(tst_matrix_item PRIVATE tests/ui_rig.h)
 add_executable(tst_qml tests/tst_qml.cpp tests/ui_rig.h)
 target_link_libraries(tst_qml PRIVATE ui uiplugin service Qt6::QuickTest)
 target_compile_definitions(tst_qml PRIVATE QUICK_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}/tests/qml")
 add_test(NAME tst_qml COMMAND tst_qml)
-# Neither may open windows on somebody's desktop.
-set_tests_properties(tst_app tst_qml PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+# None of them may open windows on somebody's desktop.
+set_tests_properties(tst_app tst_matrix_item tst_qml PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # Warnings while a file is loaded belong to no test function.
-set_tests_properties(tst_app tst_qml PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
+set_tests_properties(tst_app tst_matrix_item tst_qml PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
 
 # Pictures and frame times of the user interface with a simulated card.
 add_executable(screenshot tools/screenshot.cpp tests/ui_rig.h)

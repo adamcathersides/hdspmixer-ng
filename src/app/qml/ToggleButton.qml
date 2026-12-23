@@ -12,6 +12,7 @@ T.AbstractButton {
     property color onTextColor: Theme.ink
     property color accent: Theme.ink
     property string tip
+    property bool plain: false // no ground of its own while it is off
     signal activated
 
     implicitWidth: label.implicitWidth + 20
@@ -33,7 +34,7 @@ T.AbstractButton {
 
     background: Rectangle {
         radius: 3
-        color: root.on ? root.onColor : root.hovered ? "#3a4047" : Theme.raised
+        color: root.on ? root.onColor : root.plain ? "transparent" : root.hovered ? "#3a4047" : Theme.raised
         Behavior on color { ColorAnimation { duration: Theme.transition } }
 
         FocusRing {

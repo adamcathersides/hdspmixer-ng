@@ -4,6 +4,8 @@
 // QT_QPA_PLATFORM. It draws with the graphics card, through OpenGL.
 #include "../tests/ui_rig.h"
 
+#include "app/matrix_item.h"
+
 #include <QCommandLineParser>
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -16,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <mutex>
 
 using namespace hdsp;
@@ -61,13 +64,29 @@ void setScene(MixerClient &client)
              { "input", 11, .45, 0 },   { "input", 12, .45, 1 },   { "playback", 3, .8, 0 },
              { "playback", 4, .8, 1 },  { "playback", 5, .7, .5 }, { "playback", 7, .5, 0 },
              { "playback", 8, .5, 1 } }) {
-        for (const auto &[pair, factor] : { std::pair(1, 1.0), std::pair(3, .7) }) {
+        for (const auto &[pair, factor] : { std::pair(1, 1.0), std::pair(3, .7), std::pair(4, .35) }) {
+            if (pair == 4 && send.row[0] == 'p')
+                continue; // the second headphones have the instruments only
             const QString to = QStringLiteral("send/%1/").arg(pair);
             client.set(path(send.row, send.ch, to + "level"), send.level * factor);
             client.set(path(send.row, send.ch, to + "pan"), send.pan);
         }
     }
     client.set(QStringLiteral("/input/8/mute"), 1);
+}
+
+// The middle of a cell, in the window
+QPointF cellAt(const MatrixItem &matrix, int row, int column)
+{
+    return matrix.mapToScene({ matrix.columnX(column) + matrix.cellSize().width() / 2,
+                               matrix.rowY(row) + matrix.cellSize().height() / 2 });
+}
+
+void mouse(QQuickWindow &window, QEvent::Type type, QPointF at, Qt::MouseButtons buttons = Qt::NoButton)
+{
+    QMouseEvent event(type, at, at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                      buttons, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &event);
 }
 
 // Every meter gets a signal that never rests.
@@ -104,6 +123,89 @@ QQuickItem *findItem(QQuickItem *in, const QString &name)
         if (QQuickItem *found = findItem(child, name))
             return found;
     return nullptr;
+}
+
+// Measures what the window does for some seconds, while act is called every few ms.
+void measure(QQuickWindow &window, int seconds, const char *what, const char *actName, int every,
+             const std::function<void(double seconds)> &act)
+{
+    std::mutex mutex; // the drawing has its own thread
+    std::vector<double> total, render, acts;
+    QElapsedTimer renderTimer, frameTimer, clock;
+    const auto add = [&](std::vector<double> &to, const QElapsedTimer &timer) {
+        const std::scoped_lock lock(mutex);
+        if (timer.isValid())
+            to.push_back(double(timer.nsecsElapsed()) * 1e-6);
+    };
+    QObject context;
+    using W = QQuickWindow;
+    QObject::connect(&window, &W::beforeFrameBegin, &context, [&] { renderTimer.start(); }, Qt::DirectConnection);
+    QObject::connect(&window, &W::afterFrameEnd, &context, [&] { add(render, renderTimer); }, Qt::DirectConnection);
+    QObject::connect(&window, &W::frameSwapped, &context, [&] {
+        add(total, frameTimer);
+        frameTimer.start();
+    }, Qt::DirectConnection);
+    clock.start();
+    QTimer timer;
+    timer.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&timer, &QTimer::timeout, [&] {
+        QElapsedTimer t;
+        t.start();
+        act(double(clock.nsecsElapsed()) * 1e-9);
+        add(acts, t);
+    });
+    timer.start(every);
+    wait(seconds * 1000);
+    timer.stop();
+    wait(50);
+    std::printf("%s\n", what);
+    report("  between frames", total);
+    report("  drawing, sync included", render);
+    report(actName, acts);
+}
+
+// The matrix with a level in every cell.
+void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
+{
+    MixerClient &client = rig.client();
+    auto *const view = findItem(window.contentItem(), QStringLiteral("matrix"));
+    auto *const matrix = view ? view->findChild<MatrixItem *>() : nullptr;
+    if (!matrix)
+        qFatal("There is no matrix.");
+    // Everything changes at once when the client takes a new state from the card.
+    const auto fill = [&](int level) {
+        for (int source = 0; source < 52; ++source)
+            for (int out = 0; out < 26; ++out)
+                rig.card().writeGain(source, out, level + 40 * source + 7 * out);
+        client.readFromCard();
+    };
+    fill(6000);
+    wait(300);
+    const int before = matrix->writtenCells();
+    int fills = 0;
+    // What the matrix does on the main thread before a frame; here at once, to time it.
+    std::vector<double> polish;
+    const auto timing = QObject::connect(&client, &MixerClient::cellsChanged, matrix, [&] {
+        QElapsedTimer t;
+        t.start();
+        matrix->ensurePolished();
+        polish.push_back(double(t.nsecsElapsed()) * 1e-6);
+    });
+    measure(window, seconds, "Matrix, all 1352 levels new every 100 ms:", "  asking for them", 100,
+            [&](double) { fill(++fills % 2 ? 12000 : 6000); });
+    QObject::disconnect(timing);
+    report("  preparing the cells", polish);
+    std::printf("  cells written in %d updates: %d\n", fills, matrix->writtenCells() - before);
+    measure(window, seconds, "Matrix, scrolled up and down, full of levels:", "  one scroll step", 4,
+            [&](double t) { view->setProperty("scrollY", view->property("maxScrollY").toDouble() * (0.5 + 0.5 * std::sin(4 * t))); });
+    view->setProperty("scrollY", 0);
+    wait(50);
+    const QPointF at = cellAt(*matrix, 5, 5);
+    mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
+    measure(window, seconds, "Matrix, a cell dragged, full of levels:", "  one mouse move", 1, [&](double t) {
+        mouse(window, QEvent::MouseMove, at + QPointF(0, 40 * std::sin(5 * t)), Qt::LeftButton);
+    });
+    mouse(window, QEvent::MouseButtonRelease, at);
 }
 
 // Renders for some seconds with all meters moving, and with a fader dragged too.
@@ -152,27 +254,22 @@ void bench(QQuickWindow &window, MixerClient &client, int seconds)
         meters.start(16);
 
         const QPointF at = fader->mapToScene({ fader->width() / 2, fader->height() / 2 });
-        const auto mouse = [&](QEvent::Type type, double dy, Qt::MouseButtons buttons) {
-            QMouseEvent event(type, at + QPointF(0, dy), at + QPointF(0, dy),
-                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons,
-                              Qt::NoModifier);
-            QCoreApplication::sendEvent(&window, &event);
-        };
         QTimer moves; // like a mouse with 1000 reports per second
         moves.setTimerType(Qt::PreciseTimer);
         QObject::connect(&moves, &QTimer::timeout, [&] {
             QElapsedTimer t;
             t.start();
-            mouse(QEvent::MouseMove, 40 * std::sin(double(clock.elapsed()) / 200), Qt::LeftButton);
+            mouse(window, QEvent::MouseMove, at + QPointF(0, 40 * std::sin(double(clock.elapsed()) / 200)),
+                  Qt::LeftButton);
             add(drag, t);
         });
         if (dragging) {
-            mouse(QEvent::MouseButtonPress, 0, Qt::LeftButton);
+            mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
             moves.start(1);
         }
         wait(seconds * 1000);
         if (dragging)
-            mouse(QEvent::MouseButtonRelease, 0, Qt::NoButton);
+            mouse(window, QEvent::MouseButtonRelease, at);
         wait(50);
 
         std::printf("%s\n", dragging ? "All meters moving, a fader dragged:" : "All meters moving:");
@@ -204,6 +301,8 @@ int main(int argc, char *argv[])
     parser.addOption({ "mix", "Selected mix, from 1.", "n", "1" });
     parser.addOption({ "double", "Double speed: 14 channels." });
     parser.addOption({ "solo", "Solo a channel." });
+    parser.addOption({ "matrix", "Show the matrix instead of the mixer." });
+    parser.addOption({ "limited", "Click a cell of the matrix whose pair has not enough room." });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
     parser.process(app);
@@ -226,15 +325,28 @@ int main(int argc, char *argv[])
     client.setSelectedPair(parser.value("mix").toInt() - 1);
     if (parser.isSet("solo"))
         client.set(QStringLiteral("/input/1/solo"), 1);
+    if (parser.isSet("matrix"))
+        window.setProperty("matrixShown", true);
     if (parser.isSet("link"))
         for (const char *link : { "/output/1/link", "/input/3/link", "/playback/3/link" })
             client.set(QString::fromLatin1(link), 1);
     wait(1500);
+    if (parser.isSet("limited")) {
+        client.setCell(0, 3, 0, 1.6);
+        client.setCell(0, 3, 1, 0);
+        const QPointF at = cellAt(*window.findChild<MatrixItem *>(), 3, 1);
+        mouse(window, QEvent::MouseMove, at);
+        mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        mouse(window, QEvent::MouseButtonRelease, at);
+        wait(400);
+    }
 
     const QSGRendererInterface::GraphicsApi api = window.rendererInterface()->graphicsApi();
     std::printf("%d x %d, graphics API %d, device pixel ratio %g\n", window.width(), window.height(),
                 int(api), window.effectiveDevicePixelRatio());
-    if (parser.isSet("bench"))
+    if (parser.isSet("bench") && parser.isSet("matrix"))
+        benchMatrix(window, rig, parser.value("bench").toInt());
+    else if (parser.isSet("bench"))
         bench(window, client, parser.value("bench").toInt());
     for (const QString &file : parser.positionalArguments())
         if (!window.grabWindow().save(file))

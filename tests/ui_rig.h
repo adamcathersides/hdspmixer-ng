@@ -59,6 +59,12 @@ public:
         const auto id = fromPath(path.toStdString());
         return id && engine_ ? engine_->mixer().get(*id).value_or(-1) : -1;
     }
+    // As another program would.
+    Q_INVOKABLE void set(const QString &path, double value)
+    {
+        if (const auto id = fromPath(path.toStdString()))
+            engine_->set(*id, value, 0);
+    }
     Q_INVOKABLE void setDoubleSpeed(bool on) { card_->setSpeed(on ? Speed::Double : Speed::Single); }
     Q_INVOKABLE void setPresent(bool present) { card_->setPresent(present); }
 

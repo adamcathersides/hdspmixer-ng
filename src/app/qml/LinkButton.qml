@@ -24,17 +24,6 @@ T.AbstractButton {
     Accessible.checked: linked
     Accessible.description: tip
 
-    component Ring: Rectangle {
-        y: (root.height - height) / 2
-        width: 9
-        height: 7
-        radius: 3.5
-        color: "transparent"
-        border.width: 1.5
-        border.color: root.linked ? root.accent : root.hovered || root.visualFocus ? Theme.ink : Theme.faint
-        Behavior on x { NumberAnimation { duration: Theme.transition } }
-    }
-
     background: Rectangle {
         radius: 4
         color: root.hovered ? Theme.popup : "transparent"
@@ -44,9 +33,9 @@ T.AbstractButton {
             visible: root.visualFocus
         }
     }
-    contentItem: Item {
+    contentItem: LinkRings {
         opacity: root.linked || root.hovered || root.visualFocus ? 1 : 0.7
-        Ring { x: root.width / 2 - (root.linked ? 7 : 9.5) }
-        Ring { x: root.width / 2 + (root.linked ? -2 : 0.5) }
+        linked: root.linked
+        color: root.linked ? root.accent : root.hovered || root.visualFocus ? Theme.ink : Theme.faint
     }
 }
