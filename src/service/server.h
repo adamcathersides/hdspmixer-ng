@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Lets clients see and change the engine's state through a Unix socket.
+#pragma once
+
+#include "card/backend.h"
+#include "ipc/messages.h"
+#include "service/engine.h"
+
+#include <QByteArray>
+#include <QFile>
+#include <QLocalServer>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace hdsp {
+
+// The right to be the only service on a socket path, for as long as this
+// exists. Take it before touching the card.
+class SocketClaim {
+public:
+    enum Result { Ok, InUse, Failed };
+    // Removes the socket file of a service that is gone.
+    Result claim(const QString &path, QString *error);
+
+private:
+    QFile lock_; // "<path>.lock"; the lock ends when it is closed
+};
+
+class Server : public QObject {
+    Q_OBJECT
+public:
+    // Both must outlive the server.
+    Server(Engine &, CardBackend &);
+    ~Server() override;
+
+    // Only this user can connect. The path must be free; see SocketClaim.
+    bool listen(const QString &path, QString *error);
+
+private:
+    struct Client;
+
+    void onConnection();
+    void onChanged(const std::vector<Change> &, int origin);
+    void onNameChanged(Row, int ch, const QString &name, int origin);
+    void onStatusChanged();
+    void sendMeters();
+
+    void process(int id);
+    bool processNext(Client &); // false if there is no complete frame
+    void handle(Client &, const Request &);
+    void set(Client &, const SetParam &);
+    void setCell(Client &, const SetCell &);
+    void setName(Client &, const ChannelName &);
+
+    void send(Client &, const Event &);
+    void sendFrame(Client &, const QByteArray &);
+    void broadcast(const Event &, int except = 0);
+    void refuse(Client &, const QString &reason); // and disconnect
+    void updateMeterTimer();
+    State state() const;
+
+    Engine &engine_;
+    CardBackend &card_;
+    QLocalServer server_;
+    std::map<int, std::unique_ptr<Client>> clients_; // by origin id
+    int lastId_ = 0; // 0 is the engine itself
+    std::vector<Change> ownChanges_; // what the request being handled changed
+    QTimer meterTimer_;
+    Meters meters_;
+};
+
+} // namespace hdsp

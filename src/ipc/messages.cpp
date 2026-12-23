@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "ipc/messages.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStandardPaths>
+#include <QtEndian>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
+
+namespace hdsp {
+namespace {
+
+template<typename T>
+struct Named {
+    T value;
+    const char16_t *name;
+};
+
+constexpr Named<CardType> kCardTypes[] = {
+    { CardType::Multiface, u"Multiface" }, { CardType::Digiface, u"Digiface" },
+    { CardType::Rpm, u"Rpm" },             { CardType::H9652, u"H9652" },
+    { CardType::H9632, u"H9632" },         { CardType::Madi, u"Madi" },
+    { CardType::Aes, u"Aes" },             { CardType::RayDat, u"RayDat" },
+    { CardType::Aio, u"Aio" },
+};
+constexpr Named<Speed> kSpeeds[] = {
+    { Speed::Single, u"single" },
+    { Speed::Double, u"double" },
+    { Speed::Quad, u"quad" },
+};
+constexpr Named<Row> kRows[] = {
+    { Row::Input, u"input" },
+    { Row::Playback, u"playback" },
+    { Row::Output, u"output" },
+};
+
+template<typename T, size_t N>
+QString nameOf(const Named<T> (&table)[N], T value)
+{
+    for (const Named<T> &entry : table)
+        if (entry.value == value)
+            return QString::fromUtf16(entry.name);
+    return {};
+}
+
+template<typename T, size_t N>
+std::optional<T> valueOf(const Named<T> (&table)[N], QStringView name)
+{
+    for (const Named<T> &entry : table)
+        if (name == QStringView(entry.name))
+            return entry.value;
+    return std::nullopt;
+}
+
+template<typename... Ts>
+struct Overloaded : Ts... {
+    using Ts::operator()...;
+};
+template<typename... Ts>
+Overloaded(Ts...) -> Overloaded<Ts...>;
+
+QByteArray compact(const QJsonObject &object)
+{
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+std::optional<double> toNumber(const QJsonValue &value)
+{
+    const double number = value.toDouble(std::numeric_limits<double>::quiet_NaN());
+    return std::isfinite(number) ? std::optional(number) : std::nullopt;
+}
+
+std::optional<int> toInt(const QJsonValue &value)
+{
+    const std::optional<double> number = toNumber(value);
+    if (!number || *number != std::trunc(*number)
+        || std::abs(*number) > std::numeric_limits<int>::max())
+        return std::nullopt;
+    return int(*number);
+}
+
+// From 1-based to 0-based.
+std::optional<int> toIndex(const QJsonValue &value)
+{
+    const std::optional<int> number = toInt(value);
+    return number && *number >= 1 ? std::optional(*number - 1) : std::nullopt;
+}
+
+std::optional<QStringList> toStrings(const QJsonValue &value)
+{
+    if (!value.isArray())
+        return std::nullopt;
+    QStringList strings;
+    for (const QJsonValue &entry : value.toArray()) {
+        if (!entry.isString())
+            return std::nullopt;
+        strings.append(entry.toString());
+    }
+    return strings;
+}
+
+std::optional<Change> toChange(const QString &path, const QJsonValue &value)
+{
+    const std::optional<ParamId> id = fromPath(path.toStdString());
+    const std::optional<double> number = toNumber(value);
+    return id && number ? std::optional(Change{ *id, *number }) : std::nullopt;
+}
+
+QJsonObject toJson(const ChannelName &message)
+{
+    return { { "t", "name" },
+             { "row", nameOf(kRows, message.row) },
+             { "ch", message.ch + 1 },
+             { "v", message.name } };
+}
+
+std::optional<ChannelName> toChannelName(const QJsonObject &json)
+{
+    const auto row = valueOf(kRows, json["row"].toString());
+    const auto ch = toIndex(json["ch"]);
+    if (!row || !ch || !json["v"].isString())
+        return std::nullopt;
+    return ChannelName{ *row, *ch, json["v"].toString() };
+}
+
+// --- State
+
+constexpr std::pair<const char *, std::vector<Channel> Layout::*> kStripLists[] = {
+    { "inputs", &Layout::inputs },
+    { "playbacks", &Layout::playbacks },
+    { "outputs", &Layout::outputs },
+};
+
+QJsonObject toJson(const State &state)
+{
+    const CardInfo &card = state.card;
+
+    QJsonObject layout;
+    for (const auto &[key, list] : kStripLists) {
+        QJsonArray channels;
+        for (const Channel &channel : state.layout.*list)
+            channels.append(QJsonObject{ { "id", QString::fromStdString(channel.id) },
+                                         { "name", QString::fromStdString(channel.name) } });
+        layout[QLatin1String(key)] = channels;
+    }
+
+    QJsonObject names;
+    for (const ChannelName &name : state.names)
+        names[nameOf(kRows, name.row) + u'/' + QString::number(name.ch + 1)] = name.name;
+
+    // A QJsonObject is a sorted array: built in order, nothing has to move.
+    std::vector<std::pair<QString, double>> sorted;
+    sorted.reserve(state.values.size());
+    for (const Change &value : state.values)
+        sorted.emplace_back(QString::fromStdString(toPath(value.id)), value.value);
+    std::sort(sorted.begin(), sorted.end());
+    QJsonObject values;
+    for (const auto &[path, value] : sorted)
+        values.insert(path, value);
+
+    return { { "t", "state" },
+             { "v", kProtocolVersion },
+             { "card",
+               QJsonObject{ { "type", cardTypeName(card.type) },
+                            { "speed", speedName(card.speed) },
+                            { "expansion", QJsonObject{ { "in", card.expansion.in },
+                                                        { "out", card.expansion.out } } },
+                            { "name", card.name },
+                            { "present", card.present } } },
+             { "layout", layout },
+             { "names", names },
+             { "values", values },
+             { "warnings", QJsonArray::fromStringList(state.warnings) } };
+}
+
+bool sameChannels(const QJsonValue &json, const std::vector<Channel> &channels)
+{
+    const QJsonArray array = json.toArray();
+    return json.isArray()
+        && std::equal(array.begin(), array.end(), channels.begin(), channels.end(),
+                      [](const QJsonValue &entry, const Channel &channel) {
+                          return entry["id"].toString().toStdString() == channel.id;
+                      });
+}
+
+std::optional<State> toState(const QJsonObject &json)
+{
+    const QJsonValue card = json["card"], expansion = card["expansion"];
+    const auto type = cardTypeFromName(card["type"].toString());
+    const auto speed = speedFromName(card["speed"].toString());
+    const auto warnings = toStrings(json["warnings"]);
+    if (toInt(json["v"]) != kProtocolVersion || !type || !speed || !warnings
+        || !expansion["in"].isBool() || !expansion["out"].isBool() || !card["name"].isString()
+        || !card["present"].isBool() || !json["names"].isObject() || !json["values"].isObject())
+        return std::nullopt;
+
+    State state;
+    state.card = { *type,
+                   *speed,
+                   { expansion["in"].toBool(), expansion["out"].toBool() },
+                   card["name"].toString(),
+                   card["present"].toBool() };
+    state.warnings = *warnings;
+
+    state.layout = layoutFor(*type, *speed, state.card.expansion).value_or(Layout{});
+    for (const auto &[key, list] : kStripLists)
+        if (!sameChannels(json["layout"][QLatin1String(key)], state.layout.*list))
+            return std::nullopt;
+
+    const QJsonObject names = json["names"].toObject();
+    for (auto it = names.begin(); it != names.end(); ++it) {
+        const qsizetype slash = it.key().indexOf(u'/');
+        const auto row = valueOf(kRows, QStringView(it.key()).left(std::max<qsizetype>(slash, 0)));
+        bool isNumber = false;
+        const int number = QStringView(it.key()).mid(slash + 1).toInt(&isNumber);
+        if (!row || !isNumber || number < 1 || !it->isString())
+            return std::nullopt;
+        state.names.push_back({ *row, number - 1, it->toString() });
+    }
+
+    const QJsonObject values = json["values"].toObject();
+    state.values.reserve(size_t(values.size()));
+    for (auto it = values.begin(); it != values.end(); ++it) {
+        const auto change = toChange(it.key(), *it);
+        if (!change)
+            return std::nullopt;
+        state.values.push_back(*change);
+    }
+    return state;
+}
+
+// --- Other events
+
+std::optional<Changed> toChanged(const QJsonObject &json)
+{
+    if (!json["c"].isArray())
+        return std::nullopt;
+    Changed changed;
+    for (const QJsonValue &entry : json["c"].toArray()) {
+        const auto change = toChange(entry[0].toString(), entry[1]);
+        if (!change)
+            return std::nullopt;
+        changed.changes.push_back(*change);
+    }
+    return changed;
+}
+
+std::optional<Status> toStatus(const QJsonObject &json)
+{
+    const auto speed = speedFromName(json["speed"].toString());
+    const auto warnings = toStrings(json["warnings"]);
+    if (!json["present"].isBool() || !speed || !warnings)
+        return std::nullopt;
+    return Status{ json["present"].toBool(), *speed, *warnings };
+}
+
+} // namespace
+
+QString defaultSocketPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+        + QLatin1String("/hdspmixer-ng.sock");
+}
+
+QString cardTypeName(CardType type) { return nameOf(kCardTypes, type); }
+QString speedName(Speed speed) { return nameOf(kSpeeds, speed); }
+std::optional<CardType> cardTypeFromName(QStringView name) { return valueOf(kCardTypes, name); }
+std::optional<Speed> speedFromName(QStringView name) { return valueOf(kSpeeds, name); }
+
+QByteArray buildRequest(const Request &request)
+{
+    return compact(std::visit(
+        Overloaded{
+            [](const Hello &m) { return QJsonObject{ { "t", "hello" }, { "v", m.version } }; },
+            [](const SetParam &m) {
+                return QJsonObject{ { "t", "set" },
+                                    { "p", QString::fromStdString(toPath(m.id)) },
+                                    { "v", m.value } };
+            },
+            [](const SetCell &m) {
+                return QJsonObject{ { "t", "cell" },
+                                    { "row", nameOf(kRows, m.row) },
+                                    { "ch", m.ch + 1 },
+                                    { "out", m.outCh + 1 },
+                                    { "v", m.gain } };
+            },
+            [](const ChannelName &m) { return toJson(m); },
+            [](const SubscribeMeters &m) {
+                return QJsonObject{ { "t", "meters" }, { "on", m.on } };
+            },
+            [](const ReadCard &) { return QJsonObject{ { "t", "readCard" } }; },
+        },
+        request));
+}
+
+std::optional<Request> parseRequest(const QByteArray &data, QString *error)
+{
+    const auto fail = [&](const QString &text) {
+        *error = text;
+        return std::nullopt;
+    };
+
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(data, &parseError);
+    if (parseError.error != QJsonParseError::NoError)
+        return fail(QStringLiteral("Not valid JSON: ") + parseError.errorString());
+    const QJsonObject json = document.object(); // empty for an array
+    const QString type = json["t"].toString();
+
+    if (type == QLatin1String("hello")) {
+        if (const auto version = toInt(json["v"]))
+            return Hello{ *version };
+    } else if (type == QLatin1String("set")) {
+        if (const auto change = toChange(json["p"].toString(), json["v"]))
+            return SetParam{ change->id, change->value };
+    } else if (type == QLatin1String("cell")) {
+        const auto row = valueOf(kRows, json["row"].toString());
+        const auto ch = toIndex(json["ch"]), out = toIndex(json["out"]);
+        const auto gain = toNumber(json["v"]);
+        if (row && ch && out && gain)
+            return SetCell{ *row, *ch, *out, *gain };
+    } else if (type == QLatin1String("name")) {
+        if (const auto name = toChannelName(json))
+            return *name;
+    } else if (type == QLatin1String("meters")) {
+        if (json["on"].isBool())
+            return SubscribeMeters{ json["on"].toBool() };
+    } else if (type == QLatin1String("readCard")) {
+        return ReadCard{};
+    } else {
+        return fail(QStringLiteral("Unknown message type \"%1\".").arg(type.left(32)));
+    }
+    return fail(QStringLiteral("Something is missing or wrong in this \"%1\" message.").arg(type));
+}
+
+QByteArray buildEvent(const Event &event)
+{
+    return compact(std::visit(
+        Overloaded{
+            [](const State &m) { return toJson(m); },
+            [](const Changed &m) {
+                QJsonArray changes;
+                for (const Change &change : m.changes)
+                    changes.append(QJsonArray{ QString::fromStdString(toPath(change.id)),
+                                               change.value });
+                return QJsonObject{ { "t", "changed" }, { "c", changes } };
+            },
+            [](const ChannelName &m) { return toJson(m); },
+            [](const Status &m) {
+                return QJsonObject{ { "t", "status" },
+                                    { "present", m.cardPresent },
+                                    { "speed", speedName(m.speed) },
+                                    { "warnings", QJsonArray::fromStringList(m.warnings) } };
+            },
+            [](const Error &m) { return QJsonObject{ { "t", "error" }, { "m", m.text } }; },
+        },
+        event));
+}
+
+std::optional<Event> parseEvent(const QByteArray &data)
+{
+    const QJsonObject json = QJsonDocument::fromJson(data).object();
+    const QString type = json["t"].toString();
+    // The parsers return different types, so each result is converted.
+    const auto event = [](const auto &message) {
+        return message ? std::optional<Event>(*message) : std::nullopt;
+    };
+    if (type == QLatin1String("state"))
+        return event(toState(json));
+    if (type == QLatin1String("changed"))
+        return event(toChanged(json));
+    if (type == QLatin1String("name"))
+        return event(toChannelName(json));
+    if (type == QLatin1String("status"))
+        return event(toStatus(json));
+    if (type == QLatin1String("error") && json["m"].isString())
+        return Error{ json["m"].toString() };
+    return std::nullopt;
+}
+
+QByteArray encodeMeters(std::span<const float> peak, std::span<const float> rms,
+                        std::span<const uint8_t> over)
+{
+    Q_ASSERT(peak.size() == rms.size() && peak.size() == over.size());
+    const qsizetype n = qsizetype(peak.size());
+    QByteArray payload(n * 9, Qt::Uninitialized);
+    char *out = payload.data();
+    qToLittleEndian<float>(peak.data(), n, out);
+    qToLittleEndian<float>(rms.data(), n, out + 4 * n);
+    std::copy(over.begin(), over.end(), out + 8 * n);
+    return payload;
+}
+
+bool decodeMeters(QByteArrayView payload, std::vector<float> &peak, std::vector<float> &rms,
+                  std::vector<uint8_t> &over)
+{
+    if (payload.size() % 9 != 0)
+        return false;
+    const qsizetype n = payload.size() / 9;
+    peak.resize(size_t(n));
+    rms.resize(size_t(n));
+    qFromLittleEndian<float>(payload.data(), n, peak.data());
+    qFromLittleEndian<float>(payload.data() + 4 * n, n, rms.data());
+    over.assign(payload.begin() + 8 * n, payload.end());
+    return true;
+}
+
+} // namespace hdsp

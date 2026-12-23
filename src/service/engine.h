@@ -36,6 +36,9 @@ public:
 
     // Has no strips while the card runs at a speed without a layout.
     const Mixer &mixer() const { return mixer_; }
+    // What the mixer's layout is for. An absent card may already say otherwise.
+    Speed speed() const { return speed_; }
+    Expansion expansion() const { return expansion_; }
 
     // origin is passed on to the signal. Edits that change nothing, and those
     // of unknown controls, are ignored.
