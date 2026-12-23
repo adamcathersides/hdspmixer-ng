@@ -227,12 +227,14 @@ StripScene {
             const solos = () => [0, 1, 2, 3, 4, 5].map(ch => [strip(1, ch).strip.muted, strip(1, ch).strip.soloed].join()).join();
             const before = solos();
             for (const name of ["mute", "solo"]) {
-                Mixer.set("/playback/4/send/1/level", 0.5);
-                const at = center(control(1, 3, name));
+                Mixer.set("/playback/3/send/1/level", 0.5);
+                const at = center(control(1, 2, name));
+                // Beside the link button, which has a menu of its own
                 mouseClick(mixer, at.x - 10, at.y - 21, Qt.RightButton);
+                tryCompare(mixer.stripMenu, "opened", true);
                 wait(50);
                 mouseDoubleClickSequence(mixer, at.x, at.y); // on "Reset"
-                compare(Mixer.cell(1, 3, 1), 1);
+                compare(Mixer.cell(1, 2, 0), 1);
                 compare(solos(), before);
                 wait(450);
             }
