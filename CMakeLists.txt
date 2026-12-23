@@ -19,6 +19,8 @@ include(GNUInstallDirs)
 # Mixer rules. Links neither Qt nor ALSA.
 add_library(core STATIC
     src/core/gain.cpp
+    src/core/groups.cpp
+    src/core/history.cpp
     src/core/layout.cpp
     src/core/mixer.cpp
     src/core/param.cpp
@@ -139,6 +141,8 @@ endfunction()
 hdsp_add_test(tst_gain core)
 hdsp_add_test(tst_layout core)
 hdsp_add_test(tst_mixer core)
+hdsp_add_test(tst_history core)
+hdsp_add_test(tst_groups core)
 hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
 hdsp_add_test(tst_engine service)
