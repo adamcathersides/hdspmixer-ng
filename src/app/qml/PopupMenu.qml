@@ -8,6 +8,25 @@ T.Menu {
 
     signal used(Item entry, real x, real y) // where it was clicked
 
+    // Qt before 6.10 gives the focus to nobody when the menu closes, and then no key works.
+    // So it goes back to the outermost scope that had it, which knows its own place: what
+    // had it may show another channel by now.
+    property Item window // its content item
+    property Item scope
+    onAboutToShow: {
+        window = parent?.Window.contentItem ?? null;
+        scope = null;
+        for (let i = parent?.Window.activeFocusItem ?? null; i && i !== window; i = i.parent)
+            if (i.focus)
+                scope = i;
+    }
+    onClosed: {
+        const now = window?.Window.activeFocusItem ?? null;
+        if (scope && (!now || now === window))
+            scope.forceActiveFocus(Qt.PopupFocusReason);
+        scope = null;
+    }
+
     // The click that closes it does nothing else.
     modal: true
     dim: false
