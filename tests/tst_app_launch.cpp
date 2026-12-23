@@ -5,6 +5,7 @@
 // here gets its arguments from simArguments(), hdspmixer-ng is only ever run by
 // runApp(), which passes --sim, and systemctl is always a script of ours. What
 // launchPlan says about the real card is looked at, and never carried out.
+#include "app/look.h"
 #include "app/qml_types.h"
 #include "app/service_launcher.h"
 #include "app/window_memory.h"
@@ -511,6 +512,8 @@ private slots:
             MixerForeign::instance = &app.client;
             LauncherForeign::instance = &app.launcher;
             WindowMemory memory(world.path("config/window.ini"));
+            Look look(world.path("config/window.ini"));
+            Look::instance = &look;
             QElapsedTimer time;
             time.start();
             app.launcher.start();
@@ -518,6 +521,7 @@ private slots:
             engine.setInitialProperties({ { "memory", QVariant::fromValue(&memory) } });
             engine.loadFromModule("Hdspmixer", "Main");
             QCOMPARE(engine.rootObjects().size(), 1);
+            QCOMPARE(engine.singletonInstance<Look *>("Hdspmixer", "Look"), &look);
             auto *const window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
             // It is there before the service is.
             QVERIFY(window->isVisible());

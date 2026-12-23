@@ -191,6 +191,7 @@ Item {
             width: root.meterWidth
             height: parent.height - 14
             source: Mixer.meters
+            look: Look
             index: root.strip.meterIndex
         }
         MeterItem {
@@ -200,6 +201,7 @@ Item {
             width: root.meterWidth
             height: parent.height - 14
             source: Mixer.meters
+            look: Look
             index: root.partner.meterIndex
             visible: root.stereo
         }
@@ -207,7 +209,10 @@ Item {
             x: root.metersX - 2
             width: root.metersWidth + 4
             height: parent.height
-            onClicked: Mixer.meters.clearOvers()
+            hoverEnabled: true
+            onEntered: Tips.show(this, qsTr("Click to clear the held peaks and over lights of all channels"))
+            onExited: Tips.hide(this)
+            onClicked: Mixer.meters.clearHeld()
         }
     }
 

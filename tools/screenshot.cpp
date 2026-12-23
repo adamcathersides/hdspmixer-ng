@@ -4,6 +4,7 @@
 // QT_QPA_PLATFORM. It draws with the graphics card, through OpenGL.
 #include "../tests/ui_rig.h"
 
+#include "app/look.h"
 #include "app/matrix_item.h"
 
 #include <QCommandLineParser>
@@ -311,6 +312,10 @@ int main(int argc, char *argv[])
     parser.addOption({ "warning", "With the warning about the old hdspmixer." });
     parser.addOption({ "read", "Click \"Read from card\"." });
     parser.addOption({ "software", "As without a graphics driver." });
+    parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
+    parser.addOption({ "settings", "Show the settings page." });
+    parser.addOption({ "over", "With over lights." });
+    parser.addOption({ "fold", "Fold a row, from 1. May be repeated.", "n" });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
     parser.process(app);
@@ -335,6 +340,12 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty())
         return 1;
     auto &window = *qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    auto *const look = engine.singletonInstance<Look *>("Hdspmixer", "Look");
+    for (const QString &setting : parser.values("look")) {
+        const QByteArray name = setting.section('=', 0, 0).toLatin1();
+        if (!look->setProperty(name, setting.section('=', 1)))
+            qFatal("Look has no %s.", name.constData());
+    }
     const QStringList size = parser.value("size").split('x');
     window.resize(size.value(0).toInt(), size.value(1).toInt());
     while (!client.connected() && !noService)
@@ -350,7 +361,17 @@ int main(int argc, char *argv[])
     if (parser.isSet("link"))
         for (const char *link : { "/output/1/link", "/input/3/link", "/playback/3/link" })
             client.set(QString::fromLatin1(link), 1);
-    wait(noService ? 400 : 1500);
+    if (parser.isSet("over"))
+        for (int ch : { 3, 5 })
+            client.set(path("playback", ch, QStringLiteral("send/1/level")), 2);
+    wait(noService ? 400 : parser.isSet("over") ? 5000 : 1500);
+    if (parser.isSet("settings"))
+        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
+    for (const QString &row : parser.values("fold"))
+        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("mixer")), "toggleRow",
+                                  Q_ARG(int, row.toInt() - 1));
+    if (parser.isSet("settings") || parser.isSet("fold"))
+        wait(400);
     if (parser.isSet("read")) {
         QQuickItem *const button = findItem(window.contentItem(), QStringLiteral("readCard"));
         const QPointF at = button->mapToScene({ button->width() / 2, button->height() / 2 });
