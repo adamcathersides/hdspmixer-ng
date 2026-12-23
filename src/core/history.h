@@ -19,7 +19,8 @@ public:
     // or redo, that came from the same origin and has the same edit number; or if both
     // edit numbers are 0, began with the same first control and last grew less than
     // 1000 ms ago. Only if no newer step holds any of its controls, so that undo stays
-    // exact. Clears redo. Only mix controls are recorded.
+    // exact. A step with a Link change is not joined past, and an action with one
+    // joins the newest step only. Clears redo. Only mix controls are recorded.
     void add(const std::vector<Change> &, int origin, int64_t edit, int64_t nowMs);
 
     std::vector<Change> undo(); // values to store, in no special order; empty if none
@@ -39,6 +40,7 @@ private:
         int64_t edit;
         int64_t grownMs;
         bool closed = false; // its gesture is not to join it
+        bool relinks = false; // has changed a Link
     };
 
     static constexpr size_t kJoinable = 16;

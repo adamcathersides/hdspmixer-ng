@@ -247,6 +247,30 @@ private slots:
         QCOMPARE(undoAll(h), 2);
     }
 
+    // Undo of the newer step alone must not find the pair unequal.
+    void aLinkChangeIsNotJoinedPast()
+    {
+        History h;
+        const ParamId link{ Link, Input, 0 };
+        h.add({ { kA, 0.5, 1.0 } }, 1, 7, 0);
+        h.add({ { link, 0.0, 1.0 } }, 2, 7, 0);
+        h.add({ { kA, 0.4, 0.5 } }, 1, 7, 0);
+        QCOMPARE(undoAll(h), 3);
+    }
+
+    void aLinkChangeJoinsNoOlderStep()
+    {
+        History h;
+        const ParamId link{ Link, Input, 0 };
+        h.add({ { kA, 0.5, 1.0 } }, 1, 7, 0);
+        h.add({ { kB, 0.5, 1.0 } }, 2, 7, 0);
+        h.add({ { link, 1.0, 0.0 } }, 1, 7, 0);
+        QCOMPARE(undoAll(h), 3);
+        h.add({ { link, 1.0, 0.0 } }, 1, 7, 0);
+        h.add({ { kA, 0.5, 1.0 } }, 1, 7, 0); // the newest step may still be joined
+        QCOMPARE(undoAll(h), 1);
+    }
+
     void addClearsRedo()
     {
         History h;

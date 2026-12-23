@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/groups.h"
 
+#include "core/gain.h"
+
 #include <cmath>
 
 namespace hdsp {
 namespace {
+
+// Fader travels this close are the same: above the rounding of the curves, far
+// below one step of the card.
+constexpr double kNoTravel = 1e-9;
+
+double position(Kind kind, double level)
+{
+    return kind == Kind::OutputLevel ? outputToPos(level) : levelToPos(level);
+}
+
+double atPosition(Kind kind, double position)
+{
+    return kind == Kind::OutputLevel ? posToOutput(position) : posToLevel(position);
+}
 
 // The controls of the other strips that follow id.
 std::vector<ParamId> members(const Mixer &mixer, const Groups &groups, const ParamId &id)
@@ -76,6 +92,10 @@ std::vector<Change> GroupBalance::followers(const Mixer &mixer, const Groups &gr
             return false;
         });
 
+    // The value it has already is no move.
+    if (level && mixer.get(id) == value)
+        return changes;
+
     const std::vector<ParamId> targets = members(mixer, groups, id);
     if (!level) {
         for (const ParamId &target : targets)
@@ -89,18 +109,31 @@ std::vector<Change> GroupBalance::followers(const Mixer &mixer, const Groups &gr
     std::set<ParamId> set{ moved };
     for (const ParamId &target : targets)
         set.insert(kept(mixer, target));
+    // One that was held back is not where the balance says: moving it starts afresh.
     std::map<ParamId, Level> levels;
-    if (const auto it = memories_.find(set); it != memories_.end())
+    if (const auto it = memories_.find(set); it != memories_.end() && !it->second.at(moved).held)
         levels = it->second;
     else
         for (const ParamId &control : set)
-            levels[control] = { *mixer.get(control), 0.0 };
+            levels[control] = { *mixer.get(control) };
 
-    const double from = levels.at(moved).reference;
-    if (from == 0.0)
-        return changes;
-    for (auto &[control, level] : levels)
-        level.last = control == moved ? value : limited(control.kind, level.reference * (value / from));
+    Level &mine = levels.at(moved);
+    mine.byUser = true;
+    const double travel = position(moved.kind, value) - position(moved.kind, mine.reference);
+    const bool back = std::abs(travel) < kNoTravel;
+    for (auto &[control, level] : levels) {
+        if (control == moved) {
+            level.last = value;
+            level.held = false;
+            continue;
+        }
+        // A group does not open a channel that was off by itself.
+        const bool off = level.reference == 0.0 && !level.byUser;
+        const double to = position(control.kind, level.reference) + travel;
+        level.held = !back && (off || to < -kNoTravel || to > 1.0 + kNoTravel);
+        // Off and top are exact: the curves clamp.
+        level.last = back || off ? level.reference : atPosition(control.kind, to);
+    }
     for (const ParamId &target : targets)
         changes.push_back({ target, levels.at(kept(mixer, target)).last });
     memories_[set] = std::move(levels);

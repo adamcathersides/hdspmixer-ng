@@ -10,14 +10,17 @@ size_t History::find(const std::vector<Change> &changes, int origin, int64_t edi
                      int64_t nowMs) const
 {
     const ParamId &first = changes.front().id;
-    const size_t end = undo_.size() - std::min({ undo_.size(), fresh_, kJoinable });
+    const bool relinks = std::any_of(changes.begin(), changes.end(),
+                                     [](const Change &c) { return c.id.kind == Kind::Link; });
+    const size_t end = undo_.size() - std::min({ undo_.size(), fresh_, relinks ? 1 : kJoinable });
     for (size_t i = undo_.size(); i > end; --i) {
         const Step &step = undo_[i - 1];
         if (!step.closed && step.origin == origin && step.edit == edit
             && (edit != 0 || (step.first == first && nowMs - step.grownMs < 1000)))
             return i - 1;
         // Joining an older step than one that holds a control would spoil undo.
-        if (std::any_of(changes.begin(), changes.end(),
+        // Levels mean something else across a change of links.
+        if (step.relinks || std::any_of(changes.begin(), changes.end(),
                         [&](const Change &c) { return step.controls.contains(c.id); }))
             break;
     }
@@ -43,6 +46,7 @@ void History::add(const std::vector<Change> &changes, int origin, int64_t edit, 
             continue;
         const auto it = step.controls.try_emplace(c.id, Values{ c.before, c.value }).first;
         it->second.after = c.value;
+        step.relinks |= c.id.kind == Kind::Link;
         if (it->second.after == it->second.before)
             step.controls.erase(it);
     }
