@@ -20,7 +20,7 @@ Item {
     // Space above and below the strips
     readonly property int margin: output ? 6 : 0
     readonly property alias list: list
-    signal toggled
+    signal toggled(real x, real y) // where it was clicked
     signal menuRequested(Strip strip, real x, real y)
     signal letGo(PairStrip pair)
     signal reshaped // strips joined or split
@@ -37,6 +37,8 @@ Item {
         }
         return null;
     }
+
+    onScrollXChanged: list.place()
 
     // What nobody sees must not take keys.
     onExpandedChanged: {
@@ -62,7 +64,7 @@ Item {
         width: root.expanded ? root.labelWidth : root.width
         height: root.height
         focusPolicy: Qt.StrongFocus
-        onClicked: root.toggled()
+        onClicked: root.toggled(pressX, pressY)
         Keys.onReturnPressed: click()
         Keys.onEnterPressed: click()
         onHoveredChanged: hovered ? Tips.show(root.expanded ? header : label, root.expanded ? qsTr("Hide (%1)").arg(root.row + 1) : qsTr("Show (%1)").arg(root.row + 1))
@@ -107,9 +109,22 @@ Item {
         orientation: ListView.Horizontal
         interactive: false // MixerView scrolls all rows at once
         clip: true
+        // All strips exist all the time: there are few, and Tab goes through them in
+        // the order in which they were made. They change places only with the model.
         reuseItems: true
+        cacheBuffer: 10000
         spacing: Theme.pairGap
-        contentX: root.scrollX
+        // It would keep a current strip however far out of view, focus and all, and
+        // makes the first one that whenever the model changes.
+        currentIndex: -1
+        onCurrentIndexChanged: currentIndex = -1
+        // The first strip is at originX, which moves when strips change their width.
+        // Not a binding, as setting contentX may move it, too.
+        function place() {
+            contentX = root.scrollX + originX;
+        }
+        onOriginXChanged: Qt.callLater(place)
+        onContentWidthChanged: Qt.callLater(place)
         model: Math.ceil(root.model.count / 2)
         delegate: PairStrip {
             width: root.pairWidth

@@ -160,6 +160,40 @@ Item {
             compare(field.text, "-6.0");
         }
 
+        // The click that returns to the window may come before the window is active.
+        function test_clickIntoTheInactiveWindowWhileTyping_data() {
+            const pair = (row, i) => mixer().rows[row].list.itemAtIndex(i);
+            return [
+                { tag: "fader", item: () => findChild(pair(1, 3), "fader") },
+                { tag: "output", item: () => findChild(pair(2, 2), "fader") },
+                { tag: "same strip", item: () => findChild(pair(1, 0), "fader") },
+                { tag: "outside the mixer", item: () => child("muteMaster") }
+            ];
+        }
+        function test_clickIntoTheInactiveWindowWhileTyping(data) {
+            start();
+            Mixer.selectedPair = 0;
+            const first = mixer().rows[1].list.itemAtIndex(0), field = findChild(first, "level");
+            mouseClick(field);
+            keyClick("-");
+            keyClick("6");
+            const other = createTemporaryObject(otherWindow, null);
+            other.requestActivate();
+            tryCompare(other, "active", true);
+            wait(50);
+            compare(Mixer.cell(1, 0, 0), 1);
+            mouseClick(data.item());
+            main.requestActivate();
+            tryCompare(main, "active", true);
+            wait(50);
+            verify(!field.editing);
+            Mixer.selectedPair = 0;
+            compare(field.text, "-6.0");
+            compare(Mixer.cell(1, 0, 4), 0); // the mix that was clicked on
+            if (data.tag === "fader")
+                compare(mixer().rows[1].focusedPair(), mixer().rows[1].list.itemAtIndex(3));
+        }
+
         function test_sizes() {
             start();
             compare([main.width, main.height], [Math.min(1600, main.screen.width), Math.min(960, main.screen.height)]);

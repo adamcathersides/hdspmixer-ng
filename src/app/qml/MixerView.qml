@@ -57,6 +57,7 @@ FocusScope {
     Timer {
         id: folding
         interval: Theme.transition + 50
+        onTriggered: root.settleFocus()
     }
     // A wheel that scrolls must not turn a fader that comes under the pointer.
     Timer {
@@ -88,10 +89,12 @@ FocusScope {
         pairWidth: root.pairWidth
         accent: root.accent
         wheelAdjusts: !scrolling.running
-        onToggled: {
-            guard.restart();
+        onToggled: (x, y) => {
+            guard.cover(this, x, y);
             root.toggleRow(row);
         }
+        onYChanged: root.checkFocus()
+        onHeightChanged: root.checkFocus()
         onLetGo: pair => root.letGo(pair)
         onReshaped: menu.close()
         onMenuRequested: (strip, x, y) => menu.openFor(strip, x, y)
@@ -158,22 +161,32 @@ FocusScope {
         onPositionChanged: if (pressed) root.scrollY = position * root.contentHeight
     }
 
-    // After a click that moved the strips or closed the menu, a second one of a
-    // double-click must not hit what is there now.
+    // After a click that moved the strips or closed the menu, the second one of a
+    // double-click must not hit what is there now. Covers no more than the place
+    // where a second click makes a double-click.
     MouseArea {
-        x: root.labelWidth
-        width: root.viewWidth
-        height: root.viewHeight
-        visible: guard.running
+        id: guard
+        readonly property int reach: Application.styleHints.mouseDoubleClickDistance
+        width: 2 * reach + 1
+        height: width
+        visible: guarding.running
+        function cover(item: Item, itemX: real, itemY: real) {
+            const at = item.mapToItem(root, itemX, itemY);
+            if (at.x < root.labelWidth) // the header is there still
+                return;
+            x = Math.round(at.x) - reach;
+            y = Math.round(at.y) - reach;
+            guarding.restart();
+        }
         Timer {
-            id: guard
+            id: guarding
             interval: Application.styleHints.mouseDoubleClickInterval
         }
     }
 
     StripMenu {
         id: menu
-        onUsed: guard.restart()
+        onUsed: (entry, x, y) => guard.cover(entry, x, y)
         onRenameRequested: (row, channel) => root.stripOf(row, channel)?.editName()
     }
 
@@ -182,37 +195,63 @@ FocusScope {
 
     // Has the focus when no control should.
     Item { id: rest }
-    property var lastFocus: null // where the keyboard was: row, channel, control
+    property var lastFocus: null // the last place in a strip: row, channel, control
 
     function letGo(pair: PairStrip) {
         menu.close();
         const control = rows[pair.row].list.focus ? pair.focusedControl() : null;
         if (!control)
             return;
-        const strip = stripAround(control);
-        lastFocus = strip ? { row: strip.row, channel: strip.strip.channel, control: strip.controls.indexOf(control) } : null;
+        lastFocus = placeOf(control);
         pair.cancelEdits();
         rest.focus = true;
     }
+    // Whether at least half of a control can be seen. For one that is being
+    // dragged, any part of it will do.
+    function inView(control: T.Control): bool {
+        const at = control.mapToItem(root, 0, 0);
+        const w = Math.min(at.x + control.width, labelWidth + viewWidth) - Math.max(at.x, labelWidth);
+        const h = Math.min(at.y + control.height, viewHeight) - Math.max(at.y, 0);
+        if ((control as Fader)?.dragging || (control as PanControl)?.dragging)
+            return w > 0 && h > 0;
+        return w >= control.width / 2 && h >= control.height / 2;
+    }
     function dropHiddenFocus() {
-        if (revealing)
-            return;
         for (const row of rows) {
             const pair = row.expanded ? row.focusedPair() : null;
-            if (!pair)
-                continue;
-            const x = pair.index * (pairWidth + Theme.pairGap) - scrollX;
-            if (x + pairWidth <= 0 || x >= viewWidth || row.y + row.height <= 0 || row.y >= viewHeight)
+            if (pair && !inView(pair.focusedControl()))
                 letGo(pair);
         }
     }
+    // Once everything is in its new place. Keys do not wait for that, see below.
+    function checkFocus() {
+        if (!folding.running)
+            Qt.callLater(settleFocus);
+    }
+    function settleFocus() {
+        if (focusIsNew)
+            revealFocus();
+        dropHiddenFocus();
+    }
+    onViewWidthChanged: checkFocus()
+    onViewHeightChanged: checkFocus()
+    onLabelWidthChanged: checkFocus()
+    onPairWidthChanged: checkFocus()
+    // Comes before each key press. Whatever has moved the strips, and however far
+    // they have got, a control out of view does not get the key.
+    Keys.onShortcutOverride: event => {
+        for (const row of rows)
+            row.list.forceLayout();
+        settleFocus();
+        event.accepted = false;
+    }
     onScrollXChanged: {
         menu.close();
-        dropHiddenFocus();
+        checkFocus();
     }
     onScrollYChanged: {
         menu.close();
-        dropHiddenFocus();
+        checkFocus();
     }
     onWidthChanged: menu.close()
     onHeightChanged: menu.close()
@@ -231,6 +270,18 @@ FocusScope {
             if (i instanceof Strip)
                 return i as Strip;
         return null;
+    }
+
+    // Row, channel and control of an item in a strip, or of a link button: then it
+    // is the control beside it. Or null.
+    function placeOf(item: Item): var {
+        const strip = stripAround(item);
+        if (strip)
+            for (let i = item; i !== strip; i = i.parent)
+                if (strip.controls.includes(i))
+                    return { row: strip.row, channel: strip.strip.channel, control: strip.controls.indexOf(i) };
+        const pair = item instanceof LinkButton ? item.parent as PairStrip : null;
+        return pair ? { row: pair.row, channel: 2 * pair.index, control: 4 } : null;
     }
 
     // The strip that shows a channel, or null if it is not in view.
@@ -261,20 +312,23 @@ FocusScope {
     }
 
     // Scrolls as little as it takes. All relative to the content.
-    property bool revealing: false
     function reveal(x: real, w: real, y: real, h: real) {
-        revealing = true; // half way, the focus may look hidden
         scrollX = Math.max(0, Math.min(maxScrollX, Math.max(x + w - viewWidth, Math.min(scrollX, x))));
         scrollY = Math.max(0, Math.min(maxScrollY, Math.max(y + h - viewHeight, Math.min(scrollY, y))));
-        revealing = false;
-        dropHiddenFocus();
     }
 
     readonly property Item focusItem: Window.activeFocusItem
-    onFocusItemChanged: Qt.callLater(revealFocus) // it does not know yet who gave it the focus
+    property bool focusIsNew: false
+    onFocusItemChanged: {
+        lastFocus = placeOf(focusItem) ?? lastFocus;
+        focusIsNew = true;
+        Qt.callLater(revealFocus); // it does not know yet who gave it the focus
+    }
+    // Brings it into view, if it came by keyboard or is a field to type in.
     function revealFocus() {
-        const control = focusItem as T.Control;
-        const strip = control?.visualFocus ? stripAround(control) : null;
+        focusIsNew = false;
+        const shown = (focusItem as T.Control)?.visualFocus || focusItem instanceof TextInput;
+        const strip = shown ? stripAround(focusItem) : null;
         if (!strip)
             return;
         const row = rows[strip.row];
@@ -320,9 +374,7 @@ FocusScope {
 
     // Where the keyboard was, or else on the first fader.
     function focusFirst() {
-        const last = lastFocus;
-        lastFocus = null;
-        if (last && focusControl(last.row, last.channel, last.control))
+        if (lastFocus && focusControl(lastFocus.row, lastFocus.channel, lastFocus.control))
             return;
         for (let row = 0; row < rows.length; ++row)
             if (focusControl(row, 0, 3)) // the fader

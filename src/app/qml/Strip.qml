@@ -38,7 +38,7 @@ Item {
     // even while the focus is elsewhere. Or null.
     function focusedControl(): T.Control {
         for (const control of controls)
-            if (control.focus || (control as EditableText)?.editing)
+            if (control.focus || (control as EditableText)?.holdsFocus)
                 return control as T.Control;
         return null;
     }

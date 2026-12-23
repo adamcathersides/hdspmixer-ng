@@ -20,6 +20,8 @@ T.Control {
     property string tip
     property string initial // what the field began with
     readonly property alias truncated: label.truncated
+    // The field is in a focus scope of its own.
+    readonly property bool holdsFocus: focus || loader.focus
     signal committed(string text)
     signal pressed(var mouse)
     signal doubleClicked
@@ -34,7 +36,7 @@ T.Control {
     function cancel() {
         if (!editing)
             return;
-        const focused = loader.focus; // a scope of its own
+        const focused = loader.focus;
         editing = false;
         if (focused)
             focus = true; // which the field had
@@ -133,11 +135,16 @@ T.Control {
                 text = root.initial; // no binding: it is the user's now
                 selectAll();
                 forceActiveFocus(Qt.OtherFocusReason);
+                begun = true;
             }
             onAccepted: root.finish(true)
-            onActiveFocusChanged: {
-                if (activeFocus || !Window.active)
-                    return;
+            onActiveFocusChanged: if (!activeFocus && Window.active) leave()
+            // The click that returns to the window may come before the window is
+            // active: then this never had the active focus to lose.
+            readonly property Item focusItem: Window.activeFocusItem
+            property bool begun: false
+            onFocusItemChanged: if (begun && focusItem && !activeFocus) leave()
+            function leave() {
                 if (root.usable())
                     root.finish(false);
                 else

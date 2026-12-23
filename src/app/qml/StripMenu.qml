@@ -12,7 +12,7 @@ T.Menu {
     property int channel
     property string levelPath
     signal renameRequested(int row, int channel)
-    signal used
+    signal used(Item entry, real x, real y) // where it was clicked
 
     function openFor(strip: Strip, x: real, y: real) {
         row = strip.row;
@@ -25,7 +25,7 @@ T.Menu {
         id: entry
         implicitWidth: 170
         implicitHeight: 32
-        onTriggered: root.used()
+        onTriggered: root.used(entry, pressX, pressY)
         background: Rectangle {
             radius: 4
             color: entry.highlighted ? "#525a63" : "transparent"
@@ -37,6 +37,9 @@ T.Menu {
         }
     }
 
+    // The click that closes it does nothing else.
+    modal: true
+    dim: false
     margins: 4
     padding: 5
     implicitWidth: contentWidth + 2 * padding

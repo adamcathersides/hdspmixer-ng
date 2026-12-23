@@ -22,6 +22,7 @@ Item {
             failOnWarning(/.?/);
             mixer.width = 1700;
             mixer.height = 1000;
+            mixer.scrollX = mixer.scrollY = 0;
             Rig.start();
             tryCompare(Mixer, "connected", true);
             tryVerify(() => strip(2, 25) !== null);
@@ -224,7 +225,7 @@ Item {
                 compare(findChild(fader, "handle").y, y);
                 compare(mixer.scrollX, 20);
                 for (const row of mixer.rows)
-                    compare(row.list.contentX, 20);
+                    compare(row.list.contentX - row.list.originX, 20);
             }
             mouseMove(fader, 10, 70);
             near(findChild(fader, "handle").y, y + 10, 0.01);
@@ -257,7 +258,7 @@ Item {
             mouseWheel(control(2, 2, "level"), 5, 5, 0, -120); // nothing there uses the wheel
             verify(mixer.scrollX > 0);
             for (const row of mixer.rows)
-                compare(row.list.contentX, mixer.scrollX);
+                compare(row.list.contentX - row.list.originX, mixer.scrollX);
             // A fader that gets under the pointer while scrolling stays.
             const fader = control(1, 4, "fader"), position = fader.position, x = mixer.scrollX;
             mouseWheel(fader, 10, 50, 0, -120);
@@ -333,15 +334,33 @@ Item {
             focused(0, 25, "fader");
         }
 
-        // From one end of the row to the other.
-        function test_tabReachesEverything() {
+        // From one end of the row to the other, in order.
+        function test_tabReachesEverything_data() {
+            return [{ tag: "fresh" }, { tag: "after another layout", again: true }];
+        }
+        function test_tabReachesEverything(data) {
             mixer.width = 900;
+            if (data.again) {
+                mixer.scrollX = 300;
+                Rig.setDoubleSpeed(true);
+                tryCompare(Mixer.inputs, "count", 14);
+                wait(50);
+                Rig.setDoubleSpeed(false);
+                tryCompare(Mixer.inputs, "count", 26);
+                mixer.scrollX = 0;
+                wait(100);
+            }
+            let last = 0;
             control(0, 0, "name").forceActiveFocus(Qt.TabFocusReason);
             const seen = new Set();
             for (let i = 0; i < 26 * 6 + 13; ++i) {
                 const item = mixer.focusItem;
                 const strip = mixer.stripAround(item);
                 compare(strip ? strip.row : 0, 0);
+                if (strip) {
+                    verify(strip.strip.channel >= last);
+                    last = strip.strip.channel;
+                }
                 verify(item.visualFocus);
                 verify(item.Accessible.name !== "");
                 seen.add(item.Accessible.name);
@@ -482,6 +501,7 @@ Item {
 
         function test_poolingEndsADrag() {
             mixer.width = 420;
+            mixer.rows[1].list.cacheBuffer = 0; // or none is pooled
             const fader = control(1, 2, "fader"), at = center(fader);
             pressAt(at);
             moveTo(at, 0, -10);
@@ -490,6 +510,7 @@ Item {
             const before = levels();
             mixer.scrollX = mixer.maxScrollX;
             tryVerify(() => pair(1, 1) === null);
+            mixer.rows[1].list.cacheBuffer = 10000;
             verify(!fader.dragging);
             moveTo(at, 0, -60);
             releaseAt(at, 0, -60);
@@ -530,6 +551,162 @@ Item {
             wait(50);
             keyClick(Qt.Key_PageDown);
             compare(levels(), before);
+        }
+
+        // Whether at least half of it can be seen.
+        function inView(item) {
+            const p = item.mapToItem(mixer, 0, 0), right = mixer.labelWidth + mixer.viewWidth;
+            const w = Math.min(p.x + item.width, right) - Math.max(p.x, mixer.labelWidth);
+            const h = Math.min(p.y + item.height, mixer.viewHeight) - Math.max(p.y, 0);
+            return w >= item.width / 2 && h >= item.height / 2;
+        }
+
+        // Out of view without any scrolling.
+        function test_noKeysForWhatIsPushedAway_data() {
+            const unfold = () => { mixer.toggleRow(0); mixer.toggleRow(1); };
+            return [
+                { tag: "rows unfold", height: 480, folded: true, row: 2, channel: 0, act: unfold },
+                { tag: "rows unfold, by keyboard", height: 480, folded: true, row: 2, channel: 0, act: unfold, keyboard: true },
+                { tag: "shorter", row: 2, channel: 0, act: () => mixer.height = 400 },
+                { tag: "shorter, partly", row: 2, channel: 0, act: () => mixer.height = 514 },
+                { tag: "narrower", row: 1, channel: 20, act: () => mixer.width = 700 },
+                { tag: "narrower, partly", row: 1, channel: 9, act: () => mixer.width = 590 }
+            ];
+        }
+        function test_noKeysForWhatIsPushedAway(data) {
+            for (const pause of [0, 20, 300]) {
+                mixer.height = data.height ?? 1000;
+                mixer.width = 1700;
+                mixer.scrollX = mixer.scrollY = 0;
+                mixer.rows[0].expanded = mixer.rows[1].expanded = !data.folded;
+                wait(300);
+                const fader = control(data.row, data.channel, "fader");
+                const path = strip(data.row, data.channel).levelPath;
+                Mixer.set(path, 0.5);
+                if (data.keyboard)
+                    fader.forceActiveFocus(Qt.TabFocusReason);
+                else
+                    mouseClick(fader);
+                wait(50);
+                verify(inView(fader) && fader.activeFocus);
+                data.act();
+                for (let i = 0; i < 12; ++i) {
+                    wait(pause);
+                    const visible = inView(fader), before = fader.position;
+                    keyClick(Qt.Key_PageDown);
+                    if (!visible)
+                        compare(fader.position, before);
+                }
+                wait(300);
+                verify(!inView(fader));
+                const before = levels();
+                keyClick(Qt.Key_PageDown);
+                keyClick(Qt.Key_Home);
+                compare(levels(), before);
+            }
+        }
+
+        // Rows stay in line with the scroll position when strips change their size.
+        function test_resizingWhileScrolled() {
+            for (const width of [420, 900, 1240, 700]) {
+                mixer.width = width;
+                mixer.scrollX = mixer.maxScrollX / 2;
+                wait(30);
+                mixer.width = 1700 + width / 4;
+                wait(30);
+                mixer.width = width;
+                mixer.scrollX = 20;
+                wait(30);
+                for (const row of [0, 1, 2])
+                    compare(pair(row, 0).mapToItem(mixer, 0, 0).x, mixer.labelWidth - 20);
+            }
+        }
+
+        // One that stays in view keeps the focus.
+        function test_resizingKeepsTheFocus() {
+            mouseClick(control(0, 2, "fader"));
+            mixer.height = 700;
+            mixer.width = 1200;
+            wait(50);
+            mixer.toggleRow(1);
+            wait(300);
+            verify(control(0, 2, "fader").activeFocus);
+            mouseClick(control(0, 3, "level"));
+            type("-3");
+            mixer.width = 1000;
+            mixer.toggleRow(1);
+            wait(300);
+            type("0");
+            keyClick(Qt.Key_Return);
+            compare(control(0, 3, "level").text, "-30.0");
+        }
+
+        // A field that is mostly out of view comes into view to be typed in.
+        function test_typingInAHalfHiddenField() {
+            mixer.width = 700;
+            wait(50);
+            const right = mixer.labelWidth + mixer.viewWidth;
+            const step = mixer.pairWidth + Theme.pairGap, index = Math.floor(mixer.viewWidth / step);
+            const level = control(1, 2 * index, "level");
+            mixer.scrollX = Math.max(0, level.mapToItem(mixer, 0, 0).x + 8 - right);
+            wait(50);
+            if (level.mapToItem(mixer, 0, 0).x > right - 3)
+                skip("no such place");
+            mouseClick(level, 2, 8);
+            type("-3");
+            wait(50);
+            keyClick(Qt.Key_Return);
+            verify(inView(level));
+            compare(level.text, "-3.0");
+        }
+
+        // M, or an arrow, goes to where the keyboard was last.
+        function test_backToTheLastFocus() {
+            mixer.width = 700;
+            mouseClick(control(1, 2, "fader"));
+            mixer.scrollX = mixer.maxScrollX;
+            wait(50);
+            mouseClick(control(0, 24, "fader"));
+            const header = findChild(mixer.rows[2], "rowHeader");
+            header.forceActiveFocus(Qt.TabFocusReason);
+            mixer.focusFirst();
+            focused(0, 24, "fader");
+            findChild(pair(1, 11), "link").forceActiveFocus(Qt.TabFocusReason);
+            header.forceActiveFocus(Qt.TabFocusReason);
+            mixer.focusFirst();
+            compare(mixer.stripAround(mixer.focusItem), strip(1, 22));
+        }
+
+        // The click that closes the menu does nothing else.
+        function test_closingTheMenuIsAllAClickDoes_data() {
+            return [{ tag: "mute", name: "mute" }, { tag: "fader", name: "fader" }, { tag: "link", name: "link" }, { tag: "header", name: "rowHeader" }];
+        }
+        function test_closingTheMenuIsAllAClickDoes(data) {
+            mouseClick(control(0, 2, "name"), 10, 5, Qt.RightButton);
+            wait(50);
+            const item = data.name === "link" ? findChild(pair(1, 6), "link")
+                       : data.name === "rowHeader" ? findChild(mixer.rows[1], "rowHeader") : control(1, 12, data.name);
+            Mixer.set("/playback/13/send/1/level", 0.5);
+            const at = center(item), before = levels();
+            const state = () => [strip(1, 12).strip.muted, pair(1, 6).joined, mixer.rows[1].expanded].join();
+            const was = state();
+            pressAt(at);
+            moveTo(at, 0, 1);
+            moveTo(at, 0, 20);
+            releaseAt(at, 0, 20);
+            compare(levels(), before);
+            compare(state(), was);
+            mouseClick(control(1, 20, "name")); // the menu is closed now
+            verify(control(1, 20, "name").activeFocus);
+            mouseClick(control(0, 2, "name"), 10, 5, Qt.RightButton);
+            wait(50);
+            mouseClick(mixer, at.x, at.y);
+            compare(state(), was);
+            if (data.name !== "fader") {
+                wait(50);
+                mouseClick(mixer, at.x, at.y);
+                verify(state() !== was);
+            }
         }
 
         function test_menuActsOnItsChannel_data() {
@@ -602,6 +779,22 @@ Item {
             compare(levels(), before);
         }
 
+        // The first click closes the menu, the second then meets a strip.
+        function test_doubleClickInTheMenu() {
+            const solos = () => [0, 1, 2, 3, 4, 5].map(ch => [strip(1, ch).strip.muted, strip(1, ch).strip.soloed].join()).join();
+            const before = solos();
+            for (const name of ["mute", "solo"]) {
+                Mixer.set("/playback/4/send/1/level", 0.5);
+                const at = center(control(1, 3, name));
+                mouseClick(mixer, at.x - 10, at.y - 21, Qt.RightButton);
+                wait(50);
+                mouseDoubleClickSequence(mixer, at.x, at.y); // on "Reset"
+                compare(Mixer.cell(1, 3, 1), 1);
+                compare(solos(), before);
+                wait(450);
+            }
+        }
+
         // Scrolled away or folded, a half-typed level is given up.
         function test_typedLevelIsGivenUp_data() {
             return [
@@ -631,19 +824,44 @@ Item {
 
         // The first click unfolds the row, the second then meets a strip.
         function test_doubleClickOnAFoldedRow_data() {
-            return [{ tag: "fader", name: "fader" }, { tag: "mute", name: "mute" }];
+            const all = [];
+            for (const name of ["mute", "solo", "name"])
+                for (const y of [6, 14, 22])
+                    all.push({ tag: name + " " + y, name: name, y: y });
+            return all;
         }
         function test_doubleClickOnAFoldedRow(data) {
-            Mixer.set("/input/7/send/1/level", 0.5);
             const at = center(control(0, 6, data.name));
             mixer.toggleRow(0);
             wait(250);
             const before = levels();
-            mouseClick(mixer, at.x, 14);
+            mouseDoubleClickSequence(mixer, at.x, data.y);
             verify(mixer.rows[0].expanded);
-            mouseDoubleClickSequence(mixer, at.x, at.y);
             compare(levels(), before);
-            verify(!strip(0, 6).strip.muted);
+            verify(!strip(0, 6).strip.muted && !strip(0, 6).strip.soloed);
+            verify(!control(0, 6, "name").editing);
+        }
+
+        // Quick, but not a double-click.
+        function test_quickClicksOnTwoFoldedRows() {
+            mixer.toggleRow(0);
+            mixer.toggleRow(1);
+            wait(250);
+            const header = row => findChild(mixer.rows[row], "rowHeader");
+            mouseClick(header(1), 600, 14);
+            wait(200);
+            mouseClick(header(0), 600, 14);
+            verify(mixer.rows[0].expanded && mixer.rows[1].expanded);
+        }
+        function test_dragSoonAfterUnfolding() {
+            Mixer.set("/playback/7/send/1/level", 0.5);
+            mixer.toggleRow(0);
+            wait(250);
+            mouseClick(findChild(mixer.rows[0], "rowHeader"), 600, 14);
+            wait(300);
+            const fader = control(1, 6, "fader"), before = fader.position;
+            drag(fader, 40);
+            verify(fader.position < before);
         }
 
         function test_scrollingTurnsNothing_data() {
