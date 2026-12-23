@@ -306,7 +306,8 @@ void Engine::report(const std::vector<Change> &changes, int origin)
     if (sync_ == Sync::AdoptKeeping
         && std::any_of(changes.begin(), changes.end(),
                        [](const Change &change) {
-                           return isSwitch(change.id.kind) || change.id.kind == Kind::DimLevel;
+                           return isSwitch(change.id.kind) || change.id.kind == Kind::DimLevel
+                               || change.id.kind == Kind::OutputLevel;
                        }))
         sync_ = Sync::Adopt;
     const bool saveMix = savesMix();

@@ -2094,7 +2094,8 @@ private slots:
     void firstVisitThatCannotBeRead_data()
     {
         QTest::addColumn<QString>("meanwhile");
-        for (const char *what : { "nothing", "talk", "dim off and on", "dim level", "old mixer", "lost" })
+        for (const char *what : { "nothing", "talk", "dim off and on", "dim level", "output level", "output link",
+                                  "old mixer", "lost" })
             QTest::newRow(what) << QString(what);
     }
     void firstVisitThatCannotBeRead()
@@ -2104,6 +2105,7 @@ private slots:
         monitored(rig);
         Engine &e = *rig.engine;
         e.set({ Kind::Dim }, 1, 0);
+        e.set({ Kind::OutputLevel, Row::Output, 1 }, 0.5, 0);
         rig.settle();
         rig.card.writes.clear();
         rig.card.failReads = true;
@@ -2116,6 +2118,10 @@ private slots:
             e.set({ Kind::Talkback }, 1, 0);
         } else if (meanwhile == "dim level") {
             e.set({ Kind::DimLevel }, 0.5, 0);
+        } else if (meanwhile == "output level") {
+            e.set({ Kind::OutputLevel, Row::Output, 0 }, 0.1, 0);
+        } else if (meanwhile == "output link") { // moves the right side to 1
+            e.set({ Kind::Link, Row::Output, 0 }, 1, 0);
         } else if (meanwhile == "old mixer") {
             rig.otherMixer = true;
         } else if (meanwhile == "lost") {
