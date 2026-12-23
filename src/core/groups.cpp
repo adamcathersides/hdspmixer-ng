@@ -47,6 +47,15 @@ std::vector<ParamId> members(const Mixer &mixer, const Groups &groups, const Par
     return targets;
 }
 
+// The name a balance is kept under. Both sides of a linked pair have the same
+// level, so the pair goes by its first strip.
+ParamId kept(const Mixer &mixer, ParamId id)
+{
+    if (mixer.get({ Kind::Link, id.row, id.ch }) == 1.0)
+        id.ch &= ~1;
+    return id;
+}
+
 } // namespace
 
 std::vector<Change> GroupBalance::followers(const Mixer &mixer, const Groups &groups,
@@ -61,8 +70,8 @@ std::vector<Change> GroupBalance::followers(const Mixer &mixer, const Groups &gr
     // A balance counts only while every level is where it was left.
     if (level)
         std::erase_if(memories_, [&](const auto &memory) {
-            for (const auto &[control, kept] : memory.second)
-                if (mixer.get(control) != kept.last)
+            for (const auto &[control, level] : memory.second)
+                if (mixer.get(control) != level.last)
                     return true;
             return false;
         });
@@ -76,8 +85,10 @@ std::vector<Change> GroupBalance::followers(const Mixer &mixer, const Groups &gr
     if (targets.empty())
         return changes;
 
-    std::set<ParamId> set(targets.begin(), targets.end());
-    set.insert(id);
+    const ParamId moved = kept(mixer, id);
+    std::set<ParamId> set{ moved };
+    for (const ParamId &target : targets)
+        set.insert(kept(mixer, target));
     std::map<ParamId, Level> levels;
     if (const auto it = memories_.find(set); it != memories_.end())
         levels = it->second;
@@ -85,13 +96,13 @@ std::vector<Change> GroupBalance::followers(const Mixer &mixer, const Groups &gr
         for (const ParamId &control : set)
             levels[control] = { *mixer.get(control), 0.0 };
 
-    const double from = levels.at(id).reference;
+    const double from = levels.at(moved).reference;
     if (from == 0.0)
         return changes;
-    for (auto &[control, kept] : levels)
-        kept.last = control == id ? value : limited(control.kind, kept.reference * (value / from));
+    for (auto &[control, level] : levels)
+        level.last = control == moved ? value : limited(control.kind, level.reference * (value / from));
     for (const ParamId &target : targets)
-        changes.push_back({ target, levels.at(target).last });
+        changes.push_back({ target, levels.at(kept(mixer, target)).last });
     memories_[set] = std::move(levels);
     return changes;
 }

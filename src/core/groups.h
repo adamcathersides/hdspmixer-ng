@@ -40,7 +40,7 @@ private:
         double reference; // what the others are scaled from
         double last;      // what it should be now
     };
-    // By the controls that move together.
+    // By the controls that move together, a linked pair by its first strip.
     std::map<std::set<ParamId>, std::map<ParamId, Level>> memories_;
 };
 

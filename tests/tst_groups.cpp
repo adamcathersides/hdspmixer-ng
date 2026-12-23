@@ -237,6 +237,70 @@ private slots:
         QCOMPARE(r.at(kB), 0.7);
     }
 
+    void aLinkedPairHasOneBalance_data()
+    {
+        QTest::addColumn<int>("listed");
+        QTest::newRow("first strip listed") << 0;
+        QTest::newRow("second strip listed") << 1;
+    }
+
+    void aLinkedPairHasOneBalance()
+    {
+        QFETCH(int, listed);
+        Rig r(1.0, 0.5);
+        const ParamId other{ OutputLevel, Output, kA.ch + 1 };
+        r.m.set({ Link, Output, kA.ch }, 1.0);
+        group(r.g, GroupKind::Fader, 0) = { { Output, kA.ch + listed }, { Output, kB.ch } };
+        r.move(kA, 0.0);
+        r.move(other, 0.5);
+        QCOMPARE(r.at(kB), 0.25);
+        r.move(other, 0.0);
+        r.move(kA, 1.0);
+        QCOMPARE(r.at(kB) == 0.5, true);
+    }
+
+    void aMemberPairThatIsThenMovedKeepsTheBalance_data() { aLinkedPairHasOneBalance_data(); }
+
+    void aMemberPairThatIsThenMovedKeepsTheBalance()
+    {
+        QFETCH(int, listed);
+        Rig r(1.0, 0.5);
+        r.m.set({ Link, Output, kB.ch }, 1.0);
+        group(r.g, GroupKind::Fader, 0) = { { Output, kA.ch }, { Output, kB.ch + listed } };
+        r.move(kA, 0.0);
+        r.move({ OutputLevel, Output, kB.ch + 1 }, 0.25);
+        QCOMPARE(r.at(kA), 0.5);
+        r.move(kA, 0.0);
+        r.move(kB, 0.5);
+        QCOMPARE(r.at(kA) == 1.0, true);
+    }
+
+    void linkingAndUnlinkingInBetweenDoesNotMakeAJump()
+    {
+        const ParamId other{ OutputLevel, Output, kA.ch + 1 };
+        const ParamId link{ Link, Output, kA.ch };
+        // Unlinked in between: the first strip is as it was left.
+        Rig r(1.0, 0.5);
+        r.m.set(link, 1.0);
+        r.move(kA, 0.0);
+        r.m.set(link, 0.0);
+        r.move(other, 0.8); // alone now, and in no group
+        QCOMPARE(r.at(kB), 0.0);
+        r.move(kA, 1.0);
+        QCOMPARE(r.at(kB), 0.5);
+
+        // Linking gives the second strip the first one's level: what was
+        // remembered for the second alone must not come back.
+        Rig s(1.0, 0.5);
+        group(s.g, GroupKind::Fader, 0) = { { Output, other.ch }, { Output, kB.ch } };
+        s.m.set(other, 1.0);
+        s.move(other, 0.0);
+        s.m.set(kA, 0.9);
+        s.m.set(link, 1.0);
+        s.move(other, 0.45);
+        QCOMPARE(s.at(kB), 0.0);
+    }
+
     void clearForgetsTheBalance()
     {
         Rig r(1.0, 0.5);
