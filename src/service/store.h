@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Keeps one JSON file per card:
-// {"version":1,"names":{"<row>/<channel id>":"Vox"},"speeds":{"single":{"<path>":value}}}
+// {"version":1,"names":{"<row>/<channel id>":"Vox"},"speeds":{"single":{"<path>":value}},
+//  "roles":{"main":"output/<channel id>","talkInput":"input/<channel id>"},
+//  "monitor":{"<path>":value}}
+// A speed may also have "noSpeakerB":1. All but the version is optional.
 #pragma once
 
 #include <QJsonObject>

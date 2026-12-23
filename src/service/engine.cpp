@@ -43,15 +43,40 @@ QString nameKey(Row row, const Channel &channel)
     return rowName + QLatin1Char('/') + QString::fromStdString(channel.id);
 }
 
-// The controls of the mix that are not at their default.
-QJsonObject toJson(const Mixer &mixer)
+constexpr const char *kRoleNames[] = { "", "main", "speakerB", "phones1", "phones2",
+                                       "phones3", "phones4" }; // by Role
+const QString kSpeakerBRole = QStringLiteral("speakerB");
+const QString kTalkInput = QStringLiteral("talkInput");
+const QString kNoSpeakerB = QStringLiteral("noSpeakerB");
+
+// The monitor switches that each speed has its own of.
+constexpr Kind kSwitches[] = { Kind::Dim, Kind::Mono, Kind::SpeakerB };
+
+bool isSwitch(Kind kind)
+{
+    return std::find(std::begin(kSwitches), std::end(kSwitches), kind) != std::end(kSwitches);
+}
+
+// The monitor controls that are the same at every speed and are saved.
+bool isShared(Kind kind)
+{
+    return !isMixControl(kind) && !isSwitch(kind) && kind != Kind::Talkback;
+}
+
+QString pathOf(const ParamId &id)
+{
+    return QString::fromStdString(toPath(id));
+}
+
+// The controls of the wanted kinds that are not at their default.
+QJsonObject toJson(const Mixer &mixer, bool (*wanted)(Kind))
 {
     const std::vector<Change> values = mixer.all();
     const std::vector<Change> defaults = Mixer(mixer.layout()).all(); // in the same order
     QJsonObject json;
     for (size_t i = 0; i < values.size(); ++i)
-        if (isMixControl(values[i].id.kind) && values[i].value != defaults[i].value)
-            json[QString::fromStdString(toPath(values[i].id))] = values[i].value;
+        if (wanted(values[i].id.kind) && values[i].value != defaults[i].value)
+            json[pathOf(values[i].id)] = values[i].value;
     return json;
 }
 
@@ -158,6 +183,12 @@ void Engine::start()
     setWarning(Warning::File, warning);
     if (saved) {
         speeds_ = (*saved)[QLatin1String("speeds")].toObject();
+        roles_ = (*saved)[QLatin1String("roles")].toObject();
+        // enterSpeed passes these on.
+        const QJsonObject monitor = (*saved)[QLatin1String("monitor")].toObject();
+        for (auto it = monitor.begin(); it != monitor.end(); ++it)
+            if (const auto id = fromPath(it.key().toStdString()); id && isShared(id->kind))
+                mixer_.set(*id, it->toDouble());
         const QJsonObject names = (*saved)[QLatin1String("names")].toObject();
         for (auto it = names.begin(); it != names.end(); ++it)
             if (const QString name = cleanName(it->toString()); !name.isEmpty())
@@ -254,12 +285,100 @@ void Engine::report(const std::vector<Change> &changes, int origin)
         return;
     flushTimer_.start(0);
     if (std::any_of(changes.begin(), changes.end(),
-                    [](const Change &change) { return isMixControl(change.id.kind); })) {
+                    [](const Change &change) { return isMixControl(change.id.kind); }))
         onlySilence_ = false;
-        if (haveMix_)
-            scheduleSave();
+    const bool saveMix = haveMix_ && !onlySilence_;
+    bool save = false;
+    for (const Change &change : changes) {
+        save |= isShared(change.id.kind) || (saveMix && change.id.kind != Kind::Talkback);
+        if (!isSwitch(change.id.kind))
+            continue;
+        for (auto speed = speeds_.begin(); speed != speeds_.end(); ++speed) {
+            QJsonObject mix = speed->toObject();
+            if (change.value != 0.0)
+                mix[pathOf(change.id)] = change.value;
+            else
+                mix.remove(pathOf(change.id));
+            *speed = mix;
+            save = true;
+        }
     }
+    if (save)
+        scheduleSave();
     emit changed(changes, origin);
+}
+
+Roles Engine::rolesHere() const
+{
+    const Layout &layout = mixer_.layout();
+    const auto pairOf = [&](const QString &role) {
+        for (size_t pair = 0; pair < layout.pairs.size(); ++pair)
+            if (roles_[role].toString() == nameKey(Row::Output, layout.outputs[2 * pair]))
+                return int(pair);
+        return -1;
+    };
+    Roles roles{ .main = pairOf(QStringLiteral("main")) };
+    if (!noSpeakerB_)
+        roles.speakerB = pairOf(kSpeakerBRole);
+    for (size_t i = 0; i < roles.phones.size(); ++i)
+        roles.phones[i] = pairOf(QLatin1String(kRoleNames[size_t(Role::Phones1) + i]));
+    for (size_t ch = 0; ch < layout.inputs.size(); ++ch)
+        if (roles_[kTalkInput].toString() == nameKey(Row::Input, layout.inputs[ch]))
+            roles.talkInput = int(ch);
+    return roles;
+}
+
+void Engine::setRole(int pair, Role role)
+{
+    if (pair < 0 || size_t(pair) >= mixer_.layout().pairs.size())
+        return;
+    const Roles &here = mixer_.roles();
+    Role present = pair == here.main ? Role::Main : pair == here.speakerB ? Role::SpeakerB : Role::None;
+    for (size_t i = 0; i < here.phones.size(); ++i)
+        if (pair == here.phones[i])
+            present = Role(size_t(Role::Phones1) + i);
+    if (role == present)
+        return;
+
+    const QString key = nameKey(Row::Output, *channel(Row::Output, 2 * pair));
+    QJsonObject roles = roles_;
+    for (const char *name : kRoleNames)
+        if (roles.value(QLatin1String(name)).toString() == key)
+            roles.remove(QLatin1String(name));
+    if (role != Role::None)
+        roles[QLatin1String(kRoleNames[size_t(role)])] = key;
+    changeRoles(roles, role == Role::SpeakerB);
+}
+
+void Engine::setTalkInput(int input)
+{
+    const Channel *strip = channel(Row::Input, input);
+    if (input == mixer_.roles().talkInput || (input >= 0 && !strip))
+        return;
+    QJsonObject roles = roles_;
+    if (strip)
+        roles[kTalkInput] = nameKey(Row::Input, *strip);
+    else
+        roles.remove(kTalkInput);
+    changeRoles(roles, false);
+}
+
+void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
+{
+    // What adoption did to the role is out of date once the user decides.
+    if (setsSpeakerB || roles.value(kSpeakerBRole) != roles_.value(kSpeakerBRole)) {
+        noSpeakerB_ = false;
+        for (auto speed = speeds_.begin(); speed != speeds_.end(); ++speed) {
+            QJsonObject mix = speed->toObject();
+            mix.remove(kNoSpeakerB);
+            *speed = mix;
+        }
+    }
+    roles_ = roles;
+    mixer_.setRoles(rolesHere());
+    flushTimer_.start(0);
+    scheduleSave();
+    emit rolesChanged();
 }
 
 const Channel *Engine::channel(Row row, int ch) const
@@ -400,11 +519,21 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest)
     const std::optional<Layout> layout = layoutFor(card_.type(), speed_, expansion_);
     const QJsonValue saved = speeds_.value(speedKey(speed_));
 
-    mixer_ = Mixer(layout.value_or(Layout{}));
+    const Mixer previous = std::exchange(mixer_, Mixer(layout.value_or(Layout{})));
+    for (const Change &control : previous.all())
+        if (!isMixControl(control.id.kind))
+            mixer_.set(control.id, control.value);
     haveMix_ = layout && mayRestore && saved.isObject();
     sync_ = haveMix_ ? Sync::Restore : Sync::Adopt;
-    if (haveMix_)
-        restore(mixer_, saved.toObject());
+    noSpeakerB_ = false;
+    if (haveMix_) {
+        const QJsonObject mix = saved.toObject();
+        restore(mixer_, mix);
+        for (Kind kind : kSwitches)
+            mixer_.set({ kind }, mix[pathOf({ kind })].toDouble());
+        noSpeakerB_ = mix[kNoSpeakerB].toDouble() != 0.0;
+    }
+    mixer_.setRoles(rolesHere());
     onlySilence_ = false;
     rest_ = haveMix_ && silenceRest ? crosspointsOutside(card_.type(), mixer_) : std::vector<GainWrite>();
 
@@ -479,6 +608,7 @@ bool Engine::syncWithCard()
     const bool adopt = sync_ == Sync::Adopt;
     sync_ = Sync::Done;
     if (adopt) {
+        noSpeakerB_ |= card->mixer.roles().speakerB != mixer_.roles().speakerB;
         mixer_ = std::move(card->mixer);
         // After a reboot the card is silent, so this must be in the file by then.
         // But silence is no mix worth keeping, and a saved one is replaced only
@@ -535,9 +665,13 @@ void Engine::save()
     const QString identity = card_.identity();
     if (keepPrevious_ && store_.keepPrevious(identity))
         keepPrevious_ = false;
-    const bool saved = !keepPrevious_
-        && store_.save(identity, { { QStringLiteral("names"), names_ },
-                                   { QStringLiteral("speeds"), speedsToSave() } });
+    QJsonObject state{ { QStringLiteral("names"), names_ },
+                       { QStringLiteral("speeds"), speedsToSave() } };
+    if (!roles_.isEmpty())
+        state[QLatin1String("roles")] = roles_;
+    if (const QJsonObject monitor = toJson(mixer_, isShared); !monitor.isEmpty())
+        state[QLatin1String("monitor")] = monitor;
+    const bool saved = !keepPrevious_ && store_.save(identity, state);
     dirty_ = !saved;
     setWarning(Warning::Save, saved ? QString() : QStringLiteral("The mix could not be saved."));
 }
@@ -546,8 +680,15 @@ void Engine::save()
 QJsonObject Engine::speedsToSave() const
 {
     QJsonObject speeds = speeds_;
-    if (haveMix_ && !onlySilence_)
-        speeds[speedKey(speed_)] = toJson(mixer_);
+    if (haveMix_ && !onlySilence_) {
+        QJsonObject mix = toJson(mixer_, isMixControl);
+        const QJsonObject switches = toJson(mixer_, isSwitch);
+        for (auto it = switches.begin(); it != switches.end(); ++it)
+            mix[it.key()] = *it;
+        if (noSpeakerB_)
+            mix[kNoSpeakerB] = 1;
+        speeds[speedKey(speed_)] = mix;
+    }
     return speeds;
 }
 

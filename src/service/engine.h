@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Owns the mixer's state: sends changed gains to the card, and saves and
-// restores the mix of each speed and the channel names.
+// restores the mix of each speed, the channel names and roles, and the monitor's
+// levels.
 #pragma once
 
 #include "card/backend.h"
@@ -24,6 +25,9 @@ namespace hdsp {
 
 // Whether the original hdspmixer runs: it changes the same gains.
 bool stockMixerRunning(const QString &procDir = QStringLiteral("/proc"));
+
+// Of an output pair.
+enum class Role { None, Main, SpeakerB, Phones1, Phones2, Phones3, Phones4 };
 
 class Engine : public QObject {
     Q_OBJECT
@@ -49,6 +53,10 @@ public:
     // If the speed changes while we run, all is silenced that the new layout has no
     // controls for: the mix that needed it is saved by then. Not if the speed has no
     // mix yet and takes over what the card plays, because that may include it.
+    //
+    // Dim, mono, the Speaker B switch, and whether adoption has taken Speaker B's
+    // role away belong to each speed's mix: what is adopted has them in its gains
+    // already. Talkback carries over to another speed, but is off after a start.
     void start();
 
     // Has no strips while the card runs at a speed without a layout.
@@ -58,15 +66,22 @@ public:
     Expansion expansion() const { return expansion_; }
 
     // origin is passed on to the signal. Edits that change nothing, and those
-    // of unknown controls, are ignored.
+    // of unknown controls, are ignored. Dim, mono and the Speaker B switch go to the
+    // saved mixes of the other speeds as well.
     void set(const ParamId &, double value, int origin);
     void setCell(Row, int ch, int outCh, double gain, int origin);
     void restoreSend(Row, int ch, int pair, const SendState &, int origin);
     void setName(Row, int ch, const QString &, int origin); // empty restores the original
     QString name(Row, int ch) const; // empty if there is no such strip
 
-    // Replaces the current speed's mix with the card's gains; names stay.
-    // Ignored while the card is absent.
+    // Takes the role from its present pair, and the pair's present role; None only
+    // does the latter. Roles are for all speeds. Ignored if there is no such pair, or
+    // if it has that role here.
+    void setRole(int pair, Role);
+    void setTalkInput(int input); // -1 for none
+
+    // Replaces the current speed's mix with the card's gains; names stay, and roles
+    // as Mixer::adopt says. Ignored while the card is absent.
     void readFromCard();
 
     bool cardPresent() const { return cardPresent_; }
@@ -75,7 +90,8 @@ public:
 signals:
     void changed(const std::vector<Change> &, int origin);
     void nameChanged(Row, int ch, const QString &name, int origin);
-    void reset(); // layout or whole state replaced
+    void rolesChanged(); // by setRole or setTalkInput; mixer().roles() has them
+    void reset(); // layout or whole state replaced, roles included
     void statusChanged();
 
 private:
@@ -114,6 +130,9 @@ private:
     void save();
     QJsonObject speedsToSave() const;
 
+    Roles rolesHere() const; // those of roles_ that the mixer's layout has
+    void changeRoles(const QJsonObject &roles, bool setsSpeakerB);
+
     const Channel *channel(Row, int ch) const;
     void setWarning(Warning, const QString &text); // empty clears it
 
@@ -137,6 +156,8 @@ private:
 
     QJsonObject speeds_; // as saved; out of date for the current speed
     QJsonObject names_;  // by "<row>/<channel id>"
+    QJsonObject roles_;  // "<row>/<channel id>" by role, a pair's left channel
+    bool noSpeakerB_ = false; // adoption has taken the role away at this speed
     bool otherMixerRuns_ = false; // when we last looked
     bool unchecked_ = false; // it has run since the gains were last compared or read
     std::set<Speed> changed_; // whose mix the other mixer has replaced at the card

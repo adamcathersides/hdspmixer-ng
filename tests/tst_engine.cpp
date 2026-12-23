@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <utility>
@@ -170,6 +171,18 @@ bool sameState(const Mixer &a, const Mixer &b)
     });
 }
 
+// Main and Speaker B on the first two pairs, which are the same outputs at both
+// rates. Main plays playbacks 1, 2 and 4 at 0 dB; the last two exist at both rates.
+void monitored(Rig &rig)
+{
+    Engine &e = rig.start();
+    e.setRole(0, Role::Main);
+    e.setRole(1, Role::SpeakerB);
+    e.set(level(3, 0, Row::Playback), 1.0, 0);
+    e.set(pan(3, 0, Row::Playback), 0.25, 0);
+    rig.settle();
+}
+
 const QString kRunning = "The old hdspmixer is also running. Close it so the two don't "
                          "overwrite each other.";
 const QString kChanged = "The old hdspmixer has changed levels on the card. Press \"Read from "
@@ -301,16 +314,25 @@ private slots:
         edited.stop();
         QCOMPARE(edited.json()["speeds"].toObject().keys(), QStringList("single"));
 
-        // A monitor switch is no part of the mix.
+        // A monitor switch does not make it one.
         Rig monitor;
         monitor.reboot();
         monitor.start().set({ Kind::Dim }, 1, 0);
         QCOMPARE(monitor.engine->mixer().get({ Kind::Dim }), std::optional(1.0));
         monitor.stop();
         QVERIFY(!QFile::exists(monitor.file()));
+
+        // What is not saved with a mix gets into the file without it.
+        monitor.start().set({ Kind::Dim }, 1, 0);
+        monitor.engine->set({ Kind::DimLevel }, 0.5, 0);
+        monitor.engine->setRole(0, Role::Main);
+        monitor.stop();
+        QCOMPARE(monitor.json()["speeds"].toObject(), QJsonObject());
+        QCOMPARE(monitor.json()["monitor"].toObject(), (QJsonObject{ { "/master/dimLevel", 0.5 } }));
+        QCOMPARE(monitor.json()["roles"].toObject(), (QJsonObject{ { "main", "output/adat1.1" } }));
     }
 
-    void onlyMixControlsAreSaved()
+    void whatIsSavedWithTheMix()
     {
         Rig rig;
         rig.reboot(); // all gains are 0
@@ -324,15 +346,24 @@ private slots:
         }
         e.set(level(0), 0.5, 0);
         rig.stop();
-        QCOMPARE(rig.saved("single"), (QJsonObject{ { "/input/1/send/1/level", 0.5 } }));
+        QCOMPARE(rig.saved("single"), (QJsonObject{ { "/input/1/send/1/level", 0.5 }, { "/master/dim", 1 },
+                                                    { "/master/mono", 1 }, { "/master/speakerB", 1 } }));
+        QCOMPARE(rig.json()["monitor"].toObject(),
+                 (QJsonObject{ { "/master/dimLevel", 0 }, { "/talkback/level", 0 }, { "/group/fader/1", 0 },
+                               { "/group/mute/2", 0 }, { "/group/solo/4", 0 } }));
 
-        // Nor are they taken from a mix.
+        // Nor is anything else taken from there.
         rig.write(quoted("{'version':1,'speeds':{'single':{'/talkback/on':1,'/master/dim':1,"
-                         "'/input/1/mute':1}}}"));
+                         "'/master/dimLevel':0.5,'/input/1/mute':1}},"
+                         "'monitor':{'/talkback/on':1,'/master/mono':1,'/input/2/mute':1,"
+                         "'/master/dimLevel':0.2,'/group/solo/9':0,'x':1}}"));
         const Mixer &mixer = rig.start().mixer();
         QCOMPARE(mixer.get({ Kind::Mute }), std::optional(1.0));
         QCOMPARE(mixer.get({ Kind::Talkback }), std::optional(0.0));
-        QCOMPARE(mixer.get({ Kind::Dim }), std::optional(0.0));
+        QCOMPARE(mixer.get({ Kind::Dim }), std::optional(1.0));
+        QCOMPARE(mixer.get({ Kind::DimLevel }), std::optional(0.2));
+        QCOMPARE(mixer.get({ Kind::Mono }), std::optional(0.0));
+        QCOMPARE(mixer.get({ Kind::Mute, Row::Input, 1 }), std::optional(0.0));
     }
 
     void mixOfTheOtherMixerReplacesNoSavedOne()
@@ -491,6 +522,11 @@ private slots:
         QTest::newRow("other speed type") << quoted("{'version':1,'speeds':{'double':1}}");
         QTest::newRow("value type")
             << quoted("{'version':1,'speeds':{'single':{'/input/1/mute':'1'}}}");
+        QTest::newRow("roles type") << quoted("{'version':1,'roles':[]}");
+        QTest::newRow("role type") << quoted("{'version':1,'roles':{'main':1}}");
+        QTest::newRow("monitor type") << quoted("{'version':1,'monitor':1}");
+        QTest::newRow("monitor value type")
+            << quoted("{'version':1,'monitor':{'/master/dimLevel':true}}");
     }
 
     void badFileIsKeptAside()
@@ -1559,6 +1595,418 @@ private slots:
         QCOMPARE(rig.card.writes.size(), size_t(0));
         rig.stop();
         QVERIFY(!rig.json()["speeds"].toObject().contains("quad"));
+    }
+
+    // --- Roles and monitor switches
+
+    void rolesComeBack()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        QVERIFY(e.mixer().roles() == Roles{});
+        QSignalSpy signalled(&e, &Engine::rolesChanged);
+        e.setRole(0, Role::Main);
+        e.setRole(12, Role::Phones1);
+        e.setRole(2, Role::Phones4);
+        e.setRole(1, Role::SpeakerB);
+        e.setTalkInput(24);
+        QCOMPARE(signalled.count(), 5);
+        const Roles roles{ 0, 1, { 12, -1, -1, 2 }, 24 };
+        QVERIFY(e.mixer().roles() == roles);
+        // As they are, or of nothing that exists
+        e.setRole(0, Role::Main);
+        e.setRole(3, Role::None);
+        e.setTalkInput(24);
+        e.setRole(-1, Role::Main);
+        e.setRole(13, Role::Main);
+        e.setTalkInput(26);
+        QCOMPARE(signalled.count(), 5);
+        rig.stop();
+        QCOMPARE(rig.json()["roles"].toObject(),
+                 (QJsonObject{ { "main", "output/adat1.1" }, { "speakerB", "output/adat1.3" },
+                               { "phones1", "output/spdif.1" }, { "phones4", "output/adat1.5" },
+                               { "talkInput", "input/spdif.1" } }));
+
+        Engine &again = rig.start();
+        QVERIFY(again.mixer().roles() == roles);
+        again.setRole(1, Role::Main); // from pair 1, and no longer Speaker B
+        again.setRole(2, Role::None);
+        again.setTalkInput(-1);
+        QVERIFY(again.mixer().roles() == (Roles{ 1, -1, { 12, -1, -1, -1 }, -1 }));
+        rig.stop();
+        QVERIFY(rig.start().mixer().roles() == (Roles{ 1, -1, { 12, -1, -1, -1 }, -1 }));
+    }
+
+    void rolesAreHeardAtOnce()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set({ Kind::Dim }, 1, 0);
+        rig.settle();
+        QCOMPARE(rig.card.attempts, 0);
+        e.setRole(0, Role::Main);
+        rig.settle();
+        QCOMPARE(rig.card.gain(kPlayback, 0), 3277);
+        e.setRole(1, Role::SpeakerB);
+        rig.settle();
+        QCOMPARE(rig.card.gain(kPlayback + 2, 2), 0);
+    }
+
+    void monitorSwitchesComeBack()
+    {
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        for (Kind kind : { Kind::Dim, Kind::Mono, Kind::SpeakerB, Kind::Talkback })
+            e.set({ kind }, 1, 0);
+        e.set({ Kind::DimLevel }, 0.25, 0);
+        e.set({ Kind::TalkbackLevel }, 0.75, 0);
+        e.set({ Kind::MuteGroup, {}, 2 }, 0, 0);
+        const Mixer before = e.mixer();
+        const Mixer &after = rig.start().mixer();
+        QCOMPARE(after.get({ Kind::Talkback }), std::optional(0.0));
+        Mixer expected = before;
+        expected.set({ Kind::Talkback }, 0);
+        QVERIFY(sameState(after, expected));
+        QVERIFY(after.roles() == before.roles());
+    }
+
+    void rolesOfChannelsThatARateLacks()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.setRole(3, Role::Main); // adat1.7
+        e.setRole(0, Role::Phones1);
+        e.setTalkInput(7); // adat1.8
+        const Roles roles = e.mixer().roles();
+        rig.card.setSpeed(Speed::Double);
+        QVERIFY((e.mixer().roles() == Roles{ .phones = { 0, -1, -1, -1 } }));
+        e.setTalkInput(-1); // as it is
+        rig.card.setSpeed(Speed::Single);
+        QVERIFY(e.mixer().roles() == roles);
+        rig.card.setSpeed(Speed::Double);
+        rig.start();
+        rig.card.setSpeed(Speed::Single);
+        QVERIFY(rig.engine->mixer().roles() == roles);
+    }
+
+    // What the rest of the program keeps in the file is not lost either.
+    void planOneFile()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        const QJsonObject saved = rig.json();
+        QVERIFY(!saved.contains("roles"));
+        QVERIFY(!saved.contains("monitor"));
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings(), QStringList());
+        QVERIFY(e.mixer().roles() == Roles{});
+        rig.stop();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(rig.json(), saved);
+    }
+
+    void stockMixerAtStartWithSwitchesOn()
+    {
+        Rig rig;
+        monitored(rig);
+        for (Kind kind : { Kind::Dim, Kind::Mono, Kind::SpeakerB })
+            rig.engine->set({ kind }, 1, 0);
+        rig.settle();
+        rig.stop();
+        const QByteArray saved = Rig::read(rig.file());
+        const std::vector<int> atCard = rig.allGains();
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        QTest::qWait(700);
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QVERIFY(rig.showsTheCard());
+        QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(0.0));
+        QCOMPARE(e.mixer().roles().speakerB, -1);
+        rig.stop();
+        // The mix, its switches and the role still belong together.
+        QCOMPARE(Rig::read(rig.file()), saved);
+        rig.otherMixer = false;
+        rig.start();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(rig.allGains(), atCard);
+    }
+
+    void readFromCardWithSwitchesOn()
+    {
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        for (Kind kind : { Kind::Dim, Kind::Mono, Kind::SpeakerB })
+            e.set({ kind }, 1, 0);
+        rig.settle();
+        rig.card.writes.clear();
+        QSignalSpy reset(&e, &Engine::reset);
+        e.readFromCard();
+        QCOMPARE(reset.count(), 1);
+        for (Kind kind : { Kind::Dim, Kind::Mono, Kind::SpeakerB })
+            QCOMPARE(e.mixer().get({ kind }), std::optional(0.0));
+        QCOMPARE(e.mixer().roles().speakerB, -1);
+        QCOMPARE(e.mixer().roles().main, 0);
+        rig.settle();
+        QVERIFY(rig.showsTheCard());
+        rig.start();
+        QCOMPARE(e.mixer().roles().speakerB, -1);
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(rig.saved("single").value("noSpeakerB").toDouble(), 1.0);
+        QCOMPARE(rig.json()["roles"].toObject().value("speakerB").toString(), QStringLiteral("output/adat1.3"));
+
+        rig.engine->setRole(1, Role::SpeakerB); // the user wants it again
+        rig.stop();
+        QVERIFY(!rig.saved("single").contains("noSpeakerB"));
+        QCOMPARE(rig.start().mixer().roles().speakerB, 1);
+    }
+
+    // Each rate's mix has its own switches: those that are in the gains it took
+    // over must not count twice, and the others must not be missing.
+    void switchesStayWithTheirMix_data()
+    {
+        QTest::addColumn<QList<int>>("kinds");
+        QTest::addColumn<bool>("restart");
+        using enum Kind;
+        for (bool restart : { false, true }) {
+            const char *with = restart ? "with restarts" : "running";
+            QTest::addRow("dim, %s", with) << QList<int>{ int(Dim) } << restart;
+            QTest::addRow("mono, %s", with) << QList<int>{ int(Mono) } << restart;
+            QTest::addRow("B, %s", with) << QList<int>{ int(SpeakerB) } << restart;
+            QTest::addRow("all, %s", with)
+                << QList<int>{ int(Dim), int(Mono), int(SpeakerB) } << restart;
+        }
+    }
+    void switchesStayWithTheirMix()
+    {
+        QFETCH(QList<int>, kinds);
+        QFETCH(bool, restart);
+        Rig rig;
+        monitored(rig);
+        for (int kind : kinds)
+            rig.engine->set({ Kind(kind) }, 1, 0);
+        rig.settle();
+        const Mixer single = rig.engine->mixer();
+        rig.card.writes.clear();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QVERIFY(rig.showsTheCard());
+        const Mixer twice = rig.engine->mixer();
+        for (int kind : kinds)
+            QCOMPARE(twice.get({ Kind(kind) }), std::optional(0.0));
+        QCOMPARE(twice.roles().speakerB, kinds.contains(int(Kind::SpeakerB)) ? -1 : 1);
+
+        for (int i = 0; i < 2; ++i) {
+            for (const auto &[speed, mixer] : { std::pair(Speed::Single, &single), std::pair(Speed::Double, &twice) }) {
+                if (restart) {
+                    rig.start(); // at the old rate
+                    QCOMPARE(rig.card.writes.size(), size_t(0));
+                    if (i == 1)
+                        rig.stop(); // and the rate changes meanwhile
+                }
+                rig.card.writes.clear();
+                rig.card.setSpeed(speed);
+                if (!rig.engine)
+                    rig.start();
+                rig.settle();
+                QVERIFY(sameState(rig.engine->mixer(), *mixer));
+                QVERIFY(rig.engine->mixer().roles() == mixer->roles());
+                std::map<std::pair<int, int>, int> wanted; // 0 for what the layout lacks
+                for (const GainWrite &g : mixer->gains())
+                    wanted[{ g.src, g.dst }] = g.value;
+                for (const GainWrite &w : rig.card.writes)
+                    QCOMPARE(w.value, (wanted[{ w.src, w.dst }]));
+                QVERIFY(rig.showsTheCard());
+            }
+        }
+    }
+
+    // Both rates have a mix, and dim is on for both.
+    void dimHoldsAcrossRates()
+    {
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        rig.card.setSpeed(Speed::Double);
+        e.set(level(0, 0, Row::Playback), 0.9, 0);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        e.set({ Kind::Dim }, 1, 0);
+        rig.settle();
+        rig.card.writes.clear();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(1.0));
+        int toMain = 0;
+        for (const GainWrite &w : rig.card.writes) {
+            if (w.dst > 1)
+                continue;
+            ++toMain;
+            QVERIFY(w.value <= 3277);
+        }
+        QVERIFY(toMain > 0);
+        QVERIFY(rig.showsTheCard());
+    }
+
+    void switchesSetAtTheOtherRate_data()
+    {
+        QTest::addColumn<bool>("restart");
+        QTest::newRow("running") << false;
+        QTest::newRow("with restarts") << true;
+    }
+    void switchesSetAtTheOtherRate()
+    {
+        QFETCH(bool, restart);
+        for (Kind kind : { Kind::Dim, Kind::Mono, Kind::SpeakerB }) {
+            Rig rig;
+            monitored(rig);
+            const auto change = [&](Speed speed) {
+                rig.card.setSpeed(speed);
+                rig.settle();
+                if (restart)
+                    rig.start();
+            };
+            rig.engine->set({ kind }, 1, 0);
+            rig.settle();
+            change(Speed::Double);
+            QCOMPARE(rig.engine->mixer().get({ kind }), std::optional(0.0));
+            rig.engine->set({ kind }, 1, 0);
+            change(Speed::Single);
+            QCOMPARE(rig.engine->mixer().get({ kind }), std::optional(1.0));
+            change(Speed::Double);
+            QCOMPARE(rig.engine->mixer().get({ kind }), std::optional(1.0));
+            rig.engine->set({ kind }, 0, 0);
+            change(Speed::Single);
+            QCOMPARE(rig.engine->mixer().get({ kind }), std::optional(0.0));
+            rig.engine->set({ kind }, 1, 0);
+            change(Speed::Double);
+            QCOMPARE(rig.engine->mixer().get({ kind }), std::optional(1.0));
+        }
+    }
+
+    void speakerBRoleSetAtTheOtherRate()
+    {
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        e.set({ Kind::SpeakerB }, 1, 0);
+        rig.settle();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(e.mixer().roles().speakerB, -1);
+        e.setRole(1, Role::None); // as it is, so the other rate keeps it
+        rig.card.setSpeed(Speed::Single);
+        QCOMPARE(e.mixer().roles().speakerB, 1);
+        e.setRole(4, Role::SpeakerB); // pair 2 at the other rate
+        rig.card.setSpeed(Speed::Double);
+        QCOMPARE(e.mixer().roles().speakerB, 2);
+        e.readFromCard(); // before anything is sent, so that pair still plays
+        QCOMPARE(e.mixer().roles().speakerB, -1);
+        e.setRole(2, Role::Phones1); // a pair has one role, at every rate
+        rig.card.setSpeed(Speed::Single);
+        QCOMPARE(e.mixer().roles().speakerB, -1);
+        QCOMPARE(e.mixer().roles().phones[0], 4);
+    }
+
+    void talkbackCarriesOver()
+    {
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        e.set({ Kind::Talkback }, 1, 0);
+        e.set({ Kind::DimLevel }, 0.2, 0);
+        e.set({ Kind::FaderGroup, {}, 1 }, 0, 0);
+        rig.settle();
+        rig.card.setNoLayout(true);
+        rig.card.setNoLayout(false);
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(e.mixer().get({ Kind::Talkback }), std::optional(1.0));
+        QCOMPARE(e.mixer().get({ Kind::DimLevel }), std::optional(0.2));
+        QCOMPARE(e.mixer().get({ Kind::FaderGroup, {}, 1 }), std::optional(0.0));
+        QVERIFY(rig.showsTheCard());
+    }
+
+    // Else talking would put a mix in the file that was deliberately not saved.
+    void talkbackSavesNothing()
+    {
+        Rig rig;
+        monitored(rig);
+        rig.stop();
+        const QByteArray saved = Rig::read(rig.file());
+        rig.card.poke(5, 0, 77);
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        e.set({ Kind::Talkback }, 1, 0);
+        e.set({ Kind::Talkback }, 0, 0);
+        rig.stop();
+        QCOMPARE(Rig::read(rig.file()), saved);
+    }
+
+    void lostAndFoundWhileDimmed_data()
+    {
+        QTest::addColumn<bool>("otherSpeed");
+        QTest::newRow("same rate") << false;
+        QTest::newRow("another rate") << true;
+    }
+    void lostAndFoundWhileDimmed()
+    {
+        QFETCH(bool, otherSpeed);
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        rig.card.setSpeed(Speed::Double); // so that both rates have a mix
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        e.set({ Kind::Dim }, 1, 0);
+        rig.settle();
+        rig.card.setPresent(false);
+        if (otherSpeed) {
+            const QSignalBlocker quiet(rig.card);
+            rig.card.setSpeed(Speed::Double);
+        }
+        rig.card.writes.clear();
+        rig.card.setPresent(true);
+        rig.settle();
+        QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(1.0));
+        int toMain = 0;
+        for (const GainWrite &w : rig.card.writes) {
+            toMain += w.dst <= 1;
+            QVERIFY(w.dst > 1 || w.value <= 3277);
+        }
+        QVERIFY(toMain > 0);
+        QVERIFY(rig.showsTheCard());
+    }
+
+    // The mix in memory is what counts then.
+    void dimSurvivesAFailedSave()
+    {
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        QVERIFY(e.savePending());
+        QVERIFY(QFile::remove(rig.file()));
+        QVERIFY(QDir().mkdir(rig.file()));
+        e.set({ Kind::Dim }, 1, 0);
+        rig.settle();
+        const Mixer single = e.mixer();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(0.0));
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QVERIFY(sameState(e.mixer(), single));
+        QCOMPARE(rig.card.gain(kPlayback, 0), 3277);
+        QVERIFY(QDir().rmdir(rig.file()));
+        QVERIFY(e.savePending());
+        QCOMPARE(rig.saved("single")["/master/dim"].toDouble(), 1.0);
     }
 
     // --- Losing the card

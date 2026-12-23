@@ -29,6 +29,11 @@ bool isObjectOf(const QJsonValue &value, Test test)
     return std::all_of(object.begin(), object.end(), test);
 }
 
+bool isText(const QJsonValue &value)
+{
+    return value.isString();
+}
+
 bool isLevel(const QJsonValue &value)
 {
     return value.isDouble() && std::isfinite(value.toDouble());
@@ -39,8 +44,9 @@ bool isGood(const QJsonObject &state)
 {
     const QJsonValue version = state[QLatin1String("version")];
     return version.isDouble() && version.toDouble() == kVersion
-        && isObjectOf(state[QLatin1String("names")],
-                      [](const QJsonValue &name) { return name.isString(); })
+        && isObjectOf(state[QLatin1String("names")], isText)
+        && isObjectOf(state[QLatin1String("roles")], isText)
+        && isObjectOf(state[QLatin1String("monitor")], isLevel)
         && isObjectOf(state[QLatin1String("speeds")], [](const QJsonValue &speed) {
                return speed.isObject() && isObjectOf(speed, isLevel);
            });

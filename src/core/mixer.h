@@ -94,7 +94,9 @@ public:
     // Replaces the mix with what the card plays now. read gives the hardware value
     // of a crosspoint. So that gains gives the same, dim, mono, speaker B and
     // talkback go off, and speaker B loses its role unless its pair is silent. The
-    // other roles, the levels and the group switches stay.
+    // other roles, the levels and the group switches stay. A send whose sides add
+    // up to more than kMaxLevel gets quieter, never louder; of what gains gives,
+    // that can only be the talk input's to the phones during talkback.
     void adopt(const std::function<int(int src, int dst)> &read);
 
     // Every control with its value, those of the mix first.

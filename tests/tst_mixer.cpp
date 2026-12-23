@@ -914,6 +914,12 @@ private slots:
         m.set({ Dim }, 1.0);
         QCOMPARE(gain(m, 0, 2), 1638);
         QCOMPARE(gain(m, 1, 3), 3277);
+        m.set({ Dim }, 0.0);
+        m.set({ Talkback }, 1.0); // dims it, too
+        QCOMPARE(gain(m, 0, 2), 1638);
+        QCOMPARE(gain(m, 1, 3), 3277);
+        m.set({ Talkback }, 0.0);
+        m.set({ Dim }, 1.0);
         m.set({ Mono }, 1.0);
         QCOMPARE(gain(m, 0, 2), 819);
         QCOMPARE(gain(m, 0, 3), 1638);
@@ -1052,6 +1058,23 @@ private slots:
         if (playingB)
             expected.speakerB = -1;
         QVERIFY(m.roles() == expected);
+    }
+
+    // One send cannot hold what talkback and the strip's own send make together.
+    void adoptLimitsTheTalkInput()
+    {
+        Mixer m = monitorMixer();
+        m.set({ SendLevel, Input, 25, 12 }, 2.0);
+        m.set({ SendPan, Input, 25, 12 }, 0.0);
+        m.set({ Talkback }, 1.0);
+        const Matrix card = matrix(m);
+        QCOMPARE(gain(m, 25, 24), 65535);
+        QCOMPARE(gain(m, 25, 25), 32768);
+        m.adopt([&](int src, int dst) { return card.at({ src, dst }); });
+        for (const auto &[cell, value] : matrix(m))
+            QVERIFY(value <= card.at(cell) + 1);
+        QVERIFY(std::abs(gain(m, 25, 24) - 43690) <= 1);
+        QVERIFY(std::abs(gain(m, 25, 25) - 21845) <= 1);
     }
 
     // One side of one source is enough to be heard.
