@@ -324,7 +324,9 @@ void Engine::rememberGesture(const ParamId &id, int origin, qint64 edit)
 {
     if (edit == 0)
         return;
-    std::erase_if(gestures_, [&](const Gesture &g) { return g.origin == origin; });
+    std::erase_if(gestures_, [&](const Gesture &g) {
+        return g.origin == origin && g.edit == edit && g.id == id;
+    });
     if (gestures_.size() == kMaxGestures)
         gestures_.erase(gestures_.begin());
     gestures_.push_back({ origin, edit, id, *mixer_.get(id) });

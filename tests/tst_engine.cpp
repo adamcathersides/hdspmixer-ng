@@ -2991,6 +2991,50 @@ private slots:
         QVERIFY(std::abs(std::max(travel(other) - first, travel(linked) - second) - 0.05) < 1e-9);
     }
 
+    // Another edit of the same client does not make it forget the drag.
+    void otherEditDuringAGroupDrag()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(1), 0.01, 1);
+        e.storeSnapshot(0); // the held one is off
+        e.set(level(0), 1.0, 1);
+        for (int ch : { 0, 1 })
+            e.setGroupMember(GroupKind::Fader, 0, Row::Input, ch, true);
+        double hand = levelToPos(1.0) - 0.01;
+        e.set(level(0), posToLevel(hand), 1, 5);
+        e.recallSnapshot(0);
+        e.set(level(7), 0.5, 1, 6);
+        for (double step : { 0.01, -0.01, 0.02 }) {
+            const double before = levelToPos(*e.mixer().get(level(1)));
+            hand += step;
+            e.set(level(0), posToLevel(hand), 1, 5);
+            QVERIFY(std::abs(levelToPos(*e.mixer().get(level(1))) - before) <= std::abs(step) + 1e-9);
+        }
+    }
+
+    void twoGroupDragsOfOneClient()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        for (int ch : { 0, 1, 2 }) {
+            e.set(level(ch), 0.5, 1);
+            e.setGroupMember(GroupKind::Fader, 0, Row::Input, ch, true);
+        }
+        double hands[] = { levelToPos(0.5), levelToPos(0.5) };
+        for (int ch : { 0, 1 }) // pressed, but not moved yet
+            e.set(level(ch), 0.5, 1, 5 + ch);
+        // Away from each other, by 0.01 a message
+        for (int i = 0; i < 40; ++i) {
+            const int ch = i % 2;
+            const double before = levelToPos(*e.mixer().get(level(2)));
+            hands[ch] += ch == 0 ? 0.01 : -0.01;
+            e.set(level(ch), posToLevel(hands[ch]), 1, 5 + ch);
+            const double moved = std::abs(levelToPos(*e.mixer().get(level(2))) - before);
+            QVERIFY2(moved <= 0.01 + 1e-9, qPrintable(QString("message %1: %2").arg(i).arg(moved)));
+        }
+    }
+
     // --- Snapshots
 
     void recallGivesExactlyWhatWasStored()

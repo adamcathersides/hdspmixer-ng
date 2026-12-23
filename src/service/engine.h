@@ -85,7 +85,8 @@ public:
     // Edits of one gesture have the same number, not 0, and are undone together.
     // Only set moves the groups, and only if it changes the control itself. If
     // something else has moved the control during the gesture, the next set moves it
-    // alone: the others are not to make the jump back to the hand.
+    // alone: the others are not to make the jump back to the hand. Without a number
+    // there is no telling, and they do make it.
     void set(const ParamId &, double value, int origin, qint64 edit = 0);
     void setCell(Row, int ch, int outCh, double gain, int origin, qint64 edit = 0);
     void restoreSend(Row, int ch, int pair, const SendState &, int origin, qint64 edit = 0);
@@ -233,14 +234,14 @@ private:
     QElapsedTimer clock_;                  // for the history
     qint64 recalls_ = 0;
     GroupBalance balance_;
-    // The last gesture of an origin, and the value it gave its control.
+    // A gesture's control, and the value it gave that last.
     struct Gesture {
         int origin;
         qint64 edit;
         ParamId id;
         double value;
     };
-    std::vector<Gesture> gestures_; // the latest at the back
+    std::vector<Gesture> gestures_; // the latest used at the back
 
     bool noSpeakerB_ = false; // adoption has taken the role away at this speed
     bool otherMixerRuns_ = false; // when we last looked
