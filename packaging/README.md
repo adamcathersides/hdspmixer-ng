@@ -39,7 +39,8 @@ build tools, it installs the package, starts the window and the service with a s
 card, and removes the package again. The package is then in `dist/`, and a picture of
 the window on each system in `dist/pictures/`.
 
-`build` or `check` as a second argument does only that half. `HDSPMIXER_DOCKER_RUN`
+`build` or `check` as a second argument does only that half, and an image after `check`,
+such as `ubuntu:26.04`, checks on that system only. `HDSPMIXER_DOCKER_RUN`
 is the command to run containers with, for example
 `"docker run --rm -i --init --memory 4g --cpus 4"`.
 

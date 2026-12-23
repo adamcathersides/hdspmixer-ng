@@ -3,9 +3,10 @@
 # Builds a package in a container, tries it in a fresh one of each system that it
 # is for, and puts it in dist/. Needs only Docker.
 #
-#   packaging/build.sh fedora|deb|arch [build|check]
+#   packaging/build.sh fedora|deb|arch [build|check [IMAGE]]
 #   packaging/build.sh --version      prints the version in CMakeLists.txt
 #
+# With IMAGE it checks on that one of the target's systems only.
 # With "build" or "check" it does only that half; the first leaves its result in
 # build/package-TARGET for the second.
 # HDSPMIXER_DOCKER_RUN: the command that runs a container with the source tree on
@@ -28,6 +29,10 @@ case $target in
 esac
 stage=${2:-all}
 case $stage in all | build | check) ;; *) echo "Not a stage: $stage" >&2; exit 2 ;; esac
+if [[ -n ${3:-} ]]; then
+    [[ " ${check_images[*]} " == *" $3 "* ]] || { echo "Not a system of $target: $3" >&2; exit 2; }
+    check_images=("$3")
+fi
 read -ra docker <<<"${HDSPMIXER_DOCKER_RUN:-docker run --rm -i --init}"
 built=$root/build/package-$target
 
