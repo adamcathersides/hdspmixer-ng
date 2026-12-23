@@ -977,7 +977,6 @@ private slots:
             return gains;
         };
         const std::vector<int> before = atCard();
-        e.set(level(9), 0.4, 0); // not sent yet, so the card does not have it
         e.readFromCard();
         rig.settle();
         QTest::qWait(1200); // longer than any retry
@@ -1904,7 +1903,9 @@ private slots:
         e.setRole(4, Role::SpeakerB); // pair 2 at the other rate
         rig.card.setSpeed(Speed::Double);
         QCOMPARE(e.mixer().roles().speakerB, 2);
-        e.readFromCard(); // before anything is sent, so that pair still plays
+        rig.settle();
+        rig.card.poke(kPlayback + 9, 9, kUnity); // so that this pair plays
+        e.readFromCard();
         QCOMPARE(e.mixer().roles().speakerB, -1);
         e.setRole(2, Role::Phones1); // a pair has one role, at every rate
         rig.card.setSpeed(Speed::Single);
@@ -1924,11 +1925,12 @@ private slots:
         e.set({ Kind::DimLevel }, 0.2, 0);
         e.set({ Kind::FaderGroup, {}, 1 }, 0, 0);
         rig.settle();
-        rig.card.setNoLayout(true);
-        rig.card.setNoLayout(false);
         rig.card.setSpeed(Speed::Double);
         rig.settle();
         QCOMPARE(e.mixer().get({ Kind::Talkback }), std::optional(1.0));
+        rig.card.setNoLayout(true);
+        rig.card.setNoLayout(false);
+        rig.settle();
         QCOMPARE(e.mixer().get({ Kind::DimLevel }), std::optional(0.2));
         QCOMPARE(e.mixer().get({ Kind::FaderGroup, {}, 1 }), std::optional(0.0));
         QVERIFY(rig.showsTheCard());
@@ -1948,6 +1950,165 @@ private slots:
         e.set({ Kind::Talkback }, 0, 0);
         rig.stop();
         QCOMPARE(Rig::read(rig.file()), saved);
+    }
+
+    // The gains of talkback are no mix, so they must be gone before a rate takes
+    // over what the card plays.
+    void talkbackEndsBeforeAdoption_data()
+    {
+        QTest::addColumn<QString>("what");
+        QTest::newRow("first visit") << "visit";
+        QTest::newRow("by way of a rate without a layout") << "no layout";
+        QTest::newRow("read from card") << "read";
+        QTest::newRow("read from card, reading fails") << "read fails";
+        QTest::newRow("in the same pass") << "same pass";
+    }
+    void talkbackEndsBeforeAdoption()
+    {
+        QFETCH(QString, what);
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        e.setRole(12, Role::Phones1);
+        e.setTalkInput(25); // exists at both rates, as source 25
+        rig.settle();
+        const Mixer single = e.mixer();
+        const std::vector<int> quiet = rig.allGains();
+        e.set({ Kind::Talkback }, 1, 0);
+        if (what != "same pass") {
+            rig.settle();
+            QCOMPARE(rig.card.gain(25, 24), kUnity);
+            QCOMPARE(rig.card.gain(kPlayback + 1, 1), 3277);
+        }
+        rig.card.writes.clear();
+        QSignalSpy reset(&e, &Engine::reset);
+        std::vector<Change> changes;
+        connect(&e, &Engine::changed, this,
+                [&](const std::vector<Change> &c) { changes.insert(changes.end(), c.begin(), c.end()); });
+
+        if (what.startsWith("read")) {
+            const bool fails = what == "read fails";
+            rig.card.failSource = fails ? 40 : -1; // one that is not written
+            e.readFromCard();
+            QCOMPARE(reset.count(), fails ? 0 : 1);
+            QCOMPARE(changes.size(), size_t(fails ? 1 : 0));
+            if (fails) {
+                QVERIFY(changes[0].id == ParamId{ Kind::Talkback });
+                QCOMPARE(changes[0].value, 0.0);
+            }
+            rig.card.failSource = -1;
+            QTRY_COMPARE_WITH_TIMEOUT(reset.count(), 1, 3000);
+        } else {
+            if (what == "no layout") {
+                rig.card.setNoLayout(true);
+                const QSignalBlocker quiet(rig.card); // straight to the other rate
+                rig.card.noLayout = false;
+            }
+            rig.card.setSpeed(Speed::Double);
+        }
+        rig.settle();
+        QCOMPARE(e.mixer().get({ Kind::Talkback }), std::optional(0.0));
+        QCOMPARE(rig.allGains(), quiet);
+        QVERIFY(rig.showsTheCard());
+        // Only what talkback had changed, and that as it was
+        for (const GainWrite &w : rig.card.writes) {
+            QVERIFY(w.dst <= 1 || (w.src == 25 && (w.dst == 24 || w.dst == 25)));
+            QCOMPARE(w.value, quiet[size_t(w.src * 26 + w.dst)]);
+        }
+        QCOMPARE(rig.card.writes.empty(), what == "same pass");
+        e.set({ Kind::Talkback }, 0, 0); // the button is released
+        rig.settle();
+        QCOMPARE(rig.allGains(), quiet);
+
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QVERIFY(what.startsWith("read") || sameState(e.mixer(), single));
+        QCOMPARE(rig.allGains(), quiet);
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QVERIFY(rig.showsTheCard());
+        for (const GainWrite &g : e.mixer().gains())
+            QCOMPARE(g.value, quiet[size_t(g.src * 26 + g.dst)]);
+    }
+
+    void lastEditIsAdopted_data()
+    {
+        QTest::addColumn<bool>("rate");
+        QTest::newRow("first visit") << true;
+        QTest::newRow("read from card") << false;
+    }
+    void lastEditIsAdopted()
+    {
+        QFETCH(bool, rate);
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        rig.card.writes.clear();
+        e.set(level(1, 5), 0.5, 0); // source 1, strip 1 at the other rate
+        e.set({ Kind::Dim }, 1, 0);
+        if (rate)
+            rig.card.setSpeed(Speed::Double);
+        else
+            e.readFromCard();
+        rig.settle();
+        QCOMPARE(rig.card.gain(1, 11), kUnity / 2);
+        QCOMPARE(rig.card.gain(kPlayback, 0), 3277);
+        QCOMPARE(rig.card.writes.size(), size_t(5)); // four of them for dim
+        QVERIFY(rig.showsTheCard());
+        QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(0.0));
+        if (rate) // hardware output 11 is on pair 4 there
+            QCOMPARE(e.mixer().get(level(0, 3)), std::optional(0.5));
+    }
+
+    // The card may hold something else than we know, so nothing is sent first.
+    void adoptionWritesNothingUnlessInSync_data()
+    {
+        QTest::addColumn<QString>("why");
+        QTest::addColumn<bool>("rate");
+        for (const char *why : { "old mixer runs", "old mixer has just started",
+                                 "old mixer has just ended", "old mixer changed levels",
+                                 "writes fail" }) {
+            QTest::addRow("%s, first visit", why) << QString(why) << true;
+            QTest::addRow("%s, read from card", why) << QString(why) << false;
+        }
+    }
+    void adoptionWritesNothingUnlessInSync()
+    {
+        QFETCH(QString, why);
+        QFETCH(bool, rate);
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        e.setRole(12, Role::Phones1);
+        e.setTalkInput(25);
+        e.set({ Kind::Talkback }, 1, 0);
+        rig.settle();
+        if (why == "old mixer runs" || why == "old mixer has just ended"
+            || why == "old mixer changed levels")
+            rig.setOtherMixer(true);
+        if (why == "old mixer has just started")
+            rig.otherMixer = true;
+        if (why == "old mixer has just ended")
+            rig.otherMixer = false;
+        if (why == "old mixer changed levels") {
+            rig.card.poke(kPlayback, 0, 100);
+            rig.setOtherMixer(false);
+            QCOMPARE(e.warnings(), QStringList(kChanged));
+        }
+        rig.card.failWrites(why == "writes fail");
+        const std::vector<int> before = rig.allGains();
+        e.set(level(1, 5), 0.5, 0);
+        rig.card.writes.clear();
+        if (rate)
+            rig.card.setSpeed(Speed::Double);
+        else
+            e.readFromCard();
+        rig.card.failWrites(false);
+        QTest::qWait(why == "writes fail" ? 1200 : 100); // longer than any retry
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(rig.allGains(), before);
+        QVERIFY(rig.showsTheCard());
+        QCOMPARE(e.mixer().get({ Kind::Talkback }), std::optional(0.0));
     }
 
     void lostAndFoundWhileDimmed_data()

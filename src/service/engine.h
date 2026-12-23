@@ -56,7 +56,9 @@ public:
     //
     // Dim, mono, the Speaker B switch, and whether adoption has taken Speaker B's
     // role away belong to each speed's mix: what is adopted has them in its gains
-    // already. Talkback carries over to another speed, but is off after a start.
+    // already. Talkback carries over to a speed with a mix, but is off after a start.
+    // It ends before gains are adopted. If we know what the card holds, that and all
+    // other pending changes are sent first; else what is there is adopted as it is.
     void start();
 
     // Has no strips while the card runs at a speed without a layout.
@@ -114,7 +116,9 @@ private:
     std::optional<bool> cardWasChanged();
     void showChangedLevels();
 
+    std::vector<Change> prepareAdoption(); // returns what became of talkback
     void changeSpeed(bool gainsLost);
+    bool hasSavedMix() const; // for the card's present speed
     void enterSpeed(bool mayRestore, bool silenceRest);
     struct CardGains {
         std::vector<GainWrite> values;

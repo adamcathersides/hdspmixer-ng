@@ -419,9 +419,23 @@ void Engine::readFromCard()
 {
     if (!cardPresent_)
         return;
+    lookForOtherMixer();
+    const std::vector<Change> talkback = prepareAdoption();
     sync_ = Sync::Adopt;
     if (syncWithCard())
         emit reset();
+    else if (!talkback.empty())
+        emit changed(talkback, 0);
+}
+
+// Another mixer must have been looked for. If it has changed something, what we
+// would send could be louder than what the card plays.
+std::vector<Change> Engine::prepareAdoption()
+{
+    const std::vector<Change> talkback = mixer_.set({ Kind::Talkback }, 0.0);
+    if (!otherMixerRuns_ && !unchecked_ && !changed_.contains(speed_))
+        flush(); // only if the card is there and in sync
+    return talkback;
 }
 
 QStringList Engine::warnings() const
@@ -502,12 +516,20 @@ void Engine::changeSpeed(bool gainsLost)
         speeds_ = speedsToSave();
         scheduleSave();
     }
+    if (!mayRestore || !hasSavedMix())
+        prepareAdoption();
     if (dirty_ && (hadMix || !mayRestore))
         save();
     if (!mayRestore)
         keepPrevious_ = true; // the mix that is not restored now
     // What is silenced must be in the file, or it could be lost.
     enterSpeed(mayRestore, mayRestore && hadMix && !dirty_ && !otherMixerRuns_);
+}
+
+bool Engine::hasSavedMix() const
+{
+    return layoutFor(card_.type(), card_.speed(), card_.expansion())
+        && speeds_.value(speedKey(card_.speed())).isObject();
 }
 
 // Makes the mixer for the card's present speed, with its saved mix if there is
@@ -517,17 +539,16 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest)
     speed_ = card_.speed();
     expansion_ = card_.expansion();
     const std::optional<Layout> layout = layoutFor(card_.type(), speed_, expansion_);
-    const QJsonValue saved = speeds_.value(speedKey(speed_));
 
     const Mixer previous = std::exchange(mixer_, Mixer(layout.value_or(Layout{})));
     for (const Change &control : previous.all())
         if (!isMixControl(control.id.kind))
             mixer_.set(control.id, control.value);
-    haveMix_ = layout && mayRestore && saved.isObject();
+    haveMix_ = mayRestore && hasSavedMix();
     sync_ = haveMix_ ? Sync::Restore : Sync::Adopt;
     noSpeakerB_ = false;
     if (haveMix_) {
-        const QJsonObject mix = saved.toObject();
+        const QJsonObject mix = speeds_.value(speedKey(speed_)).toObject();
         restore(mixer_, mix);
         for (Kind kind : kSwitches)
             mixer_.set({ kind }, mix[pathOf({ kind })].toDouble());
