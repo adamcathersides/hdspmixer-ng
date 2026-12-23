@@ -327,6 +327,7 @@ int main(int argc, char *argv[])
     parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
     parser.addOption({ "settings", "Show the settings page." });
+    parser.addOption({ "osc", "With OSC: ask, on, or fail, at the end of the settings page.", "what" });
     parser.addOption({ "login", "With the question about starting at login: ask, fail, or on without it.", "what" });
     parser.addOption({ "over", "With over lights." });
     parser.addOption({ "still", "Meters that stand still, for pictures to compare." });
@@ -460,6 +461,23 @@ int main(int argc, char *argv[])
     }
     if (parser.isSet("settings"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
+    if (const QString osc = parser.value("osc"); !osc.isEmpty()) {
+        QQuickItem *const part = findItem(window.contentItem(), QStringLiteral("oscSetting"));
+        if (osc == "ask") {
+            QMetaObject::invokeMethod(part, "choose");
+        } else {
+            client.osc()->allow(QStringLiteral("192.0.2.7"));
+            client.osc()->setFeedbackPort(QStringLiteral("192.0.2.7"), 9000);
+            client.osc()->listenOn(osc == "fail" ? QStringLiteral("wlan0") : QStringLiteral("eth0"),
+                                   osc == "fail" ? QStringLiteral("192.0.2.0/24") : QStringLiteral("127.0.0.0/8"));
+            wait(300);
+            if (osc == "on")
+                rig.sayOsc(QStringLiteral("127.0.0.9"));
+        }
+        wait(600);
+        QMetaObject::invokeMethod(part, "unfolded");
+        wait(300);
+    }
     for (const QString &row : parser.values("fold"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("mixer")), "toggleRow",
                                   Q_ARG(int, row.toInt() - 1));

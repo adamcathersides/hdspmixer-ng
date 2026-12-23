@@ -63,6 +63,12 @@ constexpr Named<MidiLearnEvent::How> kLearnStates[] = {
     { MidiLearnEvent::Cancelled, u"cancelled" }, { MidiLearnEvent::TimedOut, u"timedOut" },
     { MidiLearnEvent::Busy, u"busy" },
 };
+constexpr Named<OscEvent::State> kOscStates[] = {
+    { OscEvent::Off, u"off" },
+    { OscEvent::Listening, u"listening" },
+    { OscEvent::Waiting, u"waiting" },
+    { OscEvent::Failed, u"failed" },
+};
 
 template<typename T, size_t N>
 QString nameOf(const Named<T> (&table)[N], T value)
@@ -372,6 +378,41 @@ QJsonObject toJson(const MidiLearnEvent &event)
     return json;
 }
 
+// --- OSC
+
+QJsonObject toJson(const OscEvent &osc)
+{
+    QJsonArray strangers, choices;
+    for (const QHostAddress &stranger : osc.strangers)
+        strangers.append(stranger.toString());
+    for (const NetworkChoice &choice : osc.choices)
+        choices.append(QJsonObject{ { "interface", choice.interface }, { "network", choice.network },
+                                    { "address", choice.address.toString() }, { "loopback", choice.loopback } });
+    QJsonObject json = toJson(osc.settings);
+    json["state"] = nameOf(kOscStates, osc.state);
+    json["at"] = osc.at;
+    json["problem"] = osc.problem;
+    json["heard"] = osc.heard;
+    json["strangers"] = strangers;
+    json["choices"] = choices;
+    return json;
+}
+
+std::optional<OscEvent> toOsc(const QJsonValue &json)
+{
+    const auto state = valueOf(kOscStates, json["state"].toString());
+    if (!state || !json["strangers"].isArray() || !json["choices"].isArray())
+        return std::nullopt;
+    OscEvent osc{ oscFromJson(json.toObject()), *state, json["at"].toString(), json["problem"].toString(),
+                  json["heard"].toBool(), {}, {} };
+    for (const QJsonValue &stranger : json["strangers"].toArray())
+        osc.strangers.emplace_back(stranger.toString());
+    for (const QJsonValue &choice : json["choices"].toArray())
+        osc.choices.push_back({ choice["interface"].toString(), choice["network"].toString(),
+                                QHostAddress(choice["address"].toString()), choice["loopback"].toBool() });
+    return osc;
+}
+
 std::optional<MidiLearnEvent> toMidiLearn(const QJsonObject &json)
 {
     const auto target = toTarget(json["p"]);
@@ -454,7 +495,8 @@ QJsonObject toJson(const State &state)
              { "groups", toJson(state.groups) },
              { "snapshots", toJson(state.snapshots) },
              { "history", toJson(state.history) },
-             { "midi", toJson(state.midi) } };
+             { "midi", toJson(state.midi) },
+             { "osc", toJson(state.osc) } };
 }
 
 bool sameChannels(const QJsonValue &json, const std::vector<Channel> &channels)
@@ -481,7 +523,8 @@ std::optional<State> toState(const QJsonObject &json)
     const auto snapshots = toSnapshots(json["snapshots"]);
     const auto history = toHistory(json["history"]);
     const auto midi = toMidi(json["midi"]);
-    if (!roles || !groups || !snapshots || !history || !midi)
+    const auto osc = toOsc(json["osc"]);
+    if (!roles || !groups || !snapshots || !history || !midi || !osc)
         return std::nullopt;
 
     State state{};
@@ -495,6 +538,7 @@ std::optional<State> toState(const QJsonObject &json)
     state.snapshots = *snapshots;
     state.history = *history;
     state.midi = *midi;
+    state.osc = *osc;
 
     if (!card["type"].isUndefined()) {
         const QJsonValue expansion = card["expansion"];
@@ -596,7 +640,8 @@ bool needsLayout(const Request &request)
         && !std::holds_alternative<MidiCancel>(request)
         && !std::holds_alternative<MidiEdit>(request)
         && !std::holds_alternative<MidiRemove>(request)
-        && !std::holds_alternative<MidiFeedbackSwitch>(request);
+        && !std::holds_alternative<MidiFeedbackSwitch>(request)
+        && !std::holds_alternative<SetOsc>(request) && !std::holds_alternative<GetOsc>(request);
 }
 
 QByteArray buildRequest(const Request &request, Numbers numbers)
@@ -673,6 +718,8 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
             [](const MidiFeedbackSwitch &m) {
                 return QJsonObject{ { "t", "midiFeedback" }, { "device", m.device }, { "on", m.on } };
             },
+            [](const SetOsc &m) { return withType("setOsc", toJson(m.settings)); },
+            [](const GetOsc &) { return QJsonObject{ { "t", "getOsc" } }; },
         },
         request);
     if (numbers.n > 0)
@@ -793,6 +840,13 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
         const QString device = json["device"].toString();
         if (isMidiName(device) && json["on"].isBool())
             return MidiFeedbackSwitch{ device, json["on"].toBool() };
+    } else if (type == QLatin1String("setOsc")) {
+        bool good = json["on"].isBool();
+        const OscSettings settings = good ? oscFromJson(json, &good) : OscSettings();
+        if (good)
+            return SetOsc{ settings };
+    } else if (type == QLatin1String("getOsc")) {
+        return GetOsc{};
     } else {
         return fail(QStringLiteral("Unknown message type \"%1\".").arg(type.left(32)));
     }
@@ -832,6 +886,7 @@ QByteArray buildEvent(const Event &event, qint64 ack)
             [](const HistoryEvent &m) { return withType("history", toJson(m)); },
             [](const MidiEvent &m) { return withType("midi", toJson(m)); },
             [](const MidiLearnEvent &m) { return withType("midiLearn", toJson(m)); },
+            [](const OscEvent &m) { return withType("osc", toJson(m)); },
             [](const MidiWaitEvent &m) {
                 return QJsonObject{ { "t", "midiWait" },
                                     { "p", pathOf(m.id) },
@@ -872,6 +927,8 @@ std::optional<Event> parseEvent(const QByteArray &data, qint64 *ack)
         return event(toHistory(json));
     if (type == QLatin1String("midi"))
         return event(toMidi(json));
+    if (type == QLatin1String("osc"))
+        return event(toOsc(json));
     if (type == QLatin1String("midiLearn"))
         return event(toMidiLearn(json));
     if (type == QLatin1String("midiWait"))

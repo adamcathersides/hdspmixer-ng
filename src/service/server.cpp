@@ -4,6 +4,7 @@
 #include "core/gain.h"
 #include "ipc/frame.h"
 #include "service/midi_clients.h"
+#include "service/osc_service.h"
 
 #include <QElapsedTimer>
 #include <QLocalSocket>
@@ -189,6 +190,12 @@ void Server::setMidi(MidiMappings &midi)
     broadcast(this->midi());
 }
 
+void Server::setOsc(OscService &osc)
+{
+    osc_ = &osc;
+    connect(osc_, &OscService::changed, this, [this] { broadcast(osc_->event()); });
+}
+
 bool Server::listen(const QString &path, QString *error)
 {
     if (server_.listen(path))
@@ -311,6 +318,17 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
     if (const SubscribeMeters *meters = std::get_if<SubscribeMeters>(&request)) {
         client.meters = meters->on;
         updateMeterTimer();
+        return;
+    }
+    if (osc_ && std::holds_alternative<GetOsc>(request)) {
+        send(client, osc_->event());
+        return;
+    }
+    if (const SetOsc *osc = std::get_if<SetOsc>(&request); osc && osc_) {
+        if (QString error; !osc_->set(osc->settings, &error)) {
+            send(client, Error{ error });
+            send(client, osc_->event()); // it may show what it asked for already
+        }
         return;
     }
     if (!engine_) {
@@ -619,16 +637,17 @@ void Server::refuse(Client &client, const QString &reason, std::optional<int> ve
 
 State Server::state() const
 {
+    const OscEvent osc = osc_ ? osc_->event() : OscEvent();
     if (!engine_)
         return { .card = { std::nullopt, {}, {}, {}, false }, .layout = {}, .names = {},
                  .values = {}, .warnings = { noCardReason_ }, .g = g_, .snapshots = snapshots(),
-                 .midi = midi() };
+                 .midi = midi(), .osc = osc };
 
     const Layout &layout = engine_->mixer().layout();
     State state{ { card_->type(), engine_->speed(), engine_->expansion(), card_->displayName(),
                    engine_->cardPresent() },
                  layout, {}, engine_->mixer().all(), engine_->warnings(), g_,
-                 engine_->mixer().roles(), engine_->groups(), snapshots(), history(), midi() };
+                 engine_->mixer().roles(), engine_->groups(), snapshots(), history(), midi(), osc };
     state.card.outputRms = card_->hasOutputRms();
     const auto addNames = [&](Row row, const std::vector<Channel> &channels) {
         for (int ch = 0; ch < int(channels.size()); ++ch)

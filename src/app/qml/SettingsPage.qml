@@ -206,6 +206,7 @@ FocusScope {
         // Brings what the keyboard is on into view.
         readonly property Item focusItem: root.activeFocus ? root.Window.activeFocusItem : null
         onFocusItemChanged: {
+            shownPart = null;
             if (!focusItem || !parts.contains(parts.mapFromItem(focusItem, focusItem.width / 2, 1))) // some stick out at the left
                 return;
             reveal(focusItem);
@@ -214,6 +215,15 @@ FocusScope {
             const top = item.mapToItem(parts, 0, 0).y;
             contentY = Math.max(0, Math.min(Math.max(contentY, top + item.height + 12 - height), top - 28));
         }
+
+        // As much of a part as there is room for, also while it still grows. Until the
+        // user goes somewhere else.
+        property Item shownPart: null
+        function show(part: Item) {
+            shownPart = part;
+            contentY = Math.max(0, Math.min(Math.max(contentY, part.y + part.height + 20 - height), part.y - 8));
+        }
+        onMovementStarted: shownPart = null
 
         anchors.fill: parent
         anchors.topMargin: 44
@@ -409,6 +419,14 @@ FocusScope {
                 onGrown: item => Qt.callLater(flick.reveal, item)
             }
             LoginSetting {
+                width: parent.width
+                accent: root.accent
+                open: root.open
+            }
+            OscSetting {
+                id: oscPart
+                onUnfolded: flick.show(oscPart)
+                onHeightChanged: if (flick.shownPart === oscPart) flick.show(oscPart)
                 width: parent.width
                 accent: root.accent
                 open: root.open

@@ -35,6 +35,13 @@ struct MidiModelForeign {
     QML_ANONYMOUS
 };
 
+struct OscModelForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::OscModel)
+    QML_NAMED_ELEMENT(OscModel)
+    QML_UNCREATABLE("Belongs to Mixer.")
+};
+
 // The singleton Mixer. Set instance before loading any QML, and keep it for as
 // long as the engine lives.
 struct MixerForeign {

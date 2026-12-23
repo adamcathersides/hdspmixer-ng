@@ -132,6 +132,13 @@ MixerClient::MixerClient(const QString &socketPath, QObject *parent)
     errorTimer_.setSingleShot(true);
     errorTimer_.setInterval(kErrorMs);
     connect(&errorTimer_, &QTimer::timeout, this, [this] { setLastError({}); });
+    connect(&osc_, &OscModel::wanted, this, [this](const Request &request) {
+        if (!connected_)
+            return;
+        const qint64 n = enqueue(request);
+        if (std::holds_alternative<SetOsc>(request))
+            oscNumber_ = n;
+    });
     reconnectTimer_.start();
     tryToConnect();
 }
@@ -175,7 +182,7 @@ void MixerClient::onDisconnected()
     reader_ = {};
     sendTimer_.stop();
     pending_.clear(); // must not be sent to the next service
-    lastNumber_ = 0;
+    lastNumber_ = oscNumber_ = 0;
     edits_.clear();
     moved_.clear();
     interruptEdits();
@@ -235,6 +242,8 @@ bool MixerClient::handle(const Frame &frame)
             else if constexpr (std::is_same_v<T, MidiEvent> || std::is_same_v<T, MidiLearnEvent>
                                || std::is_same_v<T, MidiWaitEvent>)
                 midi_.set(message);
+            else if constexpr (std::is_same_v<T, OscEvent>)
+                apply(message, ack);
             else
                 apply(message);
         },
@@ -330,6 +339,7 @@ void MixerClient::apply(const State &state, qint64 ack)
     snapshots_.set(state.snapshots);
     midi_.set(state.midi);
     midi_.positionsChanged();
+    apply(state.osc, ack);
     apply(state.history);
     emit cellsChanged();
 
@@ -344,6 +354,14 @@ void MixerClient::apply(const State &state, qint64 ack)
             send(SubscribeMeters{ true });
         emit connectedChanged();
     }
+}
+
+// What the user has changed since is not to go back for a moment, least of all under
+// the next change.
+void MixerClient::apply(const OscEvent &osc, qint64 ack)
+{
+    if (ack >= oscNumber_)
+        osc_.set(osc);
 }
 
 void MixerClient::apply(const Changed &changed, qint64 ack)

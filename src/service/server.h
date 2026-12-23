@@ -24,6 +24,7 @@ namespace hdsp {
 
 class MidiClients;
 class MidiMappings;
+class OscService;
 
 // The right to be the only service on a socket path, for as long as this
 // exists. Take it before touching the card.
@@ -51,6 +52,9 @@ public:
     // Once, after setEngine. Without it clients are told that MIDI is off. It must
     // outlive the server.
     void setMidi(MidiMappings &);
+
+    // Once. Works without an engine. It must outlive the server.
+    void setOsc(OscService &);
 
     // Only this user can connect. The path must be free; see SocketClaim.
     bool listen(const QString &path, QString *error);
@@ -95,6 +99,7 @@ private:
     Engine *engine_ = nullptr; // both are null until there is a card
     CardBackend *card_ = nullptr;
     std::unique_ptr<MidiClients> midi_;
+    OscService *osc_ = nullptr;
     QString noCardReason_;
     QLocalServer server_;
     std::map<int, std::unique_ptr<Client>> clients_; // by origin id

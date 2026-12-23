@@ -7,6 +7,7 @@
 #include "service/engine.h"
 #include "service/mapping_file.h"
 #include "service/midi_control.h"
+#include "service/osc_service.h"
 #include "service/server.h"
 #include "service/store.h"
 
@@ -57,6 +58,7 @@ private:
     const std::unique_ptr<MidiPorts> ports_;
     std::optional<MappingFile> mappings_;
     std::unique_ptr<MidiControl> midi_;
+    OscService osc_;
     Server server_;
 };
 

@@ -31,6 +31,15 @@ add_library(core STATIC
 target_include_directories(core PUBLIC src)
 set_target_properties(core PROPERTIES AUTOMOC OFF)
 
+# OSC packets and addresses. Links neither Qt nor ALSA.
+add_library(osc STATIC
+    src/osc/address.cpp
+    src/osc/packet.cpp
+    src/osc/pattern.cpp
+)
+target_link_libraries(osc PUBLIC core)
+set_target_properties(osc PROPERTIES AUTOMOC OFF)
+
 # Access to a card's mixer and meters.
 add_library(card STATIC
     src/card/alsa_card.cpp
@@ -59,8 +68,9 @@ target_link_libraries(midi_alsa PUBLIC midi PRIVATE ALSA::ALSA)
 add_library(ipc STATIC
     src/ipc/frame.cpp
     src/ipc/messages.cpp
+    src/ipc/osc_settings.cpp
 )
-target_link_libraries(ipc PUBLIC core midi Qt6::Core)
+target_link_libraries(ipc PUBLIC core midi Qt6::Core Qt6::Network)
 
 # The background service's state and logic.
 add_library(service STATIC
@@ -69,6 +79,10 @@ add_library(service STATIC
     src/service/engine.cpp
     src/service/json_file.cpp
     src/service/log_file.cpp
+    src/service/osc_peer.cpp
+    src/service/osc_remote.cpp
+    src/service/osc_service.cpp
+    src/service/osc_socket.cpp
     src/service/mapping_file.cpp
     src/service/midi_clients.cpp
     src/service/midi_control.cpp
@@ -80,13 +94,14 @@ add_library(service STATIC
     src/service/stop.cpp
     src/service/store.cpp
 )
-target_link_libraries(service PUBLIC core card midi ipc Qt6::Core Qt6::Network)
+target_link_libraries(service PUBLIC core card midi osc ipc Qt6::Core Qt6::Network)
 
 # What the user interface binds to. Needs no display.
 add_library(client STATIC
     src/client/control_names.cpp
     src/client/meter_store.cpp
     src/client/midi_model.cpp
+    src/client/osc_model.cpp
     src/client/mixer_client.cpp
     src/client/snapshot_model.cpp
     src/client/strip_model.cpp
@@ -105,7 +120,7 @@ set(ui_components
     RoleBadge ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewSwitch
     SettingsButton SettingsPage ThemePreview ThemeValues
-    LoginQuestion LoginSetting
+    LoginQuestion LoginSetting OscSetting
     LearnArea LearnBar LearnEntries LearnMenu
     ChoiceRow MidiSettings
     Bevel Box ButtonGround HeaderBox Light PeakBox RibbedCap Ridge SectionTitle TickBox
@@ -201,6 +216,8 @@ hdsp_add_test(tst_layout core)
 hdsp_add_test(tst_mixer core)
 hdsp_add_test(tst_history core)
 hdsp_add_test(tst_groups core)
+hdsp_add_test(tst_osc osc)
+hdsp_add_test(tst_osc_address osc)
 hdsp_add_test(tst_control_value core)
 hdsp_add_test(tst_takeover core)
 hdsp_add_test(tst_card card)
@@ -213,6 +230,9 @@ add_test(NAME tst_compat_symbols COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
 set_tests_properties(tst_compat_symbols PROPERTIES FIXTURES_SETUP alsa_stand_in)
 set_tests_properties(tst_compat PROPERTIES FIXTURES_REQUIRED alsa_stand_in)
 hdsp_add_test(tst_engine service)
+hdsp_add_test(tst_osc_remote service)
+hdsp_add_test(tst_osc_service service)
+hdsp_add_test(tst_osc_socket service)
 hdsp_add_test(tst_control_key service)
 hdsp_add_test(tst_json_file service)
 hdsp_add_test(tst_mapping_file service)

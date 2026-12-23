@@ -5,6 +5,7 @@
 
 #include "client/meter_store.h"
 #include "client/midi_model.h"
+#include "client/osc_model.h"
 #include "client/snapshot_model.h"
 #include "client/strip_model.h"
 #include "core/groups.h"
@@ -85,6 +86,7 @@ class MixerClient : public QObject {
     Q_PROPERTY(QList<bool> groupsFilled READ groupsFilled NOTIFY groupsFilledChanged)
     Q_PROPERTY(hdsp::SnapshotModel *snapshots READ snapshots CONSTANT)
     Q_PROPERTY(hdsp::MidiModel *midi READ midi CONSTANT)
+    Q_PROPERTY(hdsp::OscModel *osc READ osc CONSTANT)
     Q_PROPERTY(hdsp::StripModel *inputs READ inputs CONSTANT)
     Q_PROPERTY(hdsp::StripModel *playbacks READ playbacks CONSTANT)
     Q_PROPERTY(hdsp::StripModel *outputs READ outputs CONSTANT)
@@ -134,6 +136,7 @@ public:
     QList<bool> groupsFilled() const { return groupsFilled_; }
     SnapshotModel *snapshots() { return &snapshots_; }
     MidiModel *midi() { return &midi_; }
+    OscModel *osc() { return &osc_; }
     StripModel *inputs() { return &inputs_; }
     const StripModel *inputs() const { return &inputs_; }
     StripModel *playbacks() { return &playbacks_; }
@@ -249,6 +252,7 @@ private:
     void onReadyRead();
     bool handle(const Frame &); // false if it makes no sense
     void apply(const State &, qint64 ack);
+    void apply(const OscEvent &, qint64 ack);
     void apply(const Changed &, qint64 ack);
     void apply(const ChannelName &, qint64 ack);
     void apply(const Status &);
@@ -308,6 +312,7 @@ private:
     QList<bool> groupsFilled_ = QList<bool>(3 * kGroups, false); // of groups_
     SnapshotModel snapshots_;
     MidiModel midi_;
+    OscModel osc_;
 
     // mixer_ is what we show. confirmed_ is what the service last told, or what
     // we have set since and it will not contradict. They differ only in the
@@ -330,6 +335,7 @@ private:
 
     std::deque<Pending> pending_;
     qint64 lastNumber_ = 0;
+    qint64 oscNumber_ = 0; // of the last change of the OSC settings
     qint64 lastEdit_ = 0; // goes on after a lost connection
     qint64 g_ = 0; // the layout's number, as the service counts
 

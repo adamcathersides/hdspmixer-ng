@@ -8,6 +8,7 @@
 #include "core/mixer.h"
 #include "core/param.h"
 #include "core/target.h"
+#include "ipc/osc_settings.h"
 #include "midi/mapping.h"
 
 #include <QByteArray>
@@ -150,10 +151,21 @@ struct MidiFeedbackSwitch {
     bool on;
 };
 
+// All of the settings for remote control over OSC. Without "on" the rest is only kept.
+// A network that is not there can only be kept, not chosen. Answered with an OscEvent to
+// everyone, or an error.
+// {"t":"setOsc","on":true,"interface":"eth0","network":"192.0.2.0/24","port":8000,
+//  "any":false,"pickup":"untold","devices":[{"address":"192.0.2.7","feedbackPort":9000}]}
+struct SetOsc {
+    OscSettings settings;
+};
+// Answered with an OscEvent, whose choices are those of this moment: {"t":"getOsc"}
+struct GetOsc { };
+
 using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, Hold, ChannelName,
                              SubscribeMeters, SetRole, SetTalkInput, SetGroupMember,
                              SnapshotAction, Undo, Redo, MidiLearn, MidiCancel, MidiEdit,
-                             MidiRemove, MidiFeedbackSwitch>;
+                             MidiRemove, MidiFeedbackSwitch, SetOsc, GetOsc>;
 
 // A client may number the requests about the mixer (all but hello and meters),
 // counting up from 1. All messages of the service but status and error
@@ -232,6 +244,20 @@ struct MidiEvent {
     std::vector<Device> devices;
     std::vector<Entry> mappings;
 };
+// The settings as in SetOsc, and with them:
+// {"t":"osc",...,"state":"listening","at":"192.0.2.2:8000","problem":"","heard":true,
+//  "strangers":["192.0.2.9"],"choices":[{"interface":"eth0","network":"192.0.2.0/24",
+//  "address":"192.0.2.2","loopback":false}]}
+struct OscEvent {
+    enum State { Off, Listening, Waiting, Failed }; // waiting for the network, or for a card
+    OscSettings settings;
+    State state = Off;
+    QString at;         // where it listens, else empty
+    QString problem;
+    bool heard = false; // something has arrived there
+    std::vector<QHostAddress> strangers; // want something and are not allowed
+    std::vector<NetworkChoice> choices;  // when this was sent
+};
 struct State {
     CardInfo card;
     Layout layout; // empty if the card has none at this speed
@@ -248,6 +274,7 @@ struct State {
     SnapshotsEvent snapshots = {};
     HistoryEvent history = {};
     MidiEvent midi = {};
+    OscEvent osc = {};
 };
 // 0 for none: {"t":"roles","main":1,"speakerB":0,"phones":[13,0,0,0],"talkInput":26}
 struct RolesEvent {
@@ -290,7 +317,7 @@ struct Error {
 };
 
 using Event = std::variant<State, Changed, ChannelName, Status, Error, RolesEvent, GroupsEvent,
-                           SnapshotsEvent, HistoryEvent, MidiEvent, MidiLearnEvent, MidiWaitEvent>;
+                           SnapshotsEvent, HistoryEvent, MidiEvent, MidiLearnEvent, MidiWaitEvent, OscEvent>;
 
 QByteArray buildEvent(const Event &, qint64 ack = 0);
 // Fails also for a state whose channels are not those of our own layout.

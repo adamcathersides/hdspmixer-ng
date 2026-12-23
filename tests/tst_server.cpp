@@ -228,7 +228,9 @@ QByteArray nothingSet()
            "'groups':{'fader':[[],[],[],[]],'mute':[[],[],[],[]],'solo':[[],[],[],[]]},"
            "'snapshots':{'slots':" + snapshotSlots() + ",'active':0,'modified':false},"
            "'history':{'undo':false,'redo':false},"
-           "'midi':{'problem':'MIDI is switched off.','devices':[],'mappings':[]}";
+           "'midi':{'problem':'MIDI is switched off.','devices':[],'mappings':[]},"
+           "'osc':{'on':false,'interface':'','network':'','port':8000,'any':false,'pickup':'untold',"
+           "'devices':[],'state':'off','at':'','problem':'','heard':false,'strangers':[],'choices':[]}";
 }
 
 QJsonObject changed(const QByteArray &changes, int ack = 0)
@@ -2062,7 +2064,11 @@ private slots:
         QCOMPARE(attempts, 1);
 
         TestClient a(path);
-        QCOMPARE(a.hello(),
+        QJsonObject without = a.hello();
+        QJsonObject osc = without["osc"].toObject();
+        osc["choices"] = QJsonArray(); // this computer's
+        without["osc"] = osc;
+        QCOMPARE(without,
                  QJsonDocument::fromJson(
                      quoted("{'t':'state','v':4,'g':0,'ack':0,'card':{'present':false,'name':''},"
                             "'layout':{'inputs':[],'playbacks':[],'outputs':[]},'names':{},"

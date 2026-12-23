@@ -12,10 +12,12 @@
 #include "fake_systemctl.h"
 #include "madi_card.h"
 #include "service/engine.h"
+#include "service/osc_service.h"
 #include "service/server.h"
 #include "service/store.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -26,6 +28,7 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTouchEvent>
+#include <QUdpSocket>
 #include <QWindow>
 
 #include <memory>
@@ -122,11 +125,22 @@ public:
         QJSEngine::setObjectOwnership(memory_.get(), QJSEngine::CppOwnership);
         return memory_.get();
     }
+    // What a program at this address of the loopback says to the OSC port.
+    Q_INVOKABLE void sayOsc(const QString &from)
+    {
+        QUdpSocket socket;
+        if (!socket.bind(QHostAddress(from), 0))
+            qFatal("%s", qPrintable(socket.errorString()));
+        socket.writeDatagram(QByteArray("/ping\0\0\0", 8), QHostAddress(QHostAddress::LocalHost), osc_->settings().port);
+    }
+    // Whether the service listens for OSC, as opposed to what the window shows.
+    Q_INVOKABLE bool oscIsOn() const { return osc_->settings().on; }
     Q_INVOKABLE void stop()
     {
         oldServer_.reset();
         server_.reset();
         midi_.reset();
+        osc_.reset();
         engine_.reset();
         store_.reset();
         sim_ = nullptr;
@@ -240,7 +254,31 @@ private:
         midi_ = std::make_unique<FakeMappings>(*engine_);
         midi_->connected = { { 1, QStringLiteral("Knob box: MIDI 1"), true, true } };
         server_->setMidi(*midi_);
+        startOsc(config);
+        server_->setOsc(*osc_);
         listen();
+    }
+    // On a port that is free, and with networks that are the loopback.
+    void startOsc(const QString &config)
+    {
+        QUdpSocket probe;
+        probe.bind(QHostAddress(QHostAddress::LocalHost), 0);
+        QDir().mkpath(config);
+        QFile file(config + QStringLiteral("/osc.json"));
+        if (!file.open(QIODevice::WriteOnly))
+            qFatal("%s", qPrintable(file.errorString()));
+        file.write("{\"version\":1,\"port\":" + QByteArray::number(probe.localPort()) + "}");
+        file.close();
+        probe.close();
+        osc_ = std::make_unique<OscService>(config, [] {
+            const QHostAddress here(QHostAddress::LocalHost);
+            return std::vector<NetworkChoice>{
+                { QStringLiteral("eth0"), QStringLiteral("127.0.0.0/8"), here, false },
+                { QStringLiteral("wlan0"), QStringLiteral("192.0.2.0/24"), QHostAddress(QStringLiteral("192.0.2.2")), false },
+                { QStringLiteral("lo"), QStringLiteral("127.0.0.0/8"), here, true },
+            };
+        });
+        osc_->setEngine(*engine_);
     }
     void listen()
     {
@@ -257,6 +295,7 @@ private:
     std::unique_ptr<Store> store_;
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<FakeMappings> midi_;
+    std::unique_ptr<OscService> osc_;
     std::unique_ptr<Server> server_;
     std::unique_ptr<QLocalServer> oldServer_;
     std::unique_ptr<WindowMemory> memory_;

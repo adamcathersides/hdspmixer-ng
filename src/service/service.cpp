@@ -9,8 +9,9 @@ Service::Service(CardOpener opener, const QString &configDir,
                  std::function<bool()> otherMixerRunning, int retryMs,
                  std::unique_ptr<MidiPorts> ports)
     : opener_(std::move(opener)), otherMixerRunning_(std::move(otherMixerRunning)),
-      store_(configDir), ports_(std::move(ports))
+      store_(configDir), ports_(std::move(ports)), osc_(configDir)
 {
+    server_.setOsc(osc_);
     retryTimer_.setSingleShot(true);
     retryTimer_.setInterval(retryMs);
     connect(&retryTimer_, &QTimer::timeout, this, &Service::openCard);
@@ -47,6 +48,7 @@ void Service::openCard()
     engine_ = std::make_unique<Engine>(*card_, store_, otherMixerRunning_);
     engine_->start();
     server_.setEngine(*engine_, *card_);
+    osc_.setEngine(*engine_);
     if (ports_)
         startMidi();
     emit cardOpened(card_->displayName());
