@@ -16,6 +16,8 @@ Item {
     property int pairWidth: 2 * Theme.minStripWidth + 1
     property color accent: Theme.ink
     property bool wheelAdjusts: true
+    property int badgeRoom: 0 // see Strip
+    property bool peakBoxes: false
     readonly property bool output: row === 2
     // Space above and below the strips
     readonly property int margin: output ? 6 : 0
@@ -98,45 +100,57 @@ Item {
         }
     }
 
-    ListView {
-        id: list
-        objectName: "strips"
-        x: root.labelWidth
-        y: root.margin
+    // Leaves room for the frame around the selected output.
+    Item {
+        id: view
+        readonly property int outset: root.output ? Theme.selectedOutset : 0
+        x: root.labelWidth - outset
+        y: root.margin - outset
         width: root.width - x
-        height: root.height - 2 * root.margin
-        visible: root.expanded
-        orientation: ListView.Horizontal
-        interactive: false // MixerView scrolls all rows at once
+        height: root.height - 2 * y
         clip: true
-        // All strips exist all the time: there are few, and Tab goes through them in
-        // the order in which they were made. They change places only with the model.
-        reuseItems: true
-        cacheBuffer: 10000
-        spacing: Theme.pairGap
-        // It would keep a current strip however far out of view, focus and all, and
-        // makes the first one that whenever the model changes.
-        currentIndex: -1
-        onCurrentIndexChanged: currentIndex = -1
-        // The first strip is at originX, which moves when strips change their width.
-        // Not a binding, as setting contentX may move it, too.
-        function place() {
-            contentX = root.scrollX + originX;
-        }
-        onOriginXChanged: Qt.callLater(place)
-        onContentWidthChanged: Qt.callLater(place)
-        model: Math.ceil(root.model.count / 2)
-        delegate: PairStrip {
-            width: root.pairWidth
-            height: list.height
-            row: root.row
-            model: root.model
-            mixAccent: root.accent
-            wheelAdjusts: root.wheelAdjusts
-            id: pair
-            onLetGo: root.letGo(pair)
-            onJoinedChanged: root.reshaped()
-            onMenuRequested: (strip, x, y) => root.menuRequested(strip, x, y)
+
+        ListView {
+            id: list
+            objectName: "strips"
+            x: view.outset
+            y: view.outset
+            width: root.width - root.labelWidth
+            height: root.height - 2 * root.margin
+            visible: root.expanded
+            orientation: ListView.Horizontal
+            interactive: false // MixerView scrolls all rows at once
+            // All strips exist all the time: there are few, and Tab goes through them in
+            // the order in which they were made. They change places only with the model.
+            reuseItems: true
+            cacheBuffer: 10000
+            spacing: Theme.pairGap
+            // It would keep a current strip however far out of view, focus and all, and
+            // makes the first one that whenever the model changes.
+            currentIndex: -1
+            onCurrentIndexChanged: currentIndex = -1
+            // The first strip is at originX, which moves when strips change their width.
+            // Not a binding, as setting contentX may move it, too.
+            function place() {
+                contentX = root.scrollX + originX;
+            }
+            onOriginXChanged: Qt.callLater(place)
+            onContentWidthChanged: Qt.callLater(place)
+            model: Math.ceil(root.model.count / 2)
+            delegate: PairStrip {
+                width: root.pairWidth
+                height: list.height
+                row: root.row
+                model: root.model
+                mixAccent: root.accent
+                wheelAdjusts: root.wheelAdjusts
+                badgeRoom: root.badgeRoom
+                peakBoxes: root.peakBoxes
+                id: pair
+                onLetGo: root.letGo(pair)
+                onJoinedChanged: root.reshaped()
+                onMenuRequested: (strip, x, y) => root.menuRequested(strip, x, y)
+            }
         }
     }
 }

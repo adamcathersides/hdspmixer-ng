@@ -8,8 +8,9 @@ namespace hdsp {
 Service::Service(CardOpener opener, const QString &configDir,
                  std::function<bool()> otherMixerRunning, int retryMs)
     : opener_(std::move(opener)), otherMixerRunning_(std::move(otherMixerRunning)),
-      store_(configDir)
+      store_(configDir), osc_(configDir)
 {
+    server_.setOsc(osc_);
     retryTimer_.setSingleShot(true);
     retryTimer_.setInterval(retryMs);
     connect(&retryTimer_, &QTimer::timeout, this, &Service::openCard);
@@ -46,6 +47,7 @@ void Service::openCard()
     engine_ = std::make_unique<Engine>(*card_, store_, otherMixerRunning_);
     engine_->start();
     server_.setEngine(*engine_, *card_);
+    osc_.setEngine(*engine_);
     emit cardOpened(card_->displayName());
 }
 

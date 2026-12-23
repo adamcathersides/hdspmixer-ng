@@ -15,7 +15,7 @@ Item {
         height: 7
         radius: 3.5
         color: "transparent"
-        border.width: 1.5
+        border.width: Theme.square ? 1 : 1.5
         border.color: root.color
         Behavior on x { NumberAnimation { duration: Theme.transition } }
     }

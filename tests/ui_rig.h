@@ -2,25 +2,32 @@
 // The real service on a simulated card, in this process, with a client on it.
 #pragma once
 
+#include "app/login_start.h"
 #include "app/qml_types.h"
 #include "app/service_launcher.h"
 #include "app/window_memory.h"
 #include "card/sim_card.h"
 #include "client/mixer_client.h"
+#include "fake_systemctl.h"
 #include "madi_card.h"
 #include "service/engine.h"
+#include "service/osc_service.h"
 #include "service/server.h"
 #include "service/store.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QObject>
+#include <QPointingDevice>
 #include <QStyleHints>
 #include <QTemporaryDir>
+#include <QTouchEvent>
+#include <QUdpSocket>
 #include <QWindow>
 
 #include <memory>
@@ -42,13 +49,13 @@ public:
     {
         MixerForeign::instance = &client_;
         LauncherForeign::instance = &launcher_;
+        LoginStart::instance = &loginStart_;
         // Tests wait for the end of one, so it is shorter than usual. But a busy
         // machine must manage two clicks in this time.
         QGuiApplication::styleHints()->setMouseDoubleClickInterval(200);
     }
 
     MixerClient &client() { return client_; }
-    CardBackend &card() { return *card_; }
 
     // With a new card and nothing saved. The client connects at once.
     Q_INVOKABLE void start()
@@ -93,6 +100,17 @@ public:
         file.write("#!/bin/sh\n" + script.toUtf8() + '\n');
         file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     }
+    // A systemd of ours that knows the unit; see FakeSystemctl.
+    Q_INVOKABLE void putSystemd(const QString &state, const QString &script = {}) { systemctl_.put(state, script); }
+    Q_INVOKABLE void setUnitState(const QString &state) { systemctl_.setState(state); }
+    Q_INVOKABLE QStringList systemdCalls() const { return systemctl_.calls(); }
+    Q_INVOKABLE QStringList systemdChanges() const { return systemctl_.changes(); }
+    // As at first: there is none, and the user was never asked.
+    Q_INVOKABLE void clearSystemd()
+    {
+        systemctl_.clear();
+        loginStart_.refresh();
+    }
     Q_INVOKABLE void setOtherMixer(bool running) { otherMixer_ = running; }
     // As the old mixer would.
     Q_INVOKABLE void poke(int src, int dst, int value) { card_->writeGain(src, dst, value); }
@@ -106,10 +124,21 @@ public:
         QJSEngine::setObjectOwnership(memory_.get(), QJSEngine::CppOwnership);
         return memory_.get();
     }
+    // What a program at this address of the loopback says to the OSC port.
+    Q_INVOKABLE void sayOsc(const QString &from)
+    {
+        QUdpSocket socket;
+        if (!socket.bind(QHostAddress(from), 0))
+            qFatal("%s", qPrintable(socket.errorString()));
+        socket.writeDatagram(QByteArray("/ping\0\0\0", 8), QHostAddress(QHostAddress::LocalHost), osc_->settings().port);
+    }
+    // Whether the service listens for OSC, as opposed to what the window shows.
+    Q_INVOKABLE bool oscIsOn() const { return osc_->settings().on; }
     Q_INVOKABLE void stop()
     {
         oldServer_.reset();
         server_.reset();
+        osc_.reset();
         engine_.reset();
         store_.reset();
         sim_ = nullptr;
@@ -134,6 +163,28 @@ public:
         QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text, true);
         QCoreApplication::sendEvent(QGuiApplication::focusWindow(), &event);
     }
+    // As the system does when it takes a touch for itself. For the tests' touch screen.
+    Q_INVOKABLE void cancelTouch()
+    {
+        for (const QInputDevice *device : QInputDevice::devices()) {
+            if (device->type() != QInputDevice::DeviceType::TouchScreen)
+                continue;
+            QTouchEvent event(QEvent::TouchCancel, static_cast<const QPointingDevice *>(device));
+            QCoreApplication::sendEvent(QGuiApplication::focusWindow(), &event);
+        }
+    }
+    // What one meter gets, and all others silence, instead of what the card sends.
+    Q_INVOKABLE void meter(int index, double peak, bool over = false)
+    {
+        client_.setMetersWanted(false);
+        const size_t count = size_t(client_.inputs()->rowCount() + client_.playbacks()->rowCount()
+                                    + client_.outputs()->rowCount());
+        std::vector<float> peaks(count);
+        std::vector<uint8_t> overs(count);
+        peaks.at(size_t(index)) = float(peak);
+        overs.at(size_t(index)) = over;
+        client_.meters()->acceptFrame(encodeMeters(peaks, peaks, overs));
+    }
     // As another program would.
     Q_INVOKABLE void set(const QString &path, double value)
     {
@@ -154,7 +205,31 @@ private:
         engine_->start();
         server_ = std::make_unique<Server>();
         server_->setEngine(*engine_, *card_);
+        startOsc(config);
+        server_->setOsc(*osc_);
         listen();
+    }
+    // On a port that is free, and with networks that are the loopback.
+    void startOsc(const QString &config)
+    {
+        QUdpSocket probe;
+        probe.bind(QHostAddress(QHostAddress::LocalHost), 0);
+        QDir().mkpath(config);
+        QFile file(config + QStringLiteral("/osc.json"));
+        if (!file.open(QIODevice::WriteOnly))
+            qFatal("%s", qPrintable(file.errorString()));
+        file.write("{\"version\":1,\"port\":" + QByteArray::number(probe.localPort()) + "}");
+        file.close();
+        probe.close();
+        osc_ = std::make_unique<OscService>(config, [] {
+            const QHostAddress here(QHostAddress::LocalHost);
+            return std::vector<NetworkChoice>{
+                { QStringLiteral("eth0"), QStringLiteral("127.0.0.0/8"), here, false },
+                { QStringLiteral("wlan0"), QStringLiteral("192.0.2.0/24"), QHostAddress(QStringLiteral("192.0.2.2")), false },
+                { QStringLiteral("lo"), QStringLiteral("127.0.0.0/8"), here, true },
+            };
+        });
+        osc_->setEngine(*engine_);
     }
     void listen()
     {
@@ -170,12 +245,15 @@ private:
     SimCard *sim_ = nullptr; // the card, if it is that kind
     std::unique_ptr<Store> store_;
     std::unique_ptr<Engine> engine_;
+    std::unique_ptr<OscService> osc_;
     std::unique_ptr<Server> server_;
     std::unique_ptr<QLocalServer> oldServer_;
     std::unique_ptr<WindowMemory> memory_;
     bool otherMixer_ = false;
     MixerClient client_;
     ServiceLauncher launcher_;
+    FakeSystemctl systemctl_;
+    LoginStart loginStart_{ systemctl_.program(), systemctl_.settingsFile() };
 };
 
 } // namespace hdsp

@@ -4,6 +4,7 @@
 
 #include "card/backend.h"
 #include "service/engine.h"
+#include "service/osc_service.h"
 #include "service/server.h"
 #include "service/store.h"
 
@@ -48,6 +49,7 @@ private:
     Store store_;
     std::unique_ptr<CardBackend> card_;
     std::unique_ptr<Engine> engine_;
+    OscService osc_;
     Server server_;
 };
 

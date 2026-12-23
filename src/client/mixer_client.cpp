@@ -66,7 +66,7 @@ bool sameTarget(const Request &a, const Request &b)
         const ChannelName &y = std::get<ChannelName>(b);
         return x->row == y.row && x->ch == y.ch;
     }
-    return std::holds_alternative<ReadCard>(a);
+    return false;
 }
 
 // Linking changes the partner's levels, and unlinking does not undo that.
@@ -165,6 +165,13 @@ MixerClient::MixerClient(const QString &socketPath, QObject *parent)
     errorTimer_.setSingleShot(true);
     errorTimer_.setInterval(kErrorMs);
     connect(&errorTimer_, &QTimer::timeout, this, [this] { setLastError({}); });
+    connect(&osc_, &OscModel::wanted, this, [this](const Request &request) {
+        if (!connected_)
+            return;
+        const qint64 n = enqueue(request);
+        if (std::holds_alternative<SetOsc>(request))
+            oscNumber_ = n;
+    });
     reconnectTimer_.start();
     tryToConnect();
 }
@@ -208,10 +215,10 @@ void MixerClient::onDisconnected()
     reader_ = {};
     sendTimer_.stop();
     pending_.clear(); // must not be sent to the next service
-    lastNumber_ = 0;
+    lastNumber_ = oscNumber_ = 0;
     edits_.clear();
     moved_.clear();
-    held_.clear();
+    interruptEdits();
     nameEdits_.clear();
     reconnectTimer_.start();
     meters_.clear();
@@ -264,6 +271,11 @@ bool MixerClient::handle(const Frame &frame)
                 apply(message, ack);
             else if constexpr (std::is_same_v<T, SnapshotsEvent>)
                 snapshots_.set(message);
+            else if constexpr (std::is_same_v<T, MidiEvent> || std::is_same_v<T, MidiLearnEvent>
+                               || std::is_same_v<T, MidiWaitEvent>)
+                midi_.set(message);
+            else if constexpr (std::is_same_v<T, OscEvent>)
+                apply(message, ack);
             else
                 apply(message);
         },
@@ -290,7 +302,7 @@ void MixerClient::apply(const State &state, qint64 ack)
         const bool talks = mixer_.get(kTalkback) != 0.0;
         std::erase_if(edits_, [&](const auto &edit) { return edit.first != kTalkback || talks; });
         nameEdits_.clear();
-        held_.clear();
+        interruptEdits();
     }
 
     Mixer confirmed(state.layout);
@@ -347,12 +359,17 @@ void MixerClient::apply(const State &state, qint64 ack)
         for (int ch = 0; ch < int(rowNames.size()); ++ch)
             strips->setName(ch, rowNames[size_t(ch)]);
     }
-    meters_.setCount(inputs_.rowCount() + playbacks_.rowCount() + outputs_.rowCount());
+    const int sources = inputs_.rowCount() + playbacks_.rowCount();
+    meters_.setCount(sources + outputs_.rowCount());
+    meters_.setRmsCount(card.outputRms ? sources + outputs_.rowCount() : sources);
     if (pairChanged)
         emit selectedPairChanged();
     updatePairNames();
     updateSwitches();
+    updateGroupsFilled();
     snapshots_.set(state.snapshots);
+    midi_.set(state.midi);
+    apply(state.osc, ack);
     apply(state.history);
     emit cellsChanged();
 
@@ -367,6 +384,14 @@ void MixerClient::apply(const State &state, qint64 ack)
             send(SubscribeMeters{ true });
         emit connectedChanged();
     }
+}
+
+// What the user has changed since is not to go back for a moment, least of all under
+// the next change.
+void MixerClient::apply(const OscEvent &osc, qint64 ack)
+{
+    if (ack >= oscNumber_)
+        osc_.set(osc);
 }
 
 void MixerClient::apply(const Changed &changed, qint64 ack)
@@ -432,6 +457,7 @@ void MixerClient::apply(const GroupsEvent &event)
     groups_ = event.groups;
     for (Row row : kRows)
         model(int(row))->setGroups(groups_);
+    updateGroupsFilled();
 }
 
 void MixerClient::apply(const HistoryEvent &history)
@@ -559,6 +585,16 @@ void MixerClient::updateSwitches()
         emit (this->*signal)();
 }
 
+void MixerClient::updateGroupsFilled()
+{
+    QList<bool> filled;
+    for (const auto &groups : groups_.members)
+        for (const std::set<Strip> &group : groups)
+            filled.append(!group.empty());
+    if (std::exchange(groupsFilled_, filled) != filled)
+        emit groupsFilledChanged();
+}
+
 // --- What the user does
 
 void MixerClient::setSelectedPair(int pair)
@@ -605,7 +641,7 @@ std::optional<ParamId> MixerClient::control(const QString &path) const
 void MixerClient::set(const QString &path, double v)
 {
     const std::optional<ParamId> id = control(path);
-    if (id && std::isfinite(v))
+    if (id && std::isfinite(v) && !interrupted_.contains(keyOf(*id)))
         set(*id, v, editOf(*id));
 }
 
@@ -628,7 +664,7 @@ void MixerClient::setCell(int row, int ch, int outCh, double gain)
         return;
     const ParamId level{ Kind::SendLevel, Row(row), ch, outCh / 2 };
     const ParamId pan{ Kind::SendPan, Row(row), ch, outCh / 2 };
-    if (!mixer_.get(level))
+    if (!mixer_.get(level) || interrupted_.contains(level))
         return;
     const std::vector<Change> changes = mixer_.setCell(Row(row), ch, outCh, gain);
     edited(enqueue(SetCell{ Row(row), ch, outCh, gain }, editOf(level)), { level, pan }, changes);
@@ -647,6 +683,9 @@ void MixerClient::restoreSend(const QVariant &saved)
     if (!canEdit() || !saved.canConvert<RestoreSend>())
         return;
     const RestoreSend send = saved.value<RestoreSend>();
+    const ParamId level{ Kind::SendLevel, send.row, send.ch, send.pair };
+    if (interrupted_.contains(level))
+        return;
     const auto changes = mixer_.restore(send.row, send.ch, send.pair, send.state);
     if (!changes)
         return; // the service would refuse it as well
@@ -656,8 +695,7 @@ void MixerClient::restoreSend(const QVariant &saved)
             for (Kind kind : { Kind::SendLevel, Kind::SendPan })
                 own.push_back({ kind, send.row, ch, send.pair });
     // Sent even if nothing changed here, as in set.
-    const qint64 edit = editOf({ Kind::SendLevel, send.row, send.ch, send.pair });
-    edited(enqueue(send, edit), own, *changes);
+    edited(enqueue(send, editOf(level)), own, *changes);
 }
 
 // own are the controls that request n is about; the changes include them.
@@ -680,15 +718,28 @@ void MixerClient::edited(qint64 n, const std::vector<ParamId> &own,
 void MixerClient::beginEdit(const QString &path)
 {
     const std::optional<ParamId> id = control(path);
+    if (id) {
+        interrupted_.erase(keyOf(*id));
+    } else if (const auto later = fromPath(path.toStdString()); later && *later != kTalkback) {
+        // It may be possible again before the hand lets go.
+        interrupted_.insert(keyOf(*later));
+    }
     if (!id || *id == kTalkback || !held_.try_emplace(keyOf(*id), lastEdit_ + 1).second)
         return;
     ++lastEdit_;
     // The service has to know where the hand is before it moves. If something else,
-    // such as a snapshot, then moves the fader away from it, the first step of the
-    // hand does not throw the fader's group. The value is the one it has, so this is
-    // not a step to undo.
+    // such as a snapshot, moves the fader away from it, now or while this is on its
+    // way, the first step of the hand does not throw the fader's group.
     if (id->kind == Kind::SendLevel || id->kind == Kind::OutputLevel)
-        set(*id, *mixer_.get(*id), lastEdit_);
+        enqueue(Hold{ *id, *mixer_.get(*id) }, lastEdit_);
+}
+
+// A drag cannot go on in another mix: there it would be a jump.
+void MixerClient::interruptEdits()
+{
+    for (const auto &[id, edit] : held_)
+        interrupted_.insert(id);
+    held_.clear();
 }
 
 qint64 MixerClient::editOf(const ParamId &id) const
@@ -700,6 +751,8 @@ qint64 MixerClient::editOf(const ParamId &id) const
 void MixerClient::endEdit(const QString &path)
 {
     const std::optional<ParamId> id = fromPath(path.toStdString());
+    if (id)
+        interrupted_.erase(keyOf(*id));
     if (!id || held_.erase(keyOf(*id)) == 0)
         return;
     const ParamId key = keyOf(*id);
@@ -769,12 +822,6 @@ void MixerClient::clearSolos()
             if (mixer_.get(solo) == 1.0)
                 set(solo, 0.0, edit);
         }
-}
-
-void MixerClient::readFromCard()
-{
-    if (canEdit())
-        enqueue(ReadCard{});
 }
 
 void MixerClient::setRole(int pair, const QString &role)

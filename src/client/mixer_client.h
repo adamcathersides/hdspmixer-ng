@@ -4,6 +4,8 @@
 #pragma once
 
 #include "client/meter_store.h"
+#include "client/midi_model.h"
+#include "client/osc_model.h"
 #include "client/snapshot_model.h"
 #include "client/strip_model.h"
 #include "core/groups.h"
@@ -22,6 +24,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -79,7 +82,11 @@ class MixerClient : public QObject {
     // Whether each group works: four for faders, then mutes, then solos.
     // "/group/fader/1" and so on set them.
     Q_PROPERTY(QList<bool> groupSwitches READ groupSwitches NOTIFY groupSwitchesChanged)
+    // In the same order, whether it has any strip of the present layout
+    Q_PROPERTY(QList<bool> groupsFilled READ groupsFilled NOTIFY groupsFilledChanged)
     Q_PROPERTY(hdsp::SnapshotModel *snapshots READ snapshots CONSTANT)
+    Q_PROPERTY(hdsp::MidiModel *midi READ midi CONSTANT)
+    Q_PROPERTY(hdsp::OscModel *osc READ osc CONSTANT)
     Q_PROPERTY(hdsp::StripModel *inputs READ inputs CONSTANT)
     Q_PROPERTY(hdsp::StripModel *playbacks READ playbacks CONSTANT)
     Q_PROPERTY(hdsp::StripModel *outputs READ outputs CONSTANT)
@@ -126,7 +133,10 @@ public:
     bool canUndo() const { return history_.undo; }
     bool canRedo() const { return history_.redo; }
     QList<bool> groupSwitches() const { return groupSwitches_; }
+    QList<bool> groupsFilled() const { return groupsFilled_; }
     SnapshotModel *snapshots() { return &snapshots_; }
+    MidiModel *midi() { return &midi_; }
+    OscModel *osc() { return &osc_; }
     StripModel *inputs() { return &inputs_; }
     const StripModel *inputs() const { return &inputs_; }
     StripModel *playbacks() { return &playbacks_; }
@@ -138,9 +148,11 @@ public:
 
     Q_INVOKABLE void set(const QString &path, double v);
     // In between, others' changes of this control are held back, so that it does
-    // not move under the user's hand. Losing the connection ends every edit. All
-    // that is set in one edit is undone together, and so is a cell of a send whose
-    // level is being edited. Talkback is never held back.
+    // not move under the user's hand. All that is set in one edit is undone together,
+    // and so is a cell of a send whose level is being edited. Talkback is never held
+    // back. A lost connection and a new layout end every edit: until endEdit or a new
+    // beginEdit, what is set on those controls is ignored. So it is after a beginEdit
+    // while the control cannot be edited.
     Q_INVOKABLE void beginEdit(const QString &path);
     Q_INVOKABLE void endEdit(const QString &path);
     // The gain from a strip to one output; see Mixer::setCell.
@@ -160,8 +172,6 @@ public:
     // both originals.
     Q_INVOKABLE void renamePair(int row, int ch, const QString &name);
     Q_INVOKABLE void clearSolos();
-    // Replaces the mix with what the card plays.
-    Q_INVOKABLE void readFromCard();
 
     // What these do shows once the service has done it. Pairs, channels, groups and
     // slots count from 0; what does not exist is ignored.
@@ -206,6 +216,7 @@ signals:
     void canUndoChanged();
     void canRedoChanged();
     void groupSwitchesChanged();
+    void groupsFilledChanged();
     // Any cell, of any pair. Muting and soloing do not change cells.
     void cellsChanged();
 
@@ -230,6 +241,7 @@ private:
     void onReadyRead();
     bool handle(const Frame &); // false if it makes no sense
     void apply(const State &, qint64 ack);
+    void apply(const OscEvent &, qint64 ack);
     void apply(const Changed &, qint64 ack);
     void apply(const ChannelName &, qint64 ack);
     void apply(const Status &);
@@ -242,6 +254,7 @@ private:
     bool canEdit() const;
     std::optional<ParamId> control(const QString &path) const;
     void set(const ParamId &, double, qint64 edit);
+    void interruptEdits();
     qint64 editOf(const ParamId &) const; // 0 if it is not held
     void act(int slot, SnapshotAction::Do, const QString &name = {});
     void edited(qint64 n, const std::vector<ParamId> &own, const std::vector<Change> &);
@@ -250,6 +263,7 @@ private:
     void refresh(bool cells);
     void updatePairNames();
     void updateSwitches();
+    void updateGroupsFilled();
 
     qint64 enqueue(Request, qint64 edit = 0);
     bool orderMatters(const Request &, const Request &) const;
@@ -282,7 +296,10 @@ private:
     QList<bool> groupSwitches_ = QList<bool>(3 * kGroups, true);
     HistoryEvent history_;
     Groups groups_;
+    QList<bool> groupsFilled_ = QList<bool>(3 * kGroups, false); // of groups_
     SnapshotModel snapshots_;
+    MidiModel midi_;
+    OscModel osc_;
 
     // mixer_ is what we show. confirmed_ is what the service last told, or what
     // we have set since and it will not contradict. They differ only in the
@@ -298,10 +315,14 @@ private:
     std::map<ParamId, qint64> moved_;
     // Between beginEdit and endEdit, with the edit's number
     std::map<ParamId, qint64> held_;
+    // Held when the connection or the layout was lost, or pressed when it could not be
+    // edited, and not let go since
+    std::set<ParamId> interrupted_;
     std::map<NameKey, qint64> nameEdits_;
 
     std::deque<Pending> pending_;
     qint64 lastNumber_ = 0;
+    qint64 oscNumber_ = 0; // of the last change of the OSC settings
     qint64 lastEdit_ = 0; // goes on after a lost connection
     qint64 g_ = 0; // the layout's number, as the service counts
 

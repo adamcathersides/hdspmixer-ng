@@ -4,6 +4,7 @@
 // under the pointer; what the mouse and keyboard do to them is in MatrixCells.qml.
 #pragma once
 
+#include "app/theme_colors.h"
 #include "client/mixer_client.h"
 
 #include <QColor>
@@ -30,6 +31,7 @@ class MatrixItem : public QQuickItem {
     Q_PROPERTY(QFont font READ font WRITE setFont NOTIFY fontChanged)
     // The colours of the output pairs, used over and over.
     Q_PROPERTY(QList<QColor> hues READ hues WRITE setHues NOTIFY huesChanged)
+    Q_PROPERTY(hdsp::MatrixColors *colors READ colors WRITE setColors NOTIFY colorsChanged)
     Q_PROPERTY(int rows READ rows NOTIFY layoutChanged)
     Q_PROPERTY(int inputRows READ inputRows NOTIFY layoutChanged)
     Q_PROPERTY(int columns READ columns NOTIFY layoutChanged)
@@ -51,6 +53,8 @@ public:
     void setFont(const QFont &);
     QList<QColor> hues() const { return hues_; }
     void setHues(const QList<QColor> &);
+    MatrixColors *colors() const { return colors_; }
+    void setColors(MatrixColors *); // it has to have some before it is drawn
     int rows() const { return inputs_ + playbacks_; }
     int inputRows() const { return inputs_; }
     int columns() const { return columns_; }
@@ -82,6 +86,7 @@ signals:
     void cellSizeChanged();
     void fontChanged();
     void huesChanged();
+    void colorsChanged();
     void hoverChanged();
     // Rows and columns may be other channels now, even if there are as many.
     void layoutChanged();
@@ -111,12 +116,14 @@ private:
     void resizeToCells();
     void setHover(int row, int column);
     void redrawAll();
+    QRgb emptyFill() const;
     QRgb fillOf(int column, double gain) const;
 
     QPointer<MixerClient> mixer_;
     QSizeF cellSize_{ 38, 25 };
     QFont font_;
     QList<QColor> hues_;
+    QPointer<MatrixColors> colors_;
     int inputs_ = 0, playbacks_ = 0, columns_ = 0;
     int hoverRow_ = -1, hoverColumn_ = -1;
 

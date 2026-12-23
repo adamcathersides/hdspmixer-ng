@@ -6,6 +6,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <set>
 
 using namespace hdsp;
 
@@ -178,6 +179,21 @@ private slots:
         }
     }
 
+    // As a Digiface does: the peak where the outputs' RMS would be.
+    void canLackOutputRms()
+    {
+        SimCard card;
+        card.setClock([] { return 1.0; });
+        QVERIFY(card.hasOutputRms());
+        card.setOutputRms(false);
+        QVERIFY(!card.hasOutputRms());
+        const Meters m = meters(card);
+        QVERIFY(m.peak[kOutput1] > 0.0f);
+        for (int i = kOutput1; i < 78; ++i)
+            QCOMPARE(m.rms[i], m.peak[i]);
+        QVERIFY(m.rms[kPlayback1] < m.peak[kPlayback1]);
+    }
+
     void metersDependOnlyOnTime()
     {
         SimCard a, b;
@@ -265,6 +281,26 @@ private slots:
         QVERIFY(m.over[kOutput1]);
         QVERIFY(!m.over[0]);
         QVERIFY(!m.over[kOutput1 + 2]);
+    }
+
+    // So that every threshold can be tried.
+    void overCountsVary()
+    {
+        SimCard card;
+        double now = 0;
+        card.setClock([&] { return now; });
+        clearGains(card);
+        QVERIFY(card.writeGain(26, 0, 65535));
+        std::set<int> counts;
+        for (; now < 60; now += 0.02)
+            counts.insert(meters(card).over[kOutput1]);
+        QCOMPARE(*counts.begin(), 0);
+        QVERIFY(counts.contains(1) && counts.contains(3) && *counts.rbegin() >= 10);
+        QVERIFY(card.writeGain(27, 0, 65535));
+        QVERIFY(card.writeGain(28, 0, 65535));
+        for (; now < 120; now += 0.02)
+            counts.insert(meters(card).over[kOutput1]);
+        QCOMPARE(*counts.rbegin(), 15);
     }
 
     void seededGainsAreNotRewritten()

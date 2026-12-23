@@ -15,7 +15,7 @@ Rectangle {
     readonly property int padding: 8
     readonly property int linkSpace: 12 // for the sign between two rows
 
-    color: hot ? Theme.raised : Theme.ground
+    color: Theme.plate ? (hot ? Theme.plate.hot : Theme.plate.ground) : hot ? Theme.raised : Theme.ground
 
     StripData {
         id: source
@@ -31,8 +31,9 @@ Rectangle {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideMiddle
         text: source.name
-        color: root.hot ? Theme.ink : Theme.dim
+        color: Theme.plate?.ink ?? (root.hot ? Theme.ink : Theme.dim)
     }
+    GroupMark { strip: source }
     HoverHandler {
         onHoveredChanged: hovered && name.truncated ? Tips.show(root, root.text) : Tips.hide(root)
     }

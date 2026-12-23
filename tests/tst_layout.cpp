@@ -200,23 +200,19 @@ private slots:
     // single speed and carry the same label there.
     void idsAreStableAcrossSpeeds()
     {
-        forEachLayout([](CardType type, Speed speed, Expansion exp, const Layout &l) {
+        forEachLayout([](CardType type, Speed, Expansion exp, const Layout &l) {
             const Layout single = *layoutFor(type, Speed::Single, exp);
-            // AIO quad output-side names are wrong in the original; see
-            // aioAsOriginal.
-            const bool aioQuad = type == CardType::Aio && speed == Speed::Quad;
             const auto check = [](const std::vector<Channel> &row,
-                                  const std::vector<Channel> &reference, bool sameNames) {
+                                  const std::vector<Channel> &reference) {
                 for (const Channel &c : row) {
                     const int at = idsOf(reference).indexOf(QString::fromStdString(c.id));
                     QVERIFY2(at >= 0, c.id.c_str());
-                    if (sameNames)
-                        QCOMPARE(reference[at].name, c.name);
+                    QCOMPARE(c.name, reference[at].name);
                 }
             };
-            check(l.inputs, single.inputs, true);
-            check(l.playbacks, single.playbacks, !aioQuad);
-            check(l.outputs, single.outputs, !aioQuad);
+            check(l.inputs, single.inputs);
+            check(l.playbacks, single.playbacks);
+            check(l.outputs, single.outputs);
         });
     }
 
@@ -302,8 +298,8 @@ private slots:
                  QStringList({ "adat4.1", "adat4.2", "aes.1", "aes.2", "spdif.1", "spdif.2" }));
     }
 
-    // Ported as the original has it, including the places that look wrong.
-    void aioAsOriginal()
+    // The numbers are ported as the original has them, including the doubtful ones.
+    void aioNumbersAsOriginal()
     {
         const Layout l = *layoutFor(CardType::Aio, Speed::Double);
         QCOMPARE(hwOf(l.playbacks),
@@ -311,17 +307,37 @@ private slots:
         QCOMPARE(hwOf(l.outputs),
                  Ints({ 0, 1, 8, 9, 10, 11, 12, 13, 16, 17, 6, 7, 2, 3, 4, 5 }));
         QCOMPARE(meterOf(l.outputs), hwOf(l.playbacks));
-        // The original's strip labels say SP where its maps say AES, and back.
-        QCOMPARE(idsOf(l.inputs).at(2), "aes.1");
-        QCOMPARE(namesOf(l.inputs).at(2), "SPDIF L");
-        QCOMPARE(idsOf(l.inputs).at(4), "spdif.1");
-        QCOMPARE(namesOf(l.inputs).at(4), "AES L");
+    }
 
-        // Quad speed reuses the double-speed labels on the output side.
-        const Layout quad = *layoutFor(CardType::Aio, Speed::Quad);
-        QCOMPARE(idsOf(quad.outputs).at(8), "phones.1");
-        QCOMPARE(namesOf(quad.outputs).at(8), "ADAT 3");
-        QCOMPARE(namesOf(quad.playbacks).at(8), "ADAT 3");
+    // Not those of the original's strips, which are partly those of other channels.
+    void aioNames()
+    {
+        const QStringList firstIds = { "an.1", "an.2", "aes.1", "aes.2", "spdif.1", "spdif.2" };
+        const QStringList first = { "AN 1", "AN 2", "AES L", "AES R", "SPDIF L", "SPDIF R" };
+        const QStringList phoneIds = { "phones.1", "phones.2" }, phones = { "PH L", "PH R" };
+        const QStringList lastIds = { "aeb.1", "aeb.2", "aeb.3", "aeb.4" };
+        const QStringList last = { "AEB 1", "AEB 2", "AEB 3", "AEB 4" };
+        for (auto [speed, count] : { std::pair(Speed::Single, 8), std::pair(Speed::Double, 4),
+                                     std::pair(Speed::Quad, 2) }) {
+            QStringList adatIds, adat;
+            for (int n = 1; n <= count; ++n) {
+                adatIds << QStringLiteral("adat.%1").arg(n);
+                adat << QStringLiteral("ADAT %1").arg(n);
+            }
+            const Layout l = *layoutFor(CardType::Aio, speed);
+            QCOMPARE(idsOf(l.inputs), firstIds + adatIds + lastIds);
+            QCOMPARE(namesOf(l.inputs), first + adat + last);
+            for (const auto *row : { &l.playbacks, &l.outputs }) {
+                QCOMPARE(idsOf(*row), firstIds + adatIds + phoneIds + lastIds);
+                QCOMPARE(namesOf(*row), first + adat + phones + last);
+            }
+            // Where the driver has them, whatever the speed
+            for (const auto *row : { &l.inputs, &l.playbacks, &l.outputs }) {
+                QCOMPARE(hwOf(*row).mid(0, 6), Ints({ 0, 1, 8, 9, 10, 11 }));
+                QCOMPARE(hwOf(*row).last(4), Ints({ 2, 3, 4, 5 }));
+            }
+            QCOMPARE(hwOf(l.outputs).mid(6 + count, 2), Ints({ 6, 7 }));
+        }
     }
 
     void cardNames_data()
