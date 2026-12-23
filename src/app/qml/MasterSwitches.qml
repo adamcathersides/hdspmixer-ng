@@ -14,7 +14,7 @@ RowLayout {
 
     ToggleButton {
         objectName: "clearOvers"
-        implicitHeight: 28
+        implicitHeight: Theme.bevel ? 22 : 28
         visible: Mixer.meters.anyOver
         accent: root.accent
         on: true
@@ -27,7 +27,7 @@ RowLayout {
     }
     ToggleButton {
         objectName: "clearSolos"
-        implicitHeight: 28
+        implicitHeight: Theme.bevel ? 22 : 28
         visible: Mixer.soloCount > 0
         accent: root.accent
         on: true
@@ -45,9 +45,11 @@ RowLayout {
         on: Mixer.muteMaster
         count: Mixer.muteCount
         holdingColor: Theme.mute
+        holdingInk: Theme.muteInk
         tip: on ? qsTr("Turn all mutes off for now") : qsTr("All mutes are off. Click to use them again.")
         Accessible.name: qsTr("Mutes in use")
         onActivated: Mixer.set("/master/mute", on ? 0 : 1)
+        LearnArea { path: "/master/mute" }
     }
     MasterSwitch {
         objectName: "soloMaster"
@@ -56,8 +58,10 @@ RowLayout {
         on: Mixer.soloMaster
         count: Mixer.soloCount
         holdingColor: Theme.solo
+        holdingInk: Theme.soloInk
         tip: on ? qsTr("Turn all solos off for now") : qsTr("All solos are off. Click to use them again.")
         Accessible.name: qsTr("Solos in use")
         onActivated: Mixer.set("/master/solo", on ? 0 : 1)
+        LearnArea { path: "/master/solo" }
     }
 }

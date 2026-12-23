@@ -47,6 +47,21 @@ Item {
         function mixer() { return findChild(main.contentItem, "mixer"); }
         function child(name) { return findChild(main.contentItem, name); }
 
+        // Everything in the header stays inside, with all that can come up there.
+        function test_narrowHeader() {
+            start();
+            main.width = main.minimumWidth;
+            Mixer.set("/input/1/solo", 1);
+            Mixer.set("/playback/9/solo", 1);
+            Mixer.set("/input/3/mute", 1);
+            tryCompare(Mixer, "soloCount", 2);
+            const overs = child("clearOvers");
+            overs.visible = true;
+            waitForRendering(main.contentItem);
+            const button = child("settings");
+            const right = button.mapToItem(main.contentItem, button.width, 0).x;
+            verify(right <= main.width, right + " of " + main.width);
+        }
         function test_message() {
             const message = child("message");
             verify(message.visible && !mixer().visible);
@@ -118,7 +133,7 @@ Item {
             tryCompare(message, "title", "The mixer service cannot be used");
             verify(message.reason.includes("An older mixer service is running"));
             compare(child("hint").text, Mixer.lastError);
-            verify(child("hint").color === Theme.mute);
+            verify(child("hint").color === Theme.error);
             start();
             compare(child("hint").text.slice(0, 5), "Click");
         }
@@ -139,8 +154,8 @@ Item {
             Rig.setOtherMixer(true);
             start();
             Rig.setOtherMixer(false);
-            compare(hint.text, "The old hdspmixer is also running. Close it so the two don't overwrite each other.");
-            verify(hint.color === Theme.solo);
+            compare(hint.text, "The old hdspmixer is running. Close it: the two overwrite each other's levels.");
+            verify(hint.color === Theme.warning);
             verify(hint.visible && !hint.truncated);
             // It goes away by itself.
             tryVerify(() => hint.text.startsWith("Click"), 5000);
@@ -153,103 +168,24 @@ Item {
             Rig.poke(0, 0, 9999);
             Rig.setOtherMixer(false);
             const hint = child("hint");
-            tryCompare(hint, "text", "The old hdspmixer has changed levels on the card. Press \"Read from card\" to show them.", 5000);
+            tryCompare(hint, "text", "The old hdspmixer has changed levels on the card. Restart the mixer service to put your mix back.", 5000);
             verify(!hint.truncated);
             compare(Mixer.cell(0, 0, 0), 0);
-            mouseClick(child("readCard"));
-            mouseClick(child("readYes"));
-            tryVerify(() => hint.text.startsWith("Click"));
-            verify(Mixer.cell(0, 0, 0) > 0.3);
         }
 
         function test_longWarningsHaveATip() {
             Rig.setOtherMixer(true);
             start();
+            Rig.poke(0, 0, 9999);
             Rig.setOtherMixer(false);
             main.width = 640;
             const hint = child("hint");
+            tryVerify(() => hint.text.includes("Restart"), 5000);
             waitForRendering(main.contentItem);
             verify(!hint.truncated && hint.lineCount === 2);
             mouseMove(hint, 20, 10);
             tryCompare(Tips, "visible", true, 2000);
             compare(Tips.text, hint.text);
-        }
-
-        function test_readFromCard() {
-            start();
-            Mixer.set("/playback/1/mute", 1);
-            Mixer.set("/input/3/send/1/level", 0.5);
-            tryVerify(() => Rig.value("/input/3/send/1/level") === 0.5);
-            wait(50);
-            const read = child("readCard"), question = child("question"), writes = Rig.cardWrites();
-            const cell = Mixer.cell(0, 2, 0);
-            verify(cell > 0);
-            verify(!question.visible);
-            mouseClick(read);
-            verify(question.visible && !read.visible && !child("hint").visible);
-            wait(50);
-            compare(Mixer.cell(1, 0, 0), 1); // so far it is only a question
-            mouseClick(child("readNo"));
-            verify(!question.visible && read.visible);
-            wait(50);
-            compare(Mixer.cell(1, 0, 0), 1);
-
-            mouseClick(read);
-            mouseClick(child("readYes"));
-            verify(!question.visible);
-            tryVerify(() => Mixer.cell(1, 0, 0) === 0); // it was muted, so the card has it off
-            compare(Mixer.muteCount, 0);
-            verify(Math.abs(Mixer.cell(0, 2, 0) - cell) < 1e-3);
-            wait(1100);
-            compare(Rig.cardWrites(), writes);
-        }
-
-        function test_doubleClickReadsNothing() {
-            start();
-            Mixer.set("/playback/1/mute", 1);
-            const read = child("readCard");
-            waitForRendering(main.contentItem);
-            const at = read.mapToItem(main.contentItem, read.width / 2, read.height / 2);
-            for (const x of [at.x, at.x - read.width / 2 + 2, at.x + read.width / 2 - 2]) {
-                mouseClick(main.contentItem, x, at.y);
-                waitForRendering(main.contentItem);
-                mouseClick(main.contentItem, x, at.y);
-                wait(50);
-                compare(Mixer.muteCount, 1);
-                keyClick(Qt.Key_Escape);
-                verify(!child("question").visible);
-            }
-        }
-
-        function test_readFromCardByKeyboard() {
-            start();
-            Mixer.set("/playback/1/mute", 1);
-            const read = child("readCard");
-            read.forceActiveFocus(Qt.TabFocusReason);
-            keyClick(Qt.Key_Return);
-            verify(child("readNo").activeFocus); // Enter twice does nothing
-            keyClick(Qt.Key_Escape);
-            verify(!child("question").visible && read.activeFocus);
-            keyClick(Qt.Key_Return);
-            keyClick(Qt.Key_Tab, Qt.ShiftModifier);
-            verify(child("readYes").activeFocus);
-            keyClick(Qt.Key_Return);
-            tryCompare(Mixer, "muteCount", 0);
-        }
-
-        // The answer must not be about something else than the question.
-        function test_theQuestionEndsWithTheConnection() {
-            start();
-            mouseClick(child("readCard"));
-            Rig.stop();
-            tryCompare(main, "ready", false);
-            verify(!child("question").visible && !child("readCard").visible);
-            start();
-            verify(!child("question").visible);
-            mouseClick(child("readCard"));
-            Rig.setDoubleSpeed(true);
-            tryCompare(Mixer.outputs, "count", 14);
-            verify(!child("question").visible);
         }
 
         // --- What the window remembers

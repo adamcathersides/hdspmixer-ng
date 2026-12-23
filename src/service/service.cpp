@@ -6,9 +6,10 @@
 namespace hdsp {
 
 Service::Service(CardOpener opener, const QString &configDir,
-                 std::function<bool()> otherMixerRunning, int retryMs)
+                 std::function<bool()> otherMixerRunning, int retryMs,
+                 std::unique_ptr<MidiPorts> ports)
     : opener_(std::move(opener)), otherMixerRunning_(std::move(otherMixerRunning)),
-      store_(configDir)
+      store_(configDir), ports_(std::move(ports))
 {
     retryTimer_.setSingleShot(true);
     retryTimer_.setInterval(retryMs);
@@ -46,7 +47,26 @@ void Service::openCard()
     engine_ = std::make_unique<Engine>(*card_, store_, otherMixerRunning_);
     engine_->start();
     server_.setEngine(*engine_, *card_);
+    if (ports_)
+        startMidi();
     emit cardOpened(card_->displayName());
+}
+
+void Service::startMidi()
+{
+    // Beside the mix: "<card>.midi.json"
+    QString path = store_.path(card_->identity());
+    path.replace(path.lastIndexOf(QLatin1Char('.')), 1, QStringLiteral(".midi."));
+    mappings_.emplace(path);
+    QString warning;
+    const MidiSetup setup = mappings_->load(&warning);
+    midi_ = std::make_unique<MidiControl>(
+        *engine_, *ports_, setup,
+        [this](const MidiSetup &changed) { return mappings_->save(changed); });
+    if (!warning.isEmpty())
+        midi_->setFileProblem(warning);
+    server_.setMidi(*midi_);
+    midi_->start(); // which starts the ports
 }
 
 } // namespace hdsp

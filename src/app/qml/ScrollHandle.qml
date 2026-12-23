@@ -13,7 +13,7 @@ T.ScrollBar {
     visible: size < 1
     contentItem: Rectangle {
         radius: 3
-        color: root.pressed || root.hovered ? Theme.dim : "#4a515a"
+        color: root.pressed || root.hovered ? Theme.dim : Theme.scrollBar
         Behavior on color { ColorAnimation { duration: Theme.transition } }
     }
 }

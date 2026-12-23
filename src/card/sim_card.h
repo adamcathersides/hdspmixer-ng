@@ -22,6 +22,7 @@ public:
     CardType type() const override { return CardType::H9652; }
     Speed speed() const override { return speed_; }
     Expansion expansion() const override { return {}; }
+    bool hasOutputRms() const override { return outputRms_; }
     std::optional<int> readGain(int src, int dst) override;
     bool writeGain(int src, int dst, int value) override;
     bool readMeters(const Layout &, Meters &) override;
@@ -32,6 +33,7 @@ public:
     void setSpeed(Speed); // Quad is ignored: the 9652 has none
     void setPresent(bool); // a card that returns has all gains at 0
     void failWrites(bool fail) { failWrites_ = fail; }
+    void setOutputRms(bool has) { outputRms_ = has; } // without, like a Digiface
     // Seconds that drive the meter signal; real time unless replaced.
     void setClock(std::function<double()> clock) { clock_ = std::move(clock); }
 
@@ -42,6 +44,7 @@ private:
     Speed speed_ = Speed::Single;
     bool present_ = true;
     bool failWrites_ = false;
+    bool outputRms_ = true;
     int writeCount_ = 0;
     QElapsedTimer timer_;
     std::function<double()> clock_;

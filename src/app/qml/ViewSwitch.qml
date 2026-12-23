@@ -10,14 +10,15 @@ Rectangle {
     property color accent: Theme.ink
     signal chosen(bool matrix)
 
-    implicitWidth: row.width + 6
+    implicitWidth: row.width + (Theme.bevel ? 0 : 6)
     implicitHeight: 34
     radius: 6
-    color: Theme.well
+    color: Theme.bevel ? "transparent" : Theme.well
 
     component Choice: ToggleButton {
         required property bool isMatrix
-        implicitWidth: 62
+        implicitWidth: Theme.bevel ? Math.ceil(contentItem.implicitWidth) : 62
+        ticks: true
         implicitHeight: 28
         accent: root.accent
         on: root.matrix === isMatrix
@@ -27,8 +28,9 @@ Rectangle {
     }
     Row {
         id: row
-        x: 3
+        x: Theme.bevel ? 0 : 3
         y: 3
+        spacing: Theme.bevel ? 12 : 0
         Choice {
             objectName: "showMixer"
             isMatrix: false
