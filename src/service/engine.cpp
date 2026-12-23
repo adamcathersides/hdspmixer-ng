@@ -595,6 +595,15 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches)
         noSpeakerB_ = mix[kNoSpeakerB].toDouble() != 0.0;
     }
     mixer_.setRoles(rolesHere());
+    if (keepSwitches) {
+        const std::vector<Channel> &before = previous.layout().outputs, &now = mixer_.layout().outputs;
+        for (int pair : { previous.roles().main, previous.roles().speakerB })
+            for (int out = 2 * pair; pair >= 0 && out < 2 * pair + 2; ++out)
+                for (int ch = 0; ch < int(now.size()); ++ch)
+                    if (now[size_t(ch)].id == before[size_t(out)].id)
+                        mixer_.set({ Kind::OutputLevel, Row::Output, ch },
+                                   *previous.get({ Kind::OutputLevel, Row::Output, out }));
+    }
     onlySilence_ = keepsSavedMix_ = false;
     rest_ = haveMix_ && silenceRest ? crosspointsOutside(card_.type(), mixer_) : std::vector<GainWrite>();
 

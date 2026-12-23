@@ -99,9 +99,10 @@ public:
     // that can only be the talk input's to the phones during talkback.
     void adopt(const std::function<int(int src, int dst)> &read);
 
-    // The same, but dim, mono, the Speaker B switch and the roles stay as they are:
-    // the levels become those that make what the card plays with them. If no levels
-    // do, this is adopt. Talkback goes off in any case.
+    // The same, but dim, mono, the Speaker B switch, the roles, and the output levels
+    // of Main and Speaker B stay as they are: the sends become those that make what
+    // the card plays with them. If no sends do, these output levels become 1, and if
+    // that is not enough, this is adopt. Talkback goes off in any case.
     void adoptKeepingSwitches(const std::function<int(int src, int dst)> &read);
 
     // Every control with its value, those of the mix first.
@@ -130,6 +131,7 @@ private:
     };
 
     void resetMix();
+    bool fitMainTo(const std::vector<int> &card, const std::vector<GainWrite> &plain);
     const std::vector<Channel> &strips(Row) const;
     size_t sourceIndex(Row, int ch) const;
     const double *find(const ParamId &) const;

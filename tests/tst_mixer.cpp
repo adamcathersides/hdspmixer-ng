@@ -1065,20 +1065,25 @@ private slots:
         QTest::addColumn<bool>("dim");
         QTest::addColumn<bool>("mono");
         QTest::addColumn<bool>("speakerB");
-        for (int i = 0; i < 8; ++i)
-            QTest::addRow("%s%s%s", i & 1 ? "dim " : "", i & 2 ? "mono " : "", i & 4 ? "B" : "")
-                << bool(i & 1) << bool(i & 2) << bool(i & 4);
+        QTest::addColumn<bool>("faders"); // the outputs are not at 1
+        for (int i = 0; i < 16; ++i)
+            QTest::addRow("%s%s%s%s", i & 1 ? "dim " : "", i & 2 ? "mono " : "", i & 4 ? "B " : "",
+                          i & 8 ? "faders" : "")
+                << bool(i & 1) << bool(i & 2) << bool(i & 4) << bool(i & 8);
     }
     void adoptKeepingSwitches()
     {
         QFETCH(bool, dim);
         QFETCH(bool, mono);
         QFETCH(bool, speakerB);
+        QFETCH(bool, faders);
         const Roles roles{ 3, 1, { 12, -1, -1, -1 }, 25 };
+        const std::map<int, double> outputs{ { 2, faders ? 0.5 : 1.0 }, { 3, faders ? 0.25 : 1.0 },
+                                             { 6, faders ? 0.1 : 1.0 }, { 7, faders ? 0.8 : 1.0 } };
         Mixer before = randomMixer(3);
         before.setRoles(roles);
-        for (int out : { 2, 3, 6, 7 })
-            before.set({ OutputLevel, Output, out }, 1.0);
+        for (const auto &[out, level] : outputs)
+            before.set({ OutputLevel, Output, out }, level);
         const Matrix plain = matrix(before);
         before.set({ DimLevel }, 0.05);
         before.set({ Dim }, dim);
@@ -1086,9 +1091,11 @@ private slots:
         before.set({ SpeakerB }, speakerB);
         const Matrix card = matrix(before);
 
-        // What it held before does not matter.
+        // Nothing else that it held before matters.
         Mixer m = randomMixer(4);
         m.setRoles(roles);
+        for (const auto &[out, level] : outputs)
+            m.set({ OutputLevel, Output, out }, level);
         for (Kind kind : { Dim, DimLevel, Mono, SpeakerB })
             m.set({ kind }, value(before, { kind }));
         m.set({ Talkback }, 1.0);
@@ -1104,18 +1111,76 @@ private slots:
         for (Kind kind : { Dim, DimLevel, Mono, SpeakerB })
             QCOMPARE(value(m, { kind }), value(before, { kind }));
         QCOMPARE(value(m, { Talkback }), 0.0);
+        for (int out = 0; out < 26; ++out)
+            QCOMPARE(value(m, { OutputLevel, Output, out }), outputs.contains(out) ? outputs.at(out) : 1.0);
 
         // Without them Main plays what it did, but for the pan that mono takes.
         for (Kind kind : { Dim, Mono, SpeakerB })
             m.set({ kind }, 0.0);
         const Matrix now = matrix(m);
         for (int src = 0; src < 52; ++src) {
-            const int left = plain.at({ src, 6 }), right = plain.at({ src, 7 });
-            const int tolerance = dim ? 21 : 2; // half a step of the card, or two, undimmed
-            QVERIFY(std::abs(now.at({ src, 6 }) + now.at({ src, 7 }) - left - right) <= 2 * tolerance);
-            QVERIFY(mono || std::abs(now.at({ src, 6 }) - left) <= tolerance);
+            double left = plain.at({ src, 6 }) / outputs.at(6), right = plain.at({ src, 7 }) / outputs.at(7);
+            if (mono)
+                left = right = (left + right) / 2;
+            // Rounding at the card, made larger by dim and faders
+            const double tolerance = (dim ? 21 : 2) * (faders ? 10 : 1);
+            QVERIFY(std::abs(now.at({ src, 6 }) - left * outputs.at(6)) <= tolerance);
+            QVERIFY(std::abs(now.at({ src, 7 }) - right * outputs.at(7)) <= tolerance);
             QCOMPARE(now.at({ src, 2 }), 0);
             QCOMPARE(now.at({ src, 3 }), 0);
+        }
+    }
+
+    // Then the output faders go to 1, but the switches stay.
+    void adoptCannotKeepOutputLevels_data()
+    {
+        QTest::addColumn<double>("left");
+        QTest::addColumn<double>("right");
+        QTest::newRow("level over the limit") << 0.1 << 0.1;
+        QTest::newRow("on one side") << 1.0 << 0.1;
+        QTest::newRow("off, but the card plays") << 0.0 << 1.0;
+        QTest::newRow("nearly off") << 1.0 << 0.0005;
+    }
+    void adoptCannotKeepOutputLevels()
+    {
+        QFETCH(double, left);
+        QFETCH(double, right);
+        Mixer m = mixer();
+        m.setRoles({ .main = 0, .speakerB = 1 });
+        m.set({ Dim }, 1.0);
+        m.set({ SpeakerB }, 1.0);
+        m.set({ OutputLevel, Output, 0 }, 0.3);
+        m.set({ OutputLevel, Output, 2 }, left);
+        m.set({ OutputLevel, Output, 3 }, right);
+        Matrix card = matrix(mixer());
+        card[{ 5, 2 }] = card[{ 5, 3 }] = 3000;
+        m.adoptKeepingSwitches([&](int src, int dst) { return card.at({ src, dst }); });
+        QVERIFY(matrix(m) == card);
+        QCOMPARE(value(m, { Dim }), 1.0);
+        QCOMPARE(value(m, { SpeakerB }), 1.0);
+        for (int out : { 0, 2, 3 })
+            QCOMPARE(value(m, { OutputLevel, Output, out }), 1.0);
+    }
+
+    // What is off stays off, also Main while Speaker B plays.
+    void adoptKeepsOutputsThatAreOff()
+    {
+        for (bool mono : { false, true }) {
+            Mixer m = mixer();
+            m.setRoles({ .main = 0, .speakerB = 1 });
+            m.set({ Mono }, mono);
+            m.set({ SpeakerB }, 1.0);
+            for (int out : { 0, 1, 2 })
+                m.set({ OutputLevel, Output, out }, 0.0);
+            Matrix card = matrix(mixer());
+            card[{ 5, 3 }] = 3000;
+            m.adoptKeepingSwitches([&](int src, int dst) { return card.at({ src, dst }); });
+            QVERIFY(matrix(m) == card);
+            for (int out : { 0, 1, 2 })
+                QCOMPARE(value(m, { OutputLevel, Output, out }), 0.0);
+            QCOMPARE(value(m, { SpeakerB }), 1.0);
+            m.set({ OutputLevel, Output, 2 }, 1.0);
+            QCOMPARE(gain(m, 5, 2), mono ? 3000 : 0);
         }
     }
 

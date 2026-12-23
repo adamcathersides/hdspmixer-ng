@@ -12,8 +12,9 @@ namespace hdsp {
 namespace {
 
 constexpr double kMaxOutput = 1.0;
-// Below this, what the card holds is too coarse to tell the level before dim.
-constexpr double kMinDimToUndo = 0.001;
+// Below this, what the card holds is too coarse to tell the level before dim and
+// the output fader.
+constexpr double kMinToUndo = 0.001;
 
 double defaultPan(int ch)
 {
@@ -363,14 +364,13 @@ void Mixer::adoptKeepingSwitches(const std::function<int(int src, int dst)> &rea
 {
     const Monitor monitor = monitor_;
     const Roles roles = roles_;
+    const std::vector<double> outputs = outputs_;
     std::vector<int> card; // in the order of gains
     adopt([&](int src, int dst) {
         card.push_back(std::max(0, read(src, dst)));
         return card.back();
     });
-    const bool dim = monitor.dim != 0.0, mono = monitor.mono != 0.0;
-    if ((!dim && !mono && monitor.speakerB == 0.0) || roles.main < 0
-        || (dim && monitor.dimLevel < kMinDimToUndo))
+    if (roles.main < 0)
         return;
 
     Mixer kept = *this;
@@ -378,26 +378,54 @@ void Mixer::adoptKeepingSwitches(const std::function<int(int src, int dst)> &rea
     kept.monitor_.dim = monitor.dim;
     kept.monitor_.mono = monitor.mono;
     kept.monitor_.speakerB = monitor.speakerB;
-    const bool playsB = monitor.speakerB != 0.0 && roles.speakerB >= 0;
+    Mixer withOutputs = kept;
+    for (int pair : { roles.main, roles.speakerB })
+        for (int out = 2 * pair; pair >= 0 && out < 2 * pair + 2; ++out)
+            withOutputs.outputs_[size_t(out)] = outputs[size_t(out)];
+    for (Mixer *mixer : { &withOutputs, &kept }) {
+        if (mixer->fitMainTo(card, gains())) {
+            *this = std::move(*mixer);
+            return;
+        }
+    }
+}
+
+// Makes Main's sends such that the pair that plays them has the card's gains with
+// the present switches and output levels. card and plain, which is what adopt makes
+// of it, are in the order of gains. False if there are no such sends.
+bool Mixer::fitMainTo(const std::vector<int> &card, const std::vector<GainWrite> &plain)
+{
+    const size_t pairs = layout_.pairs.size();
+    const size_t main = size_t(roles_.main);
+    const bool playsB = monitor_.speakerB != 0.0 && roles_.speakerB >= 0;
+    const size_t playing = playsB ? size_t(roles_.speakerB) : main;
+    const double dim = monitor_.dim != 0.0 ? monitor_.dimLevel : 1.0;
+    const double outLeft = outputs_[2 * playing] * dim, outRight = outputs_[2 * playing + 1] * dim;
+    if (dim < kMinToUndo || (outLeft > 0.0 && outLeft < kMinToUndo)
+        || (outRight > 0.0 && outRight < kMinToUndo))
+        return false;
+
     for (size_t s = 0; s < sources_.size(); ++s) {
-        Send *sends = &kept.sends_[s * layout_.pairs.size()];
-        Send &main = sends[roles.main];
+        Send &send = sends_[s * pairs + main];
         if (playsB) // Main's own are 0, or the check below fails
-            std::swap(main, sends[roles.speakerB]);
-        if (main.level == 0.0)
-            continue;
-        if (dim)
-            main.level = std::min(main.level / monitor.dimLevel, kMaxLevel);
-        if (mono)
-            main.pan = 0.5;
+            std::swap(send, sends_[s * pairs + playing]);
+        const size_t at = 2 * (s * pairs + playing);
+        double left = outLeft > 0.0 ? card[at] / (kHwUnity * outLeft) : 0.0;
+        double right = outRight > 0.0 ? card[at + 1] / (kHwUnity * outRight) : 0.0;
+        if (monitor_.mono != 0.0) // both are the same; the louder side tells it better
+            left = right = outLeft >= outRight ? left : right;
+        const double sum = left + right;
+        send.level = std::min(sum, kMaxLevel);
+        if (sum > 0.0)
+            send.pan = right / sum;
     }
 
     // Plain adoption cannot hold everything either.
-    const std::vector<GainWrite> plain = gains(), now = kept.gains();
+    const std::vector<GainWrite> now = gains();
     for (size_t i = 0; i < card.size(); ++i)
         if (std::abs(now[i].value - card[i]) > std::max(1, std::abs(plain[i].value - card[i])))
-            return;
-    *this = std::move(kept);
+            return false;
+    return true;
 }
 
 std::vector<Change> Mixer::all() const

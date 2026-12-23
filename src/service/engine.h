@@ -60,7 +60,11 @@ public:
     // It ends before gains are adopted, and at the end. If we know what the card
     // holds, that and all other pending changes are sent first; else what is there is
     // adopted as it is. Only in the first case can a speed without a mix keep the
-    // switches that are on: see Mixer::adoptKeepingSwitches.
+    // switches, and Main's and Speaker B's output levels: see
+    // Mixer::adoptKeepingSwitches.
+    // Known limits: until the next visit to that speed, gains that its layout has no
+    // controls for do not follow the switches. And where they are not kept, they are
+    // in the gains, so using them at one speed can still make the other jump.
     void start();
 
     // Has no strips while the card runs at a speed without a layout.

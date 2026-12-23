@@ -1950,6 +1950,74 @@ private slots:
         QVERIFY(toBoth(kUnity, 0));
     }
 
+    // Else Main would play with the gains of Speaker B's faders, or the reverse.
+    void outputLevelsComeAlongOnTheFirstVisit_data()
+    {
+        QTest::addColumn<QList<double>>("levels"); // Main, then Speaker B
+        QTest::addColumn<bool>("linked");
+        QTest::addColumn<bool>("dim");
+        QTest::addColumn<bool>("startsWithB");
+        using Levels = QList<double>;
+        for (bool b : { true, false }) {
+            const char *first = b ? "B first" : "Main first";
+            QTest::addRow("Main low, %s", first) << Levels{ 0.1, 0.1, 1, 1 } << false << false << b;
+            QTest::addRow("B low, %s", first) << Levels{ 1, 1, 0.1, 0.1 } << false << false << b;
+            QTest::addRow("sides differ, %s", first) << Levels{ 0.2, 0.7, 0.9, 0.4 } << false << false << b;
+            QTest::addRow("linked, %s", first) << Levels{ 0.1, 0.1, 0.5, 0.5 } << true << false << b;
+            QTest::addRow("dim, %s", first) << Levels{ 0.1, 0.3, 1, 0.5 } << false << true << b;
+        }
+    }
+    void outputLevelsComeAlongOnTheFirstVisit()
+    {
+        QFETCH(QList<double>, levels);
+        QFETCH(bool, linked);
+        QFETCH(bool, dim);
+        QFETCH(bool, startsWithB);
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        for (int out = 0; out < 4; ++out) {
+            if (linked && out % 2 == 0)
+                e.set({ Kind::Link, Row::Output, out }, 1, 0);
+            if (!linked || out % 2 == 0)
+                e.set({ Kind::OutputLevel, Row::Output, out }, levels[out], 0);
+        }
+        e.set({ Kind::Dim }, dim, 0);
+        // What playbacks 2 and 4 play on both pairs, with B off and on
+        const auto played = [&] {
+            std::vector<int> gains;
+            for (int src : { 1, 3 })
+                for (int dst = 0; dst < 4; ++dst)
+                    gains.push_back(rig.card.gain(kPlayback + src, dst));
+            return gains;
+        };
+        std::map<bool, std::vector<int>> single;
+        for (bool b : { !startsWithB, startsWithB }) {
+            e.set({ Kind::SpeakerB }, b, 0);
+            rig.settle();
+            single[b] = played();
+        }
+        QCOMPARE(single[false][1], int(std::lround(kUnity * levels[1] * (dim ? 0.1 : 1))));
+
+        rig.card.writes.clear();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QVERIFY(rig.showsTheCard());
+        for (int out = 0; out < 4; ++out)
+            QCOMPARE(e.mixer().get({ Kind::OutputLevel, Row::Output, out }), std::optional(levels[out]));
+        for (bool b : { !startsWithB, startsWithB }) {
+            e.set({ Kind::SpeakerB }, b, 0);
+            rig.settle();
+            QVERIFY(rig.wroteTheMix());
+            const std::vector<int> now = played();
+            for (size_t i = 0; i < now.size(); ++i)
+                QVERIFY2(std::abs(now[i] - single[b][i]) <= 5,
+                         qPrintable(QString("%1: %2, not %3").arg(i).arg(now[i]).arg(single[b][i])));
+            rig.card.writes.clear();
+        }
+    }
+
     void otherRoleForSpeakerBAfterTheFirstVisit()
     {
         Rig rig;
