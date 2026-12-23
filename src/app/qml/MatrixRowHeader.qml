@@ -33,6 +33,7 @@ Rectangle {
         text: source.name
         color: root.hot ? Theme.ink : Theme.dim
     }
+    GroupMark { strip: source }
     HoverHandler {
         onHoveredChanged: hovered && name.truncated ? Tips.show(root, root.text) : Tips.hide(root)
     }

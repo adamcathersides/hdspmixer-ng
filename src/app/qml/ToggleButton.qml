@@ -8,8 +8,8 @@ T.AbstractButton {
     id: root
 
     property bool on: false
-    property color onColor: Theme.raised
-    property color onTextColor: Theme.ink
+    property color onColor: Theme.chosen
+    property color onTextColor: Theme.chosenInk
     property color accent: Theme.ink
     property string tip
     property bool plain: false // no ground of its own while it is off
@@ -17,6 +17,7 @@ T.AbstractButton {
 
     implicitWidth: label.implicitWidth + 20
     implicitHeight: 21
+    hoverEnabled: true // some platforms have it off
     focusPolicy: Qt.StrongFocus
     onPressed: {
         Tips.hide(root);
@@ -33,8 +34,10 @@ T.AbstractButton {
     Accessible.onToggleAction: activated()
 
     background: Rectangle {
-        radius: 3
-        color: root.on ? root.onColor : root.plain ? "transparent" : root.hovered ? "#3a4047" : Theme.raised
+        radius: Theme.buttonRadius
+        border.color: Theme.buttonLine
+        border.width: Theme.buttonLine.a > 0 && (root.on ? root.onColor.a > 0 : !root.plain) ? 1 : 0
+        color: root.on ? root.onColor : root.plain ? "transparent" : root.hovered ? Theme.hovered : Theme.raised
         Behavior on color { ColorAnimation { duration: Theme.transition } }
 
         FocusRing {

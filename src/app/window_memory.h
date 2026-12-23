@@ -20,6 +20,7 @@ class WindowMemory : public QObject {
     Q_PROPERTY(bool maximized MEMBER maximized_ NOTIFY changed)
     Q_PROPERTY(bool matrix MEMBER matrix_ NOTIFY changed)
     Q_PROPERTY(QList<int> hiddenRows MEMBER hiddenRows_ NOTIFY changed)
+    Q_PROPERTY(bool panel MEMBER panel_ NOTIFY changed) // the control panel, unfolded
     Q_PROPERTY(int mix MEMBER mix_ NOTIFY changed) // the output pair, from 0
 public:
     explicit WindowMemory(const QString &file);
@@ -36,6 +37,7 @@ private:
     QSize size_;
     bool maximized_ = false, matrix_ = false;
     QList<int> hiddenRows_;
+    bool panel_ = true;
     int mix_ = 0;
 };
 

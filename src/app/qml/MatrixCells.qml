@@ -98,7 +98,7 @@ T.Control {
     function inView(row: int, column: int): bool {
         const x = matrix.columnX(column) - scroll.x, y = matrix.rowY(row) - scroll.y;
         const w = matrix.cellSize.width, h = matrix.cellSize.height;
-        return Math.min(x + w, width) - Math.max(x, 0) >= w / 2 && Math.min(y + h, height) - Math.max(y, 0) >= h / 2;
+        return Math.min(x + w, width, scroll.seenWidth) - Math.max(x, 0) >= w / 2 && Math.min(y + h, height) - Math.max(y, 0) >= h / 2;
     }
     function reveal(row: int, column: int) {
         scroll.reveal(matrix.columnX(column), matrix.cellSize.width, matrix.rowY(row), matrix.cellSize.height);
@@ -110,8 +110,11 @@ T.Control {
     }
     // Something else is in view, or in another place: what was begun there ends.
     function letGo() {
-        drag.cancel();
         field.cancel();
+        endDrag();
+    }
+    function endDrag() {
+        drag.cancel();
         hideLimit();
         endWheelRun();
     }
@@ -123,6 +126,7 @@ T.Control {
         target: root.scroll
         function onXChanged() { root.checkField(); }
         function onYChanged() { root.checkField(); }
+        function onSeenWidthChanged() { root.checkField(); }
     }
     onWidthChanged: checkField()
     onHeightChanged: checkField()
@@ -272,6 +276,7 @@ T.Control {
         y: -Math.round(root.scroll.y)
         mixer: Mixer
         hues: Theme.hues
+        colors: Theme.matrix
         font: sample.font
         onLayoutChanged: {
             root.letGo();
@@ -298,14 +303,14 @@ T.Control {
             width: visible ? matrix.columnX(root.shownColumn) : 0
             height: matrix.cellSize.height
             visible: root.shownRow >= 0
-            color: "#0effffff"
+            color: Theme.crosshair
         }
         Rectangle {
             x: visible ? matrix.columnX(root.shownColumn) : 0
             width: matrix.cellSize.width
             height: visible ? matrix.rowY(root.shownRow) : 0
             visible: root.shownRow >= 0
-            color: "#0effffff"
+            color: Theme.crosshair
         }
 
         component Mark: Rectangle {
