@@ -142,7 +142,7 @@ hdsp_add_test(tst_client client service)
 
 hdsp_add_test(tst_app ui service)
 hdsp_add_test(tst_matrix_item ui service)
-target_sources(tst_matrix_item PRIVATE tests/ui_rig.h)
+target_sources(tst_matrix_item PRIVATE tests/ui_rig.h tests/madi_card.h)
 add_executable(tst_qml tests/tst_qml.cpp tests/ui_rig.h)
 target_link_libraries(tst_qml PRIVATE ui uiplugin service Qt6::QuickTest)
 target_compile_definitions(tst_qml PRIVATE QUICK_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}/tests/qml")

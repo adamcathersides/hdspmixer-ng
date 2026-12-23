@@ -254,6 +254,8 @@ private slots:
             "{'ch':1,'out':26,'row':'input','t':'cell','v':2}",
             "{'ch':3,'row':'output','t':'name','v':'Vox'}",
             "{'on':true,'t':'meters'}",
+            "{'ch':5,'level':0.7,'pair':13,'pan':0.2,'row':'playback','t':'restore'}",
+            "{'ch':5,'level':0,'n':8,'pair':1,'pan':0.2,'partnerPan':0,'row':'input','t':'restore'}",
             "{'t':'readCard'}",
             "{'n':7,'p':'/input/1/mute','t':'set','v':1}",
             "{'ch':1,'n':9007199254740991,'out':26,'row':'input','t':'cell','v':2}",
@@ -288,6 +290,11 @@ private slots:
         QTest::newRow("channel 0") << QByteArray("{'t':'cell','row':'input','ch':0,'out':1,'v':1}");
         QTest::newRow("half channel") << QByteArray("{'t':'cell','row':'input','ch':1.5,'out':1,'v':1}");
         QTest::newRow("huge channel") << QByteArray("{'t':'cell','row':'input','ch':1e30,'out':1,'v':1}");
+        for (const char *bad : { "'level':1", "'pan':1", "'pair':0,'level':1,'pan':1",
+                                 "'level':1e999,'pan':1", "'level':1,'pan':'1'",
+                                 "'level':1,'pan':1,'partnerPan':null", "'level':1,'pan':1,'ch':0" })
+            QTest::addRow("restore %s", bad)
+                << QByteArray("{'t':'restore','row':'input','ch':1,'pair':1," + QByteArray(bad) + "}");
         QTest::newRow("bad row") << QByteArray("{'t':'name','row':'bus','ch':1,'v':'x'}");
         QTest::newRow("name is a number") << QByteArray("{'t':'name','row':'input','ch':1,'v':1}");
         QTest::newRow("n is text") << QByteArray("{'t':'readCard','n':'1'}");
@@ -562,6 +569,51 @@ private slots:
         const QList<QJsonObject> answer{ changed(
             "[['/input/1/send/1/level',0.5],['/input/1/send/1/pan',1]]", 1) };
         QCOMPARE(a.pending(), answer);
+    }
+
+    void restore()
+    {
+        Rig rig;
+        for (const char *path : { "/input/1/send/1/level", "/input/2/send/1/level" })
+            rig.engine.set(*fromPath(path), 1.0, 0);
+        for (const char *path : { "/input/1/send/1/pan", "/input/2/send/1/pan" })
+            rig.engine.set(*fromPath(path), 0.25, 0);
+        rig.engine.set({ Kind::Link, Row::Input, 0 }, 1.0, 0);
+        TestClient a(rig.path), b(rig.path);
+        a.hello();
+        b.hello();
+        a.send("{'t':'cell','row':'input','ch':1,'out':1,'v':0,'n':1}");
+        a.pending();
+        b.pending();
+        const QByteArray values = "['/input/1/send/1/level',1],['/input/1/send/1/pan',0.25],"
+                                  "['/input/2/send/1/level',1],['/input/2/send/1/pan',0.25]";
+        const QByteArray json = "{'t':'restore','row':'input','ch':1,'pair':1,'level':1,"
+                                "'pan':0.25,'partnerPan':0.25,'n':2}";
+        a.send(json);
+        // The sender is always told, the others all at once.
+        QCOMPARE(a.pending(), { changed("[" + values + "]", 2) });
+        const QList<QJsonObject> others = b.pending();
+        QCOMPARE(others.size(), 1);
+        for (const QJsonValue &change : others[0]["c"].toArray())
+            QVERIFY(changed("[" + values + "]")["c"].toArray().contains(change));
+        a.send(json);
+        QCOMPARE(a.pending(), { changed("[" + values + "]", 2) });
+        QCOMPARE(b.pending(), {});
+
+        // Unlinked meanwhile: nothing happens, and the sender hears how things are.
+        rig.engine.set({ Kind::Link, Row::Input, 0 }, 0.0, 0);
+        rig.engine.set({ Kind::SendLevel, Row::Input, 0, 0 }, 0.5, 0);
+        a.pending();
+        b.pending();
+        a.send(json);
+        QCOMPARE(a.pending(),
+                 { changed("[['/input/1/send/1/level',0.5],['/input/1/send/1/pan',0.25],"
+                           "['/input/2/send/1/level',1],['/input/2/send/1/pan',0.25]]", 2) });
+        QCOMPARE(b.pending(), {});
+        a.send("{'t':'restore','row':'input','ch':1,'pair':14,'level':1,'pan':1}");
+        QCOMPARE(a.pending().value(0)["t"].toString(), QString("error"));
+        a.send("{'t':'restore','row':'output','ch':1,'pair':1,'level':1,'pan':1}");
+        QCOMPARE(a.pending().value(0)["t"].toString(), QString("error"));
     }
 
     void names()

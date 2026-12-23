@@ -467,6 +467,65 @@ private slots:
         QCOMPARE(rig.card.gain(4, 0), 0);
     }
 
+    // Both strips in one step: one signal, and the card never plays half of it.
+    void restoredSend()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        for (int ch : { 4, 5 }) {
+            e.set(level(ch), 1.0, 0);
+            e.set(pan(ch), 0.25, 0);
+        }
+        e.set({ Kind::Link, Row::Input, 4 }, 1, 0);
+        const SendState saved = e.mixer().send(Row::Input, 4, 0).value();
+        e.setCell(Row::Input, 4, 0, 0.1, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(5, 1), 3277); // mirrored
+        rig.card.writes.clear();
+        std::vector<std::pair<std::vector<Change>, int>> seen;
+        connect(&e, &Engine::changed, this,
+                [&](const std::vector<Change> &c, int origin) { seen.push_back({ c, origin }); });
+        e.restoreSend(Row::Input, 4, 0, saved, 7);
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(seen[0].first.size(), size_t(4));
+        QCOMPARE(seen[0].second, 7);
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        rig.settle();
+        for (int ch : { 4, 5 }) {
+            QCOMPARE(rig.card.gain(ch, 0), 24576);
+            QCOMPARE(rig.card.gain(ch, 1), 8192);
+        }
+        e.restoreSend(Row::Input, 4, 0, saved, 7); // as it is
+        e.restoreSend(Row::Input, 4, 0, { 0.5, 0.5, {} }, 7); // not of linked strips
+        e.restoreSend(Row::Input, 40, 0, saved, 7);
+        QCOMPARE(seen.size(), size_t(1));
+        rig.stop();
+        for (const char *strip : { "5", "6" }) {
+            const QString path = QStringLiteral("/input/%1/send/1/").arg(strip);
+            QCOMPARE(rig.saved("single")[path + "level"].toDouble(), 1.0);
+            QCOMPARE(rig.saved("single")[path + "pan"].toDouble(), 0.25);
+        }
+    }
+
+    // Left and right of a send that the card held above the model's limit are
+    // written together here as well.
+    void restoredSendCorrectsBothSides()
+    {
+        Rig rig;
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        Engine &e = rig.start();
+        const SendState saved = e.mixer().send(Row::Input, 5, 0).value();
+        e.restoreSend(Row::Input, 5, 0, { saved.level, 0.0, {} }, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(5, 0), 65535);
+        QCOMPARE(rig.card.gain(5, 1), 0);
+        e.restoreSend(Row::Input, 5, 0, saved, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(5, 0), kUnity);
+        QCOMPARE(rig.card.gain(5, 1), kUnity);
+    }
+
     void uselessEditsAreIgnored()
     {
         Rig rig;

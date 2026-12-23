@@ -321,6 +321,17 @@ QByteArray buildRequest(const Request &request, qint64 n)
                                     { "out", m.outCh + 1 },
                                     { "v", m.gain } };
             },
+            [](const RestoreSend &m) {
+                QJsonObject out{ { "t", "restore" },
+                                 { "row", nameOf(kRows, m.row) },
+                                 { "ch", m.ch + 1 },
+                                 { "pair", m.pair + 1 },
+                                 { "level", m.state.level },
+                                 { "pan", m.state.pan } };
+                if (m.state.partnerPan)
+                    out["partnerPan"] = *m.state.partnerPan;
+                return out;
+            },
             [](const ChannelName &m) { return toJson(m); },
             [](const SubscribeMeters &m) {
                 return QJsonObject{ { "t", "meters" }, { "on", m.on } };
@@ -364,6 +375,13 @@ std::optional<Request> parseRequest(const QByteArray &data, qint64 *n, QString *
         const auto gain = toNumber(json["v"]);
         if (row && ch && out && gain)
             return SetCell{ *row, *ch, *out, *gain };
+    } else if (type == QLatin1String("restore")) {
+        const auto row = valueOf(kRows, json["row"].toString());
+        const auto ch = toIndex(json["ch"]), pair = toIndex(json["pair"]);
+        const auto level = toNumber(json["level"]), pan = toNumber(json["pan"]);
+        const auto partnerPan = toNumber(json["partnerPan"]);
+        if (row && ch && pair && level && pan && (partnerPan || !json.contains("partnerPan")))
+            return RestoreSend{ *row, *ch, *pair, { *level, *pan, partnerPan } };
     } else if (type == QLatin1String("name")) {
         if (const auto name = toChannelName(json))
             return *name;

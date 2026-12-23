@@ -48,6 +48,7 @@ public:
     // of unknown controls, are ignored.
     void set(const ParamId &, double value, int origin);
     void setCell(Row, int ch, int outCh, double gain, int origin);
+    void restoreSend(Row, int ch, int pair, const SendState &, int origin);
     void setName(Row, int ch, const QString &, int origin); // empty restores the original
     QString name(Row, int ch) const; // empty if there is no such strip
 

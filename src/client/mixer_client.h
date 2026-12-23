@@ -14,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QVariant>
 
 #include <deque>
 #include <map>
@@ -90,6 +91,11 @@ public:
     // The gain from a strip to one output; see Mixer::setCell.
     Q_INVOKABLE void setCell(int row, int ch, int outCh, double gain);
     Q_INVOKABLE double cell(int row, int ch, int outCh) const;
+    // For taking an edit back: all that an edit of this cell can change, which is
+    // the send's level and pan and those of a linked partner. restoreSend puts
+    // exactly that back, or does nothing if the strips' link has changed since.
+    Q_INVOKABLE QVariant savedSend(int row, int ch, int outCh) const;
+    Q_INVOKABLE void restoreSend(const QVariant &saved);
     // An empty name restores the original.
     Q_INVOKABLE void rename(int row, int ch, const QString &name);
     // One name for a strip and its partner, e.g. "Main" for "Main L" and

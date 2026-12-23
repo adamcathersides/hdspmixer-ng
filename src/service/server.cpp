@@ -275,6 +275,8 @@ void Server::handle(Client &client, const Request &request, qint64 n)
                 set(client, message);
             } else if constexpr (std::is_same_v<T, SetCell>) {
                 setCell(client, message, n > 0);
+            } else if constexpr (std::is_same_v<T, RestoreSend>) {
+                restoreSend(client, message);
             } else if constexpr (std::is_same_v<T, ChannelName>) {
                 setName(client, message);
             } else if constexpr (std::is_same_v<T, ReadCard>) {
@@ -334,6 +336,27 @@ void Server::setCell(Client &client, const SetCell &message, bool numbered)
                  [&](const Change &change) { return change.id != level && change.id != pan; });
     if (!news.empty())
         send(client, Changed{ news });
+}
+
+// The sender is always told all values that it has set at its own place, because
+// only then does it learn that this was refused.
+void Server::restoreSend(Client &client, const RestoreSend &message)
+{
+    engine_->restoreSend(message.row, message.ch, message.pair, message.state, client.id);
+    std::vector<Change> values;
+    for (int ch : { message.ch, message.ch ^ 1 }) {
+        if (ch != message.ch && !message.state.partnerPan)
+            break;
+        for (Kind kind : { Kind::SendLevel, Kind::SendPan }) {
+            const ParamId id{ kind, message.row, ch, message.pair };
+            if (const std::optional<double> value = engine_->mixer().get(id))
+                values.push_back({ id, *value });
+        }
+    }
+    if (values.empty())
+        send(client, Error{ QStringLiteral("There is no such send.") });
+    else
+        send(client, Changed{ values });
 }
 
 void Server::setName(Client &client, const ChannelName &message)

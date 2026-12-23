@@ -24,6 +24,14 @@ struct GainWrite {
     auto operator<=>(const GainWrite &) const = default;
 };
 
+// All of a strip's send to one output pair, to be put back later. That takes the
+// partner's pan as well if the two are linked; its level is the same.
+struct SendState {
+    double level, pan;
+    std::optional<double> partnerPan; // if linked
+    bool operator==(const SendState &) const = default;
+};
+
 class Mixer {
 public:
     explicit Mixer(Layout);
@@ -45,6 +53,15 @@ public:
     // Matrix edit: sets the gain from a strip to one output channel and leaves
     // the pair's other side alone, by moving the send's level and pan.
     std::vector<Change> setCell(Row, int ch, int outCh, double gain);
+
+    // nullopt: no such send.
+    std::optional<SendState> send(Row, int ch, int pair) const;
+
+    // Puts back exactly what send gave, without the partner's pan mirroring this
+    // one. nullopt, and nothing has changed, if there is no such send, if a value
+    // is not finite, or if the strips are no longer linked, or not linked, as they
+    // were: then the state is about something else.
+    std::optional<std::vector<Change>> restore(Row, int ch, int pair, const SendState &);
 
     // Level times pan side, before mute and output level. 0 if no such cell.
     double cell(Row, int ch, int outCh) const;

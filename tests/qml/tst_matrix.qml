@@ -400,6 +400,64 @@ Item {
             compare(mix(), before);
         }
 
+        // Both strips of a linked pair, pans included, here and in the service
+        function test_escapeRestoresTheSend_data() {
+            return [
+                { tag: "linked, both to the left", link: 1, level: 1, pan: 0.2, partnerPan: 0.2 },
+                { tag: "linked, mirrored", link: 1, level: 1, pan: 0.2, partnerPan: 0.8 },
+                { tag: "linked, off", link: 1, level: 0, pan: 0.5, partnerPan: 0.3 },
+                { tag: "off", link: 0, level: 0, pan: 0.5, partnerPan: 0.5 },
+                { tag: "odd numbers", link: 0, level: 0.123456789, pan: 0.3, partnerPan: 0.7 }
+            ];
+        }
+        function test_escapeRestoresTheSend(data) {
+            const values = {
+                "/input/5/send/1/pan": data.pan, "/input/5/send/1/level": data.level,
+                "/input/6/send/1/pan": data.partnerPan, "/input/6/send/1/level": data.link ? data.level : 0.7
+            };
+            for (const path in values)
+                Rig.set(path, values[path]);
+            Rig.set("/input/5/link", data.link);
+            tryVerify(() => Rig.shown("/input/5/link") === data.link
+                            && Object.keys(values).every(path => Rig.shown(path) === values[path]));
+            const all = mix();
+            for (const wait_ of [0, 50]) { // before and after the service has the drag
+                press(4, 0);
+                move(4, 0, 0, -10);
+                wait(wait_);
+                move(4, 0, 0, -20);
+                verify(level(4, 0) !== all[4 * 26]);
+                wait(wait_);
+                keyClick(Qt.Key_Escape);
+                for (const path in values)
+                    compare(Rig.shown(path), values[path], path);
+                release(4, 0, 0, -20);
+                wait(80);
+                for (const path in values) {
+                    compare(Rig.shown(path), values[path], path);
+                    compare(Rig.value(path), values[path], path);
+                }
+                compare(mix(), all);
+                wait(Application.styleHints.mouseDoubleClickInterval);
+            }
+        }
+
+        // Escape has nothing to take back then, least of all from somebody else.
+        function test_escapeBeforeAnyChange() {
+            setLevel(5, 5, 2);
+            press(5, 5);
+            move(5, 5, 0, -10); // it is at the top already
+            verify(cells.dragging);
+            wait(50);
+            Rig.set("/input/6/send/3/level", 0.25);
+            wait(50);
+            keyClick(Qt.Key_Escape);
+            release(5, 5, 0, -10);
+            wait(50);
+            compare(Rig.value("/input/6/send/3/level"), 0.25);
+            compare(level(5, 5), 0.25);
+        }
+
         function test_otherKeysWaitForTheMouse() {
             setLevel(5, 5, 0.25);
             press(5, 5);
@@ -419,8 +477,16 @@ Item {
         function test_endings_data() {
             const ends = {
                 "other layout": () => { Rig.setDoubleSpeed(true); tryCompare(matrix, "rows", 28); },
-                "service gone": () => { Rig.stop(); tryCompare(Mixer, "connected", false);
-                                        Rig.start(); tryCompare(Mixer, "connected", true); },
+                "service gone": goOn => {
+                    Rig.stop();
+                    tryCompare(Mixer, "connected", false);
+                    Rig.start();
+                    for (let i = 0; i < 50 && !Mixer.connected; ++i) {
+                        goOn();
+                        wait(100);
+                    }
+                    verify(Mixer.connected);
+                },
                 "hidden": () => { view.visible = false; view.visible = true; },
                 "disabled": () => { view.enabled = false; view.enabled = true; },
                 "linked": () => Mixer.set("/input/6/link", 1),
@@ -441,13 +507,38 @@ Item {
                 mouseMove(cells, here.x, here.y - 60);
                 verify(level(5, 5) > 0);
             }
-            data.end();
+            data.end(() => {});
             verify(!cells.dragging);
             wait(50);
             const before = mix();
             if (data.drag)
                 mouseMove(cells, here.x, here.y - 90);
             mouseRelease(cells, here.x, here.y);
+            compare(mix(), before);
+        }
+
+        // The wheel still turns, and whatever is under the pointer now is not what
+        // it was turned for.
+        function test_endingsOfAWheelRun_data() {
+            return test_endings_data().filter(row => row.drag);
+        }
+        function test_endingsOfAWheelRun(data) {
+            setLevel(5, 12, 0.5);
+            const here = at(5, 12);
+            mouseMove(cells, here.x, here.y);
+            const notch = () => mouseWheel(cells, here.x, here.y, 0, -120);
+            notch();
+            verify(level(5, 12) < 0.5);
+            data.end(notch);
+            for (let row = 0; row < 14; ++row)
+                for (let column = 0; column < matrix.columns; ++column)
+                    setLevel(row, column, 0.5);
+            wait(50);
+            const before = mix();
+            for (let i = 0; i < 6; ++i) {
+                notch();
+                wait(100);
+            }
             compare(mix(), before);
         }
 
@@ -562,6 +653,32 @@ Item {
             type("-");
             keyClick(Qt.Key_Return); // makes no sense
             compare(level(5, 5), 1);
+        }
+
+        // The same text as at the start is news if the level is another by now.
+        function test_typedWhatItWas_data() {
+            return [
+                { tag: "by typing", begin: () => type("0.0") },
+                { tag: "with F2", begin: () => { keyClick(Qt.Key_F2); type("0.0"); } }
+            ];
+        }
+        function test_typedWhatItWas(data) {
+            click(5, 5);
+            data.begin();
+            wait(50);
+            Rig.set("/input/6/send/3/level", 0.5);
+            tryVerify(() => level(5, 5) === 0.5);
+            keyClick(Qt.Key_Return);
+            compare(level(5, 5), 1);
+            tryVerify(() => Rig.value("/input/6/send/3/level") === 1);
+            // With nothing typed, there is nothing to set
+            keyClick(Qt.Key_F2);
+            Rig.set("/input/6/send/3/level", 0.5);
+            tryVerify(() => level(5, 5) === 0.5);
+            keyClick(Qt.Key_Return);
+            verify(!cells.editing);
+            wait(50);
+            compare(Rig.value("/input/6/send/3/level"), 0.5);
         }
 
         function test_typedAndClickedElsewhere_data() {
@@ -766,9 +883,25 @@ Item {
             verify(!cells.editing);
             verify(shownInView(0, 0));
             compare(view.scrollY, 0);
+            // Nor does it do more while it is held down
+            for (let i = 0; i < 3; ++i)
+                Rig.repeatKey(data.key, data.key === Qt.Key_4 ? "4" : "");
+            compare(mix(), before);
+            verify(!cells.editing);
             keyClick(data.key);
             verify(cells.editing || level(0, 0) !== 0.5);
             keyClick(Qt.Key_Escape);
+        }
+        function test_heldKeys() {
+            setLevel(5, 5, 0.5);
+            cells.focusRow = cells.focusColumn = 5;
+            takeFocus();
+            keyClick(Qt.Key_PageDown);
+            Rig.repeatKey(Qt.Key_PageDown, "");
+            near(db(level(5, 5)), db(0.5) - 6);
+            keyClick(Qt.Key_Down);
+            Rig.repeatKey(Qt.Key_Down, "");
+            compare(cells.focusRow, 7);
         }
 
         function test_accessibleSteps() {
@@ -791,6 +924,24 @@ Item {
             tryCompare(matrix, "rows", 28);
             compare([cells.focusRow, cells.focusColumn], [27, 13]);
             verify(view.scrollY <= view.maxScrollY);
+        }
+        // An input stays an input, and a playback the same playback.
+        function test_focusStaysWithItsKind_data() {
+            return [
+                { tag: "input 15", from: 14, to: 13, back: 13 },
+                { tag: "input 3", from: 2, to: 2, back: 2 },
+                { tag: "playback 1", from: 26, to: 14, back: 26 },
+                { tag: "playback 20", from: 45, to: 27, back: 39 }
+            ];
+        }
+        function test_focusStaysWithItsKind(data) {
+            cells.focusRow = data.from;
+            Rig.setDoubleSpeed(true);
+            tryCompare(matrix, "rows", 28);
+            compare(cells.focusRow, data.to);
+            Rig.setDoubleSpeed(false);
+            tryCompare(matrix, "rows", 52);
+            compare(cells.focusRow, data.back);
         }
     }
 }

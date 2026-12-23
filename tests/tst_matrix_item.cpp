@@ -7,6 +7,7 @@
 #include "core/gain.h"
 
 #include <QQuickWindow>
+#include <QSGGeometryNode>
 #include <QSGRendererInterface>
 #include <QSignalSpy>
 #include <QtTest>
@@ -23,19 +24,29 @@ namespace {
 
 constexpr QRgb kEmpty = 0xff282c31;
 
+// Lets the test see what it draws.
+struct Matrix : MatrixItem {
+    using MatrixItem::MatrixItem;
+    QSGNode *node = nullptr;
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override
+    {
+        return node = MatrixItem::updatePaintNode(old, data);
+    }
+};
+
 struct MatrixRig {
     UiRig service;
     QQuickWindow window;
     QQuickItem scrolled{ window.contentItem() }; // as if in a view
-    MatrixItem matrix{ &scrolled };
+    Matrix matrix{ &scrolled };
 
-    explicit MatrixRig(bool visible = true)
+    explicit MatrixRig(bool visible = true, bool madi = false)
     {
         matrix.setVisible(visible);
         window.resize(800, 600);
         matrix.setHues({ QColor(0x7ab8ff), QColor(0xc9a2ff) });
         matrix.setMixer(&service.client());
-        service.start();
+        madi ? service.startMadi() : service.start();
         QVERIFY(QTest::qWaitFor([&] { return service.client().connected(); }));
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -227,6 +238,58 @@ private slots:
         rig.settle();
         QCOMPARE(rig.matrix.look(14, 1).text, QStringLiteral("0.0"));
         QCOMPARE(rig.matrix.look(40, 0), MatrixItem::Look{});
+    }
+
+    // Each quad has its own four corners, however many there are.
+    void geometry_data()
+    {
+        QTest::addColumn<bool>("madi");
+        QTest::addColumn<int>("rows");
+        QTest::addColumn<int>("columns");
+        QTest::newRow("9652") << false << 52 << 26;
+        QTest::newRow("MADI") << true << 128 << 64;
+    }
+    void geometry()
+    {
+        QFETCH(bool, madi);
+        QFETCH(int, rows);
+        QFETCH(int, columns);
+        MatrixRig rig(true, madi);
+        QCOMPARE(rig.matrix.rows(), rows);
+        QCOMPARE(rig.matrix.columns(), columns);
+        const int cells = rows * columns;
+        rig.mixer().setCell(1, rows / 2 - 1, columns - 1, 1);
+        rig.settle();
+        QVERIFY(rig.matrix.node);
+        QCOMPARE(rig.matrix.node->childCount(), 2);
+        for (int layer : { 0, 1 }) { // fills, texts
+            const auto *node = static_cast<QSGGeometryNode *>(rig.matrix.node->childAtIndex(layer));
+            const QSGGeometry *geometry = node->geometry();
+            QCOMPARE(geometry->vertexCount(), cells * 4 * (layer ? 6 : 1));
+            QCOMPARE(geometry->indexCount(), geometry->vertexCount() / 4 * 6);
+            const bool wide = geometry->indexType() == QSGGeometry::UnsignedIntType;
+            for (int i = 0; i < geometry->indexCount(); ++i) {
+                constexpr int kCorners[] = { 0, 1, 2, 2, 1, 3 };
+                const uint index = wide ? geometry->indexDataAsUInt()[i] : geometry->indexDataAsUShort()[i];
+                if (index != uint(i / 6 * 4 + kCorners[i % 6]))
+                    QFAIL(qPrintable(QStringLiteral("Layer %1: index %2 is %3").arg(layer).arg(i).arg(index)));
+            }
+        }
+        // The last cell is where it belongs, and so is its text: "0.0" and two unused.
+        const auto geometryOf = [&](int layer) {
+            return static_cast<QSGGeometryNode *>(rig.matrix.node->childAtIndex(layer))->geometry();
+        };
+        const QRectF last(rig.matrix.columnX(columns - 1), rig.matrix.rowY(rows - 1), 38, 25);
+        const auto *fill = geometryOf(0)->vertexDataAsColoredPoint2D() + (cells - 1) * 4;
+        QCOMPARE(QPointF(fill[0].x, fill[0].y), last.topLeft());
+        QCOMPARE(QPointF(fill[3].x, fill[3].y), last.bottomRight());
+        const auto *text = geometryOf(1)->vertexDataAsTexturedPoint2D() + (cells * 6 - 5) * 4;
+        for (int glyph = 0; glyph < 5; ++glyph, text += 4) {
+            const QRectF quad(QPointF(text[0].x, text[0].y), QPointF(text[3].x, text[3].y));
+            QVERIFY(glyph < 3 ? last.contains(quad.center()) && quad.width() > 0 : quad.isEmpty());
+        }
+        QCOMPARE(rig.matrix.look(rows - 1, columns - 1).text, QStringLiteral("0.0"));
+        QCOMPARE(rig.written([&] { rig.mixer().setCell(1, rows / 2 - 1, columns - 1, 0.5); }), 1);
     }
 
     void links()

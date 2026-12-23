@@ -38,6 +38,11 @@ bool sameTarget(const Request &a, const Request &b)
         const SetCell &y = std::get<SetCell>(b);
         return x->row == y.row && x->ch == y.ch && x->outCh == y.outCh;
     }
+    if (const auto *x = std::get_if<RestoreSend>(&a)) {
+        const RestoreSend &y = std::get<RestoreSend>(b);
+        return x->row == y.row && x->ch == y.ch && x->pair == y.pair
+            && x->state.partnerPan.has_value() == y.state.partnerPan.has_value();
+    }
     if (const auto *x = std::get_if<ChannelName>(&a)) {
         const ChannelName &y = std::get<ChannelName>(b);
         return x->row == y.row && x->ch == y.ch;
@@ -52,11 +57,26 @@ bool canReplace(const Request &request)
     return !set || set->id.kind != Kind::Link;
 }
 
+// Level and pan at once, unlike a set
+bool isWholeSend(const Request &request)
+{
+    return std::holds_alternative<SetCell>(request) || std::holds_alternative<RestoreSend>(request);
+}
+
+// Whatever links there are by now
+bool hasBothStrips(const Request &request)
+{
+    const auto *restore = std::get_if<RestoreSend>(&request);
+    return restore && restore->state.partnerPan;
+}
+
 // The strip and pair that a request is about; for a cell, its send.
 std::optional<ParamId> stripControl(const Request &request)
 {
     if (const auto *cell = std::get_if<SetCell>(&request))
         return ParamId{ Kind::SendLevel, cell->row, cell->ch, cell->outCh / 2 };
+    if (const auto *restore = std::get_if<RestoreSend>(&request))
+        return ParamId{ Kind::SendLevel, restore->row, restore->ch, restore->pair };
     const auto *set = std::get_if<SetParam>(&request);
     if (!set || set->id.kind == Kind::MuteMaster || set->id.kind == Kind::SoloMaster)
         return std::nullopt;
@@ -488,6 +508,31 @@ void MixerClient::setCell(int row, int ch, int outCh, double gain)
     edited(enqueue(SetCell{ Row(row), ch, outCh, gain }), { level, pan }, changes);
 }
 
+QVariant MixerClient::savedSend(int row, int ch, int outCh) const
+{
+    if (!canEdit() || !model(row) || outCh < 0)
+        return {};
+    const std::optional<SendState> state = mixer_.send(Row(row), ch, outCh / 2);
+    return state ? QVariant::fromValue(RestoreSend{ Row(row), ch, outCh / 2, *state }) : QVariant();
+}
+
+void MixerClient::restoreSend(const QVariant &saved)
+{
+    if (!canEdit() || !saved.canConvert<RestoreSend>())
+        return;
+    const RestoreSend send = saved.value<RestoreSend>();
+    const auto changes = mixer_.restore(send.row, send.ch, send.pair, send.state);
+    if (!changes)
+        return; // the service would refuse it as well
+    std::vector<ParamId> own;
+    for (int ch : { send.ch, send.ch ^ 1 })
+        if (ch == send.ch || send.state.partnerPan)
+            for (Kind kind : { Kind::SendLevel, Kind::SendPan })
+                own.push_back({ kind, send.row, ch, send.pair });
+    // Sent even if nothing changed here, as in set.
+    edited(enqueue(send), own, *changes);
+}
+
 // own are the controls that request n is about; the changes include them.
 void MixerClient::edited(qint64 n, const std::vector<ParamId> &own,
                          const std::vector<Change> &changes)
@@ -621,15 +666,15 @@ bool MixerClient::orderMatters(const Request &a, const Request &b) const
     if (x->kind == Kind::Link || y->kind == Kind::Link)
         return true;
     // No link request lies between them, so they are linked now as they were.
-    if (x->ch != y->ch && mixer_.get({ Kind::Link, x->row, x->ch }) != 1.0)
+    if (x->ch != y->ch && mixer_.get({ Kind::Link, x->row, x->ch }) != 1.0 && !hasBothStrips(a)
+        && !hasBothStrips(b))
         return false;
     const auto isSwitch = [](Kind kind) { return kind == Kind::Mute || kind == Kind::Solo; };
     if (isSwitch(x->kind) || isSwitch(y->kind))
         return true;
     if (x->pair != y->pair)
         return false;
-    return x->kind == y->kind || std::holds_alternative<SetCell>(a)
-        || std::holds_alternative<SetCell>(b);
+    return x->kind == y->kind || isWholeSend(a) || isWholeSend(b);
 }
 
 // Sends each target at most once. The second request for one, which there is

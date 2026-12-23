@@ -4,9 +4,9 @@ import QtQuick
 import QtQuick.Templates as T
 
 // A text that turns into a field on edit(). Enter, or going to something else in
-// the window, commits what was typed, if it is new. Escape does not, nor does
-// anything that takes the field away. While another window has the focus, the
-// field waits.
+// the window, commits what was typed, if it is new; Enter also if it is not.
+// Escape does not, nor does anything that takes the field away. While another
+// window has the focus, the field waits.
 T.Control {
     id: root
 
@@ -19,6 +19,7 @@ T.Control {
     property bool editing: false
     property string tip
     property string initial // what it was when the field appeared
+    property bool touched: false // whether the user has typed anything
     property string typedFirst // the key that made it appear, instead of that
     property T.Control home: root // gets the focus back from the keyboard
     readonly property alias truncated: label.truncated
@@ -33,6 +34,7 @@ T.Control {
         if (!enabled || !visible || editing)
             return;
         typedFirst = typed ?? "";
+        touched = typedFirst !== "";
         Tips.hide(root);
         initial = text;
         editing = true;
@@ -60,7 +62,8 @@ T.Control {
         editing = false; // first, because it takes the focus away
         if (keepFocus)
             home.forceActiveFocus(Qt.TabFocusReason);
-        if (typed !== initial)
+        // The same text on purpose counts too: the real one may be another by now.
+        if (typed !== initial || keepFocus && touched)
             committed(typed);
     }
 
@@ -142,6 +145,7 @@ T.Control {
                 forceActiveFocus(Qt.OtherFocusReason);
                 begun = true;
             }
+            onTextEdited: root.touched = true
             onAccepted: root.finish(true)
             onActiveFocusChanged: if (!activeFocus && Window.active) leave()
             // The click that returns to the window may come before the window is

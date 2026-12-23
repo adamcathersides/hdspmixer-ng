@@ -173,9 +173,10 @@ void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
     if (!matrix)
         qFatal("There is no matrix.");
     // Everything changes at once when the client takes a new state from the card.
+    const int sources = matrix->rows(), outs = matrix->columns();
     const auto fill = [&](int level) {
-        for (int source = 0; source < 52; ++source)
-            for (int out = 0; out < 26; ++out)
+        for (int source = 0; source < sources; ++source)
+            for (int out = 0; out < outs; ++out)
                 rig.card().writeGain(source, out, level + 40 * source + 7 * out);
         client.readFromCard();
     };
@@ -191,7 +192,8 @@ void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
         matrix->ensurePolished();
         polish.push_back(double(t.nsecsElapsed()) * 1e-6);
     });
-    measure(window, seconds, "Matrix, all 1352 levels new every 100 ms:", "  asking for them", 100,
+    std::printf("%d x %d cells\n", sources, outs);
+    measure(window, seconds, "Matrix, all levels new every 100 ms:", "  asking for them", 100,
             [&](double) { fill(++fills % 2 ? 12000 : 6000); });
     QObject::disconnect(timing);
     report("  preparing the cells", polish);
@@ -302,13 +304,14 @@ int main(int argc, char *argv[])
     parser.addOption({ "double", "Double speed: 14 channels." });
     parser.addOption({ "solo", "Solo a channel." });
     parser.addOption({ "matrix", "Show the matrix instead of the mixer." });
+    parser.addOption({ "madi", "A card with 64 channels of each kind." });
     parser.addOption({ "limited", "Click a cell of the matrix whose pair has not enough room." });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
     parser.process(app);
 
     UiRig rig;
-    rig.start();
+    parser.isSet("madi") ? rig.startMadi() : rig.start();
     if (parser.isSet("double"))
         rig.setDoubleSpeed(true);
     MixerClient &client = rig.client();

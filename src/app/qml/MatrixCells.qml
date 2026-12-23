@@ -16,6 +16,8 @@ T.Control {
     // The cell that the keyboard acts on. Rows count through inputs and playbacks.
     property int focusRow: 0
     property int focusColumn: 0
+    property int focusInputs: 0 // how many of the rows were inputs then
+    property bool revealing: false // a key did only that, and may still be down
 
     // The one that everything else on the screen is about, or -1: that of a gesture,
     // or else wherever the user was last, with the pointer or the keyboard.
@@ -111,7 +113,7 @@ T.Control {
         drag.cancel();
         field.cancel();
         hideLimit();
-        wheeling.stop();
+        endWheelRun();
     }
     function checkField() {
         if (editing && !inView(field.row, field.column))
@@ -158,6 +160,13 @@ T.Control {
         wheeling.restart();
         if (updown && row === wheelRow && column === wheelColumn)
             step(row, column, drag.notches(event) * (event.modifiers & Qt.ShiftModifier ? 0.1 : 0.5));
+    }
+    // The hand does not know: until it rests, the wheel only scrolls.
+    function endWheelRun() {
+        if (!wheeling.running)
+            return;
+        wheeling.stop();
+        scroll.hold();
     }
     function forgetScroll(now: point) {
         if (scrolledAt && Math.hypot(now.x - scrolledAt.x, now.y - scrolledAt.y) > 4)
@@ -212,13 +221,17 @@ T.Control {
         if (!down && !right && !typed && !enter && ![Qt.Key_Delete, Qt.Key_PageUp, Qt.Key_PageDown, Qt.Key_F2].includes(key))
             return;
         event.accepted = true;
+        if (revealing && event.isAutoRepeat)
+            return;
+        revealing = false;
         byKeyboard = true;
         focusReason = Qt.TabFocusReason;
         if (down || right)
             moveFocus(down, right);
-        else if (!inView(focusRow, focusColumn))
+        else if (!inView(focusRow, focusColumn)) {
             reveal(focusRow, focusColumn); // nobody sees what a key would do there
-        else if (typed)
+            revealing = true;
+        } else if (typed)
             field.begin(event.text);
         else if (key === Qt.Key_F2)
             field.begin("");
@@ -262,11 +275,17 @@ T.Control {
         font: sample.font
         onLayoutChanged: {
             root.letGo();
-            root.focusRow = Math.max(0, Math.min(root.focusRow, rows - 1));
+            const before = root.focusInputs, playback = before > 0 && root.focusRow >= before;
+            const first = playback ? inputRows : 0, count = playback ? rows - inputRows : inputRows;
+            root.focusRow = first + Math.max(0, Math.min(root.focusRow - (playback ? before : 0), count - 1));
+            root.focusInputs = inputRows;
             root.focusColumn = Math.max(0, Math.min(root.focusColumn, columns - 1));
         }
         // The same drag would move other cells now.
-        onLinksChanged: drag.cancel()
+        onLinksChanged: {
+            drag.cancel();
+            root.endWheelRun();
+        }
         onCellPressed: (row, column) => {
             root.focusRow = row;
             root.focusColumn = column;
@@ -327,12 +346,13 @@ T.Control {
             property int row: -1 // where it was pressed
             property int column: -1
             property bool wasOn: false
-            property real before: 0
-            property string held // the send it moves
+            property var before // the send, once it was moved
+            property string held // its path
 
             function takeBack() {
-                if (dragging)
-                    root.setLevel(row, column, before);
+                if (dragging && before)
+                    Mixer.restoreSend(before);
+                root.hideLimit();
                 cancel();
             }
 
@@ -364,12 +384,16 @@ T.Control {
                     cancel();
                     return;
                 }
-                before = root.level(row, column);
+                before = undefined;
                 held = "/" + (root.stripRow(row) === 0 ? "input" : "playback") + "/" + (root.channel(row) + 1) + "/send/" + ((column >> 1) + 1);
                 Mixer.beginEdit(held + "/level");
                 Mixer.beginEdit(held + "/pan");
             }
-            onMoved: value => root.setLevel(row, column, Levels.fromPosition(value, 2))
+            onMoved: value => {
+                if (!before)
+                    before = Mixer.savedSend(root.stripRow(row), root.channel(row), column);
+                root.setLevel(row, column, Levels.fromPosition(value, 2));
+            }
             onFinished: {
                 if (held === "")
                     return;

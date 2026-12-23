@@ -122,13 +122,14 @@ namespace {
 class QuadNode : public QSGGeometryNode {
 public:
     QuadNode(const QSGGeometry::AttributeSet &attributes, int quads)
-        : geometry_(attributes, quads * kQuadVertices, quads * kQuadIndices)
+        // Indices of 32 bits: a MADI card has 8192 cells, with 196608 corners for text.
+        : geometry_(attributes, quads * kQuadVertices, quads * kQuadIndices, QSGGeometry::UnsignedIntType)
     {
         // Two triangles each: 0 1 2, 2 1 3
-        quint16 *index = geometry_.indexDataAsUShort();
+        uint *index = geometry_.indexDataAsUInt();
         for (int i = 0; i < quads; ++i)
             for (int corner : { 0, 1, 2, 2, 1, 3 })
-                *index++ = quint16(i * kQuadVertices + corner);
+                *index++ = uint(i * kQuadVertices + corner);
         geometry_.setDrawingMode(QSGGeometry::DrawTriangles);
         geometry_.setVertexDataPattern(QSGGeometry::DynamicPattern);
         setGeometry(&geometry_);

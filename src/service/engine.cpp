@@ -147,6 +147,12 @@ void Engine::setCell(Row row, int ch, int outCh, double gain, int origin)
     report(mixer_.setCell(row, ch, outCh, gain), origin);
 }
 
+void Engine::restoreSend(Row row, int ch, int pair, const SendState &state, int origin)
+{
+    if (const auto changes = mixer_.restore(row, ch, pair, state))
+        report(*changes, origin);
+}
+
 void Engine::report(const std::vector<Change> &changes, int origin)
 {
     if (changes.empty())

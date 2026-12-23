@@ -843,6 +843,187 @@ private slots:
         QCOMPARE(level(client, 0), 1.5);
     }
 
+    // --- Taking an edit back
+
+    void restoresBothStrips_data()
+    {
+        QTest::addColumn<bool>("link");
+        QTest::addColumn<double>("level");
+        QTest::addColumn<bool>("processed"); // the edit, before it is taken back
+        QTest::newRow("linked") << true << 1.0 << true;
+        QTest::newRow("linked, at once") << true << 1.0 << false;
+        QTest::newRow("off") << false << 0.0 << true;
+        QTest::newRow("off, at once") << false << 0.0 << false;
+    }
+    void restoresBothStrips()
+    {
+        QFETCH(bool, link);
+        QFETCH(double, level);
+        QFETCH(bool, processed);
+        Rig rig;
+        for (const char *strip : { "1", "2" }) {
+            rig.engine->set(id(QString("/input/%1/send/1/level").arg(strip)), level, 0);
+            rig.engine->set(id(QString("/input/%1/send/1/pan").arg(strip)), 0.2, 0);
+        }
+        rig.engine->set(id(kLink1), link, 0);
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        const Mixer before = rig.engine->mixer();
+        client.beginEdit(kLevel1);
+        client.beginEdit(kPan1);
+        const QVariant saved = client.savedSend(kInput, 0, 0);
+        client.setCell(kInput, 0, 0, 0.3);
+        if (processed) {
+            QTest::qWait(30);
+            QVERIFY(!sameValues(rig.engine->mixer(), before, true));
+        }
+        client.setCell(kInput, 0, 0, 0.4);
+        client.restoreSend(saved);
+        client.endEdit(kLevel1);
+        client.endEdit(kPan1);
+        for (int i = 0; i < 5; ++i) { // never anything else on the way
+            QVERIFY(sameValues(client.mixer(), before));
+            QTest::qWait(10);
+        }
+        QVERIFY(sameValues(rig.engine->mixer(), before));
+        QVERIFY(sameValues(other.mixer(), before));
+    }
+
+    void restoreRacesAnothersChange()
+    {
+        Rig rig;
+        rig.engine->set(id(kLevel1), 1.0, 0);
+        rig.engine->set(id(kLink1), 1, 0);
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        const Mixer before = rig.engine->mixer();
+        const QVariant saved = client.savedSend(kInput, 1, 0);
+        client.setCell(kInput, 1, 0, 0.3);
+        // The service gets these before the restoring, and we hear of them after it.
+        rig.engine->set(id(kLevel1), 0.6, 0);
+        rig.engine->set(id("/input/2/send/1/pan"), 0.9, 0);
+        client.restoreSend(saved);
+        QTest::qWait(50);
+        QVERIFY(sameValues(rig.engine->mixer(), before));
+        QVERIFY(sameValues(client.mixer(), before));
+        QVERIFY(sameValues(other.mixer(), before));
+        // And these after it.
+        rig.engine->set(id(kPan1), 0.7, 0);
+        client.restoreSend(saved);
+        QTRY_COMPARE(rig.value(kPan1), *before.get(id(kPan1)));
+        rig.engine->set(id(kLevel1), 0.6, 0);
+        QTest::qWait(50);
+        QCOMPARE(rig.value(kLevel2), 0.6);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+        QVERIFY(sameValues(other.mixer(), rig.engine->mixer()));
+    }
+
+    void restoreRacesALink_data()
+    {
+        QTest::addColumn<bool>("linkedBefore");
+        QTest::newRow("unlinked") << true;
+        QTest::newRow("linked") << false;
+    }
+    void restoreRacesALink()
+    {
+        QFETCH(bool, linkedBefore);
+        Rig rig;
+        rig.engine->set(id(kLevel1), 1.0, 0);
+        rig.engine->set(id(kLink1), linkedBefore, 0);
+        MixerClient client(rig.path);
+        CONNECT(client);
+        const QVariant saved = client.savedSend(kInput, 0, 0);
+        client.setCell(kInput, 0, 0, 0.3);
+        QTest::qWait(30);
+        rig.engine->set(id(kLink1), !linkedBefore, 0); // we have not heard of it
+        client.restoreSend(saved);
+        QCOMPARE(level(client, 0), 1.0);
+        QTest::qWait(50);
+        // Refused, and shown as it is
+        QCOMPARE(rig.value(kLevel1), 0.3);
+        QCOMPARE(rig.value(kLevel2), 0.3);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+        // Now we know, and need not ask.
+        client.set(kLevel1, 0.4);
+        const Mixer now = client.mixer();
+        client.restoreSend(saved);
+        QVERIFY(sameValues(client.mixer(), now));
+        QTest::qWait(50);
+        QVERIFY(sameValues(rig.engine->mixer(), now));
+    }
+
+    void restoreIsSentInOrder()
+    {
+        Script script;
+        MixerClient client(script.path);
+        CONNECT(client);
+        const QVariant saved = client.savedSend(kInput, 0, 0);
+        QVERIFY(saved.isValid());
+        client.setCell(kInput, 0, 0, 0.3);
+        client.restoreSend(saved);
+        client.restoreSend(saved); // counts for both
+        client.setCell(kInput, 0, 0, 0.4); // must not take the first one's place
+        client.set(kLevel5, 0.5);
+        QTRY_COMPARE(script.received.size(), 4);
+        const size_t kinds[] = { Request(SetCell{}).index(), Request(RestoreSend{}).index(),
+                                 Request(SetCell{}).index(), Request(SetParam{}).index() };
+        for (int i = 0; i < 4; ++i) {
+            QCOMPARE(script.received[i].request.index(), kinds[i]);
+            QCOMPARE(script.received[i].n, i + 1);
+        }
+        QCOMPARE(std::get<SetCell>(script.received[0].request).gain, 0.3);
+    }
+
+    // An answer to an older step of the drag comes after the restoring.
+    void restoredStripsIgnoreOlderAnswers()
+    {
+        Script script;
+        script.mixer.set(id(kLevel1), 1.0);
+        script.mixer.set(id(kLink1), 1.0);
+        MixerClient client(script.path);
+        CONNECT(client);
+        const Mixer before = client.mixer();
+        const QVariant saved = client.savedSend(kInput, 0, 0);
+        client.setCell(kInput, 0, 0, 0.3); // 1
+        QTRY_COMPARE(script.received.size(), 1);
+        client.restoreSend(saved); // 2
+        const QString pan2 = "/input/2/send/1/pan";
+        script.change(client, { { kLevel1, 0.3 }, { kPan1, 0 }, { kLevel2, 0.3 }, { pan2, 1 } }, 1);
+        QVERIFY(sameValues(client.mixer(), before));
+        script.change(client, { { kLevel1, 0.5 }, { kPan1, 0 }, { kLevel2, 0.6 }, { pan2, 0 } }, 2);
+        QCOMPARE(level(client, 0), 0.5);
+        QCOMPARE(level(client, 1), 0.6);
+        QCOMPARE(client.mixer().get(id(pan2)), std::optional(0.0));
+    }
+
+    void restoringNonsense()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        QVERIFY(!client.savedSend(kInput, 0, 0).isValid());
+        CONNECT(client);
+        QVERIFY(!client.savedSend(kOutput, 0, 0).isValid());
+        QVERIFY(!client.savedSend(7, 0, 0).isValid());
+        QVERIFY(!client.savedSend(kInput, 26, 0).isValid());
+        QVERIFY(!client.savedSend(kInput, 0, -1).isValid());
+        QVERIFY(client.savedSend(kPlayback, 0, 25).isValid());
+        const Mixer before = client.mixer();
+        client.restoreSend({});
+        client.restoreSend(3);
+        QVERIFY(sameValues(client.mixer(), before));
+        // Saved before the connection was lost
+        client.set(kLevel1, 0.5);
+        const QVariant saved = client.savedSend(kInput, 0, 0);
+        client.set(kLevel1, 0.25);
+        QTRY_COMPARE(rig.value(kLevel1), 0.25);
+        rig.stop();
+        QTRY_VERIFY(!client.connected());
+        client.restoreSend(saved);
+        QCOMPARE(level(client, 0), 0.25);
+    }
+
     // Two clients and the card's speed change at random, with messages under way.
     // In the end all must agree.
     void allAgreeInTheEnd_data()
@@ -864,12 +1045,13 @@ private slots:
                                    "/input/%1/link",         "/output/%1/level",
                                    "/output/%1/link",        "/input/%1/link" };
         const QString names[] = { "", "A", "B", " c " };
+        QVariant saved[2]; // by each client
         for (int i = 0; i < 1500; ++i) {
             MixerClient &client = random.bounded(2) ? a : b;
             const int ch = random.bounded(2); // one pair, to have many conflicts
             const double value = random.bounded(5) / 4.0;
             const QString path = QString(controls[random.bounded(8)]).arg(ch + 1);
-            const int action = random.bounded(40);
+            const int action = random.bounded(46);
             if (action < 26)
                 client.set(path, value);
             else if (action < 32)
@@ -884,6 +1066,10 @@ private slots:
                 client.readFromCard();
             else if (action == 39 && random.bounded(5) == 0)
                 rig.card.setSpeed(random.bounded(2) ? Speed::Single : Speed::Double);
+            else if (action >= 40 && action < 42)
+                saved[&client == &b] = client.savedSend(kInput, ch, 0);
+            else if (action >= 42)
+                client.restoreSend(saved[&client == &b]);
             if (random.bounded(3) == 0)
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 0);
         }

@@ -60,6 +60,7 @@ private:
     void handle(Client &, const Request &, qint64 n);
     void set(Client &, const SetParam &);
     void setCell(Client &, const SetCell &, bool numbered);
+    void restoreSend(Client &, const RestoreSend &);
     void setName(Client &, const ChannelName &);
 
     void send(Client &, const Event &);

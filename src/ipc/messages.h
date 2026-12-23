@@ -61,18 +61,29 @@ struct SetCell {
     int ch, outCh;
     double gain;
 };
+// Takes an edit back: the send gets the level and pan it had, and so does that of
+// a linked partner, in one step and with nothing mirrored. partnerPan is there if
+// the strips were linked then; if that has changed the service leaves both alone.
+// It answers with the values of all strips that this is about.
+// {"t":"restore","row":"input","ch":5,"pair":1,"level":1,"pan":0.2,"partnerPan":0.2,"n":8}
+struct RestoreSend {
+    Row row;
+    int ch, pair;
+    SendState state;
+};
 struct SubscribeMeters {
     bool on;
 };
 struct ReadCard { };
 
-using Request = std::variant<Hello, SetParam, SetCell, ChannelName, SubscribeMeters, ReadCard>;
+using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, ChannelName, SubscribeMeters,
+                             ReadCard>;
 
-// A client may number the requests that change something (set, cell, name,
-// readCard), counting up from 1. The service's changed, name and state messages
-// carry an "ack": the highest number it has processed from that client, or 0.
-// So a value for a control that the client has set in a request with a higher
-// number is out of date, and to be ignored.
+// A client may number the requests that change something (set, cell,
+// restore, name, readCard), counting up from 1. The service's changed, name and
+// state messages carry an "ack": the highest number it has processed from that
+// client, or 0. So a value for a control that the client has set in a request with
+// a higher number is out of date, and to be ignored.
 
 // n is 0 for no number. Values must be finite.
 QByteArray buildRequest(const Request &, qint64 n = 0);

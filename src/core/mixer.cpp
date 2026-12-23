@@ -204,8 +204,38 @@ std::vector<Change> Mixer::setCell(Row row, int ch, int outCh, double gain)
     }
 
     std::vector<Change> changes = set(levelId, level);
-    const std::vector<Change> panChanges = set(panId, pan);
-    changes.insert(changes.end(), panChanges.begin(), panChanges.end());
+    // Setting the pan as it is would still turn a linked partner's over.
+    if (pan != *find(panId)) {
+        const std::vector<Change> panChanges = set(panId, pan);
+        changes.insert(changes.end(), panChanges.begin(), panChanges.end());
+    }
+    return changes;
+}
+
+std::optional<SendState> Mixer::send(Row row, int ch, int pair) const
+{
+    const double *level = find({ Kind::SendLevel, row, ch, pair });
+    if (!level)
+        return std::nullopt;
+    SendState state{ *level, *find({ Kind::SendPan, row, ch, pair }), std::nullopt };
+    if (linked(row, ch))
+        state.partnerPan = *find({ Kind::SendPan, row, ch ^ 1, pair });
+    return state;
+}
+
+std::optional<std::vector<Change>> Mixer::restore(Row row, int ch, int pair, const SendState &state)
+{
+    const ParamId level{ Kind::SendLevel, row, ch, pair }, pan{ Kind::SendPan, row, ch, pair };
+    if (!find(level) || !std::isfinite(state.level) || !std::isfinite(state.pan)
+        || !std::isfinite(state.partnerPan.value_or(0.0)) || state.partnerPan.has_value() != linked(row, ch))
+        return std::nullopt;
+    std::vector<Change> changes;
+    assign(level, limited(level.kind, state.level), changes);
+    assign(pan, limited(pan.kind, state.pan), changes);
+    if (state.partnerPan) {
+        assign({ level.kind, row, ch ^ 1, pair }, limited(level.kind, state.level), changes);
+        assign({ pan.kind, row, ch ^ 1, pair }, limited(pan.kind, *state.partnerPan), changes);
+    }
     return changes;
 }
 

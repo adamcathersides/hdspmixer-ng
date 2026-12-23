@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <tuple>
 
 using namespace hdsp;
 using enum Kind;
@@ -493,6 +494,118 @@ private slots:
                              { "/input/2/send/1/pan", 0.75 } }));
         QCOMPARE(m.cell(Input, 1, 0), 0.25);
         QCOMPARE(m.cell(Input, 1, 1), 0.75);
+    }
+
+    // Moving a send's level alone leaves the partner's pan as it is.
+    void setCellKeepsThePartnersPan()
+    {
+        Mixer m = mixer();
+        for (int ch : { 0, 1 }) {
+            m.set({ SendLevel, Input, ch, 0 }, 0.5);
+            m.set({ SendPan, Input, ch, 0 }, 1.0);
+        }
+        m.set({ Link, Input, 0 }, 1.0);
+        QVERIFY(byPath(m.setCell(Input, 0, 1, 0.75))
+                == (Changes{ { "/input/1/send/1/level", 0.75 }, { "/input/2/send/1/level", 0.75 } }));
+        m.setCell(Input, 0, 1, 0.0);
+        QCOMPARE(value(m, { SendPan, Input, 1, 0 }), 1.0);
+        // Asked for what is there already
+        QVERIFY(m.setCell(Input, 0, 1, 0.0).empty());
+        QCOMPARE(value(m, { SendPan, Input, 1, 0 }), 1.0);
+        // A pan that does change is still mirrored.
+        m.setCell(Input, 0, 0, 0.5);
+        QCOMPARE(value(m, { SendPan, Input, 0, 0 }), 0.0);
+        QCOMPARE(value(m, { SendPan, Input, 1, 0 }), 1.0);
+    }
+
+    void send()
+    {
+        Mixer m = mixer();
+        m.set({ SendLevel, Playback, 3, 2 }, 0.4);
+        m.set({ SendPan, Playback, 3, 2 }, 0.2);
+        m.set({ SendPan, Playback, 2, 2 }, 0.3);
+        QVERIFY(m.send(Playback, 3, 2) == (SendState{ 0.4, 0.2, std::nullopt }));
+        m.set({ Link, Playback, 2 }, 1.0);
+        m.set({ SendLevel, Playback, 2, 2 }, 0.6);
+        QVERIFY(m.send(Playback, 3, 2) == (SendState{ 0.6, 0.2, 0.3 }));
+        QVERIFY(m.send(Playback, 2, 2) == (SendState{ 0.6, 0.3, 0.2 }));
+        for (const auto &[row, ch, pair] : { std::tuple(Output, 0, 0), std::tuple(Input, 26, 0),
+                                             std::tuple(Input, -1, 0), std::tuple(Input, 0, 13),
+                                             std::tuple(Input, 0, -1) }) {
+            QVERIFY(!m.send(row, ch, pair));
+            QVERIFY(!m.restore(row, ch, pair, { 1.0, 0.5, {} }));
+        }
+    }
+
+    void restore_data()
+    {
+        QTest::addColumn<bool>("link");
+        QTest::addColumn<double>("level");
+        QTest::addColumn<double>("pan");
+        QTest::addColumn<double>("partnerPan");
+        QTest::newRow("not linked") << false << 0.7 << 0.2 << 0.2;
+        QTest::newRow("off") << false << 0.0 << 0.5 << 0.5;
+        QTest::newRow("linked, both to the left") << true << 1.0 << 0.2 << 0.2;
+        QTest::newRow("linked, mirrored") << true << 1.0 << 0.2 << 0.8;
+        QTest::newRow("linked, off") << true << 0.0 << 0.1 << 0.4;
+    }
+    void restore()
+    {
+        QFETCH(bool, link);
+        QFETCH(double, level);
+        QFETCH(double, pan);
+        QFETCH(double, partnerPan);
+        Mixer m = mixer();
+        m.set({ SendLevel, Input, 4, 0 }, level);
+        m.set({ SendPan, Input, 4, 0 }, pan);
+        m.set({ SendPan, Input, 5, 0 }, partnerPan);
+        m.set({ Link, Input, 4 }, link);
+        const Changes before = byPath(m.all());
+        for (int ch : { 4, 5 }) { // either strip
+            const std::optional<SendState> saved = m.send(Input, ch, 0);
+            QVERIFY(saved);
+            m.setCell(Input, ch, 0, 0.3);
+            m.setCell(Input, ch, 1, 1.1);
+            const auto changes = m.restore(Input, ch, 0, *saved);
+            QVERIFY(changes && !changes->empty());
+            QVERIFY(changesMatchModel(m, *changes));
+            QVERIFY(byPath(m.all()) == before);
+            const auto again = m.restore(Input, ch, 0, *saved);
+            QVERIFY(again && again->empty());
+        }
+    }
+
+    void restoreIsRefusedAfterALinkChange()
+    {
+        Mixer m = mixer();
+        m.set({ SendLevel, Input, 0, 0 }, 0.5);
+        const SendState single = m.send(Input, 0, 0).value();
+        m.set({ Link, Input, 1 }, 1.0);
+        const SendState both = m.send(Input, 0, 0).value();
+        m.set({ SendLevel, Input, 0, 0 }, 1.0);
+        Changes before = byPath(m.all());
+        QVERIFY(!m.restore(Input, 0, 0, single));
+        QVERIFY(byPath(m.all()) == before);
+        m.set({ Link, Input, 1 }, 0.0);
+        before = byPath(m.all());
+        QVERIFY(!m.restore(Input, 0, 0, both));
+        QVERIFY(byPath(m.all()) == before);
+    }
+
+    void restoreTakesOnlyWhatIsPossible()
+    {
+        Mixer m = mixer();
+        m.set({ Link, Input, 0 }, 1.0);
+        const Changes before = byPath(m.all());
+        for (double bad : { kNan, kInf, -kInf }) {
+            QVERIFY(!m.restore(Input, 0, 0, { bad, 0.5, 0.5 }));
+            QVERIFY(!m.restore(Input, 0, 0, { 1.0, bad, 0.5 }));
+            QVERIFY(!m.restore(Input, 0, 0, { 1.0, 0.5, bad }));
+        }
+        QVERIFY(byPath(m.all()) == before);
+        QVERIFY(m.restore(Input, 0, 0, { 99.0, -1.0, 2.0 }));
+        QVERIFY(m.send(Input, 0, 0) == (SendState{ 2.0, 0.0, 1.0 }));
+        QCOMPARE(value(m, { SendLevel, Input, 1, 0 }), 2.0);
     }
 
     void noSuchCell()
