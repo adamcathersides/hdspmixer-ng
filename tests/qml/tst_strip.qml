@@ -149,6 +149,39 @@ Item {
             tryVerify(() => Rig.value(path) === 0);
         }
 
+        function test_linkedStripIsCentred_data() {
+            return [{ tag: "narrow", width: 900 }, { tag: "1920", width: 1920 }, { tag: "wide", width: 3440 }];
+        }
+        function test_linkedStripIsCentred(data) {
+            mixer.width = data.width;
+            Mixer.set("/playback/1/send/1/level", Levels.parse("-10.5", 2));
+            const link = findChild(pair(1, 0), "link");
+            mouseClick(link);
+            const s = strip(1, 0), get = name => findChild(s, name);
+            const fader = get("fader"), meter = get("meter"), partner = get("partnerMeter"), level = get("level");
+            near(fader.x, s.width - partner.x - partner.width, 1.01);
+            near(level.x + level.width / 2, fader.x + fader.width / 2, 1.01);
+            verify(meter.x - fader.x - fader.width < 28);
+            verify(!level.truncated);
+            verify(level.x + level.width <= link.x + 3);
+            verify(meter.x >= link.x + link.width - 3);
+        }
+
+        // At the smallest width.
+        function test_namesShrinkBeforeTheyAreCut() {
+            mixer.width = 900;
+            compare(strip(2, 0).width, 56);
+            for (const [ch, name] of [[0, "Phones 1 L"], [1, "Phones 1 R"], [2, "A"], [3, "Phones 2 R"]]) {
+                Mixer.rename(2, ch, name);
+                verify(!control(2, ch, "name").truncated);
+            }
+            for (const ch of [0, 2]) // alike in a pair
+                compare(control(2, ch, "name").textSize, control(2, ch + 1, "name").textSize);
+            compare(control(2, 5, "name").textSize, 13);
+            Mixer.rename(2, 0, "Headphones in the hall L");
+            verify(control(2, 0, "name").truncated);
+        }
+
         function test_linkedName() {
             mouseClick(findChild(pair(2, 0), "link"));
             const name = control(2, 0, "name");

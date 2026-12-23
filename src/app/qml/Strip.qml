@@ -14,6 +14,8 @@ Item {
     property color accent: Theme.ink
     property bool selected: false // an output whose mix is shown
     property bool wheelAdjusts: true
+    readonly property int nameSize: name.fittingSize
+    property int partnerNameSize: Theme.fontSize
     readonly property bool output: row === 2
     readonly property string levelPath: strip.path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/level"
     readonly property string panPath: strip.path + "/send/" + (Mixer.selectedPair + 1) + "/pan"
@@ -81,15 +83,14 @@ Item {
     readonly property int side: 5
     readonly property int zoneTop: output ? 6 + 4 + 5 + 17 + 5 : 6 + 17 + 5 + 13 + 5
     readonly property int zoneBottom: height - 6 - (output ? 0 : 21 + 5) - 17 - 5
-    readonly property int meterWidth: Math.max(8, Math.min(12, Math.round((stereo ? width / 2 : width) * 0.13)))
-    readonly property int faderWidth: Math.min(46, stereo ? width / 2 - 17 : width - 17 - meterWidth)
-    readonly property int faderGap: Math.min(12, Math.max(5, Math.round(width / 12)))
-    // From the middle to the fader on one side and the meters on the other.
-    readonly property int arm: Math.min(width / 4, 46)
-    readonly property int faderX: stereo ? Math.round(width / 2 - arm - faderWidth / 2)
-                                         : Math.round((width - faderWidth - faderGap - meterWidth) / 2)
-    readonly property int metersX: stereo ? Math.round(width / 2 + arm) - meterWidth - 1
-                                          : faderX + faderWidth + faderGap
+    readonly property int meterWidth: stereo ? Math.max(10, Math.min(12, Math.round(width * 0.09))) : Math.max(8, Math.min(12, Math.round(width * 0.13)))
+    readonly property int metersWidth: stereo ? 2 * meterWidth + 2 : meterWidth
+    readonly property int faderWidth: Math.min(46, stereo ? width / 2 - 16 : width - 17 - meterWidth)
+    // On a stereo strip, room below for the link button between level and L R.
+    readonly property int faderGap: stereo ? 26 : Math.min(12, Math.max(5, Math.round(width / 12)))
+    // The fader and its meters are centred as one.
+    readonly property int faderX: Math.round((width - faderWidth - faderGap - metersWidth) / 2)
+    readonly property int metersX: faderX + faderWidth + faderGap
 
     T.AbstractButton {
         id: select
@@ -123,10 +124,11 @@ Item {
     NameField {
         id: name
         objectName: "name"
-        x: root.side
+        x: 2 // less than the others, for long names
         y: root.output ? 15 : 6
-        width: root.width - 2 * root.side
+        width: root.width - 4
         accent: root.accent
+        textSize: Math.min(root.nameSize, root.partnerNameSize)
         text: {
             if (!root.stereo)
                 return root.strip.name;
@@ -203,7 +205,7 @@ Item {
         }
         MouseArea {
             x: root.metersX - 2
-            width: (root.stereo ? 2 * root.meterWidth + 2 : root.meterWidth) + 4
+            width: root.metersWidth + 4
             height: parent.height
             onClicked: Mixer.meters.clearOvers()
         }
@@ -212,9 +214,9 @@ Item {
     LevelField {
         id: level
         objectName: "level"
-        x: root.stereo ? root.width / 2 - root.arm - width / 2 : (root.width - width) / 2
+        x: root.stereo ? root.faderX + (root.faderWidth - width) / 2 : (root.width - width) / 2
         y: root.zoneBottom + 5
-        width: root.stereo ? Math.min(60, 2 * root.arm - 22) : Math.min(60, root.width - 22)
+        width: root.stereo ? Math.min(46, 2 * (Math.floor(root.width / 2) - 8 - root.faderX) - root.faderWidth) : Math.min(60, root.width - 22)
         accent: root.accent
         level: root.strip.level
         maxLevel: root.output ? 1 : 2

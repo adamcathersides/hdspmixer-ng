@@ -102,9 +102,13 @@ Item {
             start();
             const mute = child("muteMaster"), solo = child("soloMaster"), clear = child("clearSolos");
             verify(mute.on && solo.on && !clear.visible);
+            verify(!mute.holding && !solo.holding); // nothing to be coloured for
+            Mixer.set("/input/5/mute", 1);
+            verify(mute.holding && !solo.holding);
             mouseClick(mute);
-            verify(!Mixer.muteMaster && !mute.on);
+            verify(!Mixer.muteMaster && !mute.on && !mute.holding);
             Mixer.set("/input/1/solo", 1);
+            verify(solo.holding);
             Mixer.set("/playback/9/solo", 1);
             tryVerify(() => clear.visible && clear.width > 40);
             waitForRendering(main.contentItem);

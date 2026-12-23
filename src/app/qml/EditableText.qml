@@ -14,6 +14,7 @@ T.Control {
     property alias color: label.color
     property alias bold: label.isBold
     property color accent: Theme.ink
+    property alias textSize: label.font.pixelSize
     property int maximumLength: 64
     property bool editing: false
     property string tip

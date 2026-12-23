@@ -46,7 +46,8 @@ class MixerClient : public QObject {
     // "/master/solo" set them.
     Q_PROPERTY(bool muteMaster READ muteMaster NOTIFY muteMasterChanged)
     Q_PROPERTY(bool soloMaster READ soloMaster NOTIFY soloMasterChanged)
-    // Soloed strips, also while the solo master is off.
+    // Muted and soloed strips, also while that master is off.
+    Q_PROPERTY(int muteCount READ muteCount NOTIFY muteCountChanged)
     Q_PROPERTY(int soloCount READ soloCount NOTIFY soloCountChanged)
     Q_PROPERTY(hdsp::StripModel *inputs READ inputs CONSTANT)
     Q_PROPERTY(hdsp::StripModel *playbacks READ playbacks CONSTANT)
@@ -70,6 +71,7 @@ public:
     void setMetersWanted(bool);
     bool muteMaster() const { return muteMaster_; }
     bool soloMaster() const { return soloMaster_; }
+    int muteCount() const { return muteCount_; }
     int soloCount() const { return soloCount_; }
     StripModel *inputs() { return &inputs_; }
     const StripModel *inputs() const { return &inputs_; }
@@ -111,6 +113,7 @@ signals:
     void metersWantedChanged();
     void muteMasterChanged();
     void soloMasterChanged();
+    void muteCountChanged();
     void soloCountChanged();
     // Any cell, of any pair. Muting and soloing do not change cells.
     void cellsChanged();
@@ -165,7 +168,7 @@ private:
     int selectedPair_ = 0;
     bool metersWanted_ = false;
     bool muteMaster_ = true, soloMaster_ = true;
-    int soloCount_ = 0;
+    int muteCount_ = 0, soloCount_ = 0;
 
     // mixer_ is what we show. confirmed_ is what the service last told, or what
     // we have set since and it will not contradict. They differ only in the

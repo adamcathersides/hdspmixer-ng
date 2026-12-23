@@ -407,15 +407,19 @@ void MixerClient::updateSwitches()
 {
     const bool mute = mixer_.get({ Kind::MuteMaster }) != 0.0;
     const bool solo = mixer_.get({ Kind::SoloMaster }) != 0.0;
-    int count = 0;
+    int mutes = 0, solos = 0;
     for (Row row : { Row::Input, Row::Playback })
-        for (int ch = 0; ch < model(int(row))->rowCount(); ++ch)
-            count += mixer_.get({ Kind::Solo, row, ch }) == 1.0;
+        for (int ch = 0; ch < model(int(row))->rowCount(); ++ch) {
+            mutes += mixer_.get({ Kind::Mute, row, ch }) == 1.0;
+            solos += mixer_.get({ Kind::Solo, row, ch }) == 1.0;
+        }
     if (std::exchange(muteMaster_, mute) != mute)
         emit muteMasterChanged();
     if (std::exchange(soloMaster_, solo) != solo)
         emit soloMasterChanged();
-    if (std::exchange(soloCount_, count) != count)
+    if (std::exchange(muteCount_, mutes) != mutes)
+        emit muteCountChanged();
+    if (std::exchange(soloCount_, solos) != solos)
         emit soloCountChanged();
 }
 

@@ -93,6 +93,7 @@ Item {
         strip: left
         partner: right
         stereo: root.joined
+        partnerNameSize: root.joined ? Theme.fontSize : rightStrip.nameSize
         accent: root.accent
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts
@@ -110,6 +111,7 @@ Item {
         row: root.row
         strip: right
         partner: left
+        partnerNameSize: leftStrip.nameSize
         accent: root.accent
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts

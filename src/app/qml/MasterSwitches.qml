@@ -12,19 +12,6 @@ RowLayout {
 
     spacing: 6
 
-    component Master: ToggleButton {
-        id: master
-        property string what
-        property string path
-        implicitWidth: 78
-        implicitHeight: 28
-        accent: root.accent
-        // Being on is the normal state, so it is off that stands out.
-        text: on ? qsTr("%1 on").arg(what) : qsTr("%1 off").arg(what)
-        onTextColor: Theme.dim
-        onActivated: Mixer.set(path, on ? 0 : 1)
-    }
-
     ToggleButton {
         objectName: "clearOvers"
         implicitHeight: 28
@@ -51,18 +38,26 @@ RowLayout {
         Accessible.role: Accessible.Button
         onActivated: Mixer.clearSolos()
     }
-    Master {
+    MasterSwitch {
         objectName: "muteMaster"
-        what: qsTr("Mutes")
-        path: "/master/mute"
+        text: qsTr("Mute")
+        accent: root.accent
         on: Mixer.muteMaster
-        tip: on ? qsTr("Mute buttons work. Click to hear all muted channels.") : qsTr("Mute buttons have no effect now. Click to use them again.")
+        count: Mixer.muteCount
+        holdingColor: Theme.mute
+        tip: on ? qsTr("Turn all mutes off for now") : qsTr("All mutes are off. Click to use them again.")
+        Accessible.name: qsTr("Mutes in use")
+        onActivated: Mixer.set("/master/mute", on ? 0 : 1)
     }
-    Master {
+    MasterSwitch {
         objectName: "soloMaster"
-        what: qsTr("Solos")
-        path: "/master/solo"
+        text: qsTr("Solo")
+        accent: root.accent
         on: Mixer.soloMaster
-        tip: on ? qsTr("Solo buttons work. Click to ignore them.") : qsTr("Solo buttons have no effect now. Click to use them again.")
+        count: Mixer.soloCount
+        holdingColor: Theme.solo
+        tip: on ? qsTr("Turn all solos off for now") : qsTr("All solos are off. Click to use them again.")
+        Accessible.name: qsTr("Solos in use")
+        onActivated: Mixer.set("/master/solo", on ? 0 : 1)
     }
 }

@@ -1178,7 +1178,12 @@ private slots:
         QCOMPARE(changed.count(), 0);
         client.set(QStringLiteral("/input/3/solo"), 1);
         QCOMPARE(client.soloCount(), 1);
+        QCOMPARE(client.muteCount(), 0);
+        QSignalSpy muted(&client, &MixerClient::muteCountChanged);
         client.set(QStringLiteral("/input/3/mute"), 1);
+        QCOMPARE(client.muteCount(), 1);
+        QCOMPARE(muted.count(), 1);
+        QTRY_COMPARE(other.muteCount(), 1);
         QCOMPARE(changed.count(), 1);
         client.set(QStringLiteral("/playback/5/link"), 1);
         client.set(QStringLiteral("/playback/5/solo"), 1); // and its partner
