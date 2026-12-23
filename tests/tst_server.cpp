@@ -16,6 +16,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -24,6 +25,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
@@ -1219,6 +1221,40 @@ private slots:
         QVERIFY(stop.waitForFinished(6000));
         QCOMPARE(stop.exitCode(), 1);
         QVERIFY(stop.readAllStandardError().contains("not a mixer service"));
+    }
+
+    // It listens, but takes no connections: its queue is full.
+    void stopWhenTheServiceIsBusy()
+    {
+        QTemporaryDir dir;
+        const QByteArray path = QFile::encodeName(dir.filePath("s.sock"));
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        qstrncpy(address.sun_path, path.constData(), sizeof address.sun_path);
+        const auto *const name = reinterpret_cast<const sockaddr *>(&address);
+        std::vector<int> sockets;
+        const auto open = [&] {
+            sockets.push_back(::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+            return sockets.back();
+        };
+        const auto closeAll = qScopeGuard([&] {
+            for (int fd : sockets)
+                ::close(fd);
+        });
+        const int listener = open();
+        QCOMPARE(::bind(listener, name, sizeof address), 0);
+        QCOMPARE(::listen(listener, 0), 0);
+        int error = 0;
+        for (int i = 0; i < 10 && error == 0; ++i)
+            error = ::connect(open(), name, sizeof address) == 0 ? 0 : errno;
+        QCOMPARE(error, EAGAIN);
+
+        QProcess stop;
+        stop.start(HDSPMIXERD_PATH, { "--stop", "--socket", dir.filePath("s.sock") });
+        QVERIFY(stop.waitForFinished(6000));
+        QCOMPARE(stop.exitCode(), 1);
+        const QByteArray said = stop.readAllStandardError();
+        QVERIFY2(said.contains("is busy and did not answer"), said.constData());
     }
 
     void simulationHasItsOwnPlaces()

@@ -11,9 +11,6 @@ namespace hdsp {
 namespace {
 
 constexpr double kMaxOutput = 1.0;
-constexpr double kHwUnity = 32768.0;
-// Far below one hardware step; absorbs the rounding of level * pan.
-constexpr double kSameGain = 1e-12;
 
 double limited(Kind kind, double value)
 {

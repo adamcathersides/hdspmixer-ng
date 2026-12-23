@@ -63,6 +63,10 @@ private:
     QTimer timer_; // polls the speed, or looks for a lost card
 };
 
+// Whether this result of reading events, 0 or a negative error, means that no
+// more can be expected. A card that is gone is not meant.
+bool eventsAreBroken(int err);
+
 // Conversions from the driver's meter values. Levels are 0..1.
 float peakToLinear(uint32_t raw);
 int overCount(uint32_t raw); // from a raw peak

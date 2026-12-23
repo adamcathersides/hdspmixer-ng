@@ -55,6 +55,11 @@ std::optional<QByteArray> readFile(const QString &path)
     return file.error() == QFile::NoError ? std::optional(data) : std::nullopt;
 }
 
+QString badName(const QString &file)
+{
+    return file + QLatin1String(".bad");
+}
+
 // Leaves the target as it was if anything fails.
 bool writeFile(const QString &path, const QByteArray &data)
 {
@@ -88,7 +93,7 @@ QString Store::path(const QString &cardIdentity) const
     return QStringLiteral("%1/%2-%3.json").arg(dir_, name, QString::fromLatin1(hash.left(12)));
 }
 
-std::optional<QJsonObject> Store::load(const QString &cardIdentity, QString *warning) const
+std::optional<QJsonObject> Store::load(const QString &cardIdentity, QString *warning)
 {
     const QString file = path(cardIdentity);
     if (!QFile::exists(file))
@@ -99,20 +104,35 @@ std::optional<QJsonObject> Store::load(const QString &cardIdentity, QString *war
             return document.object();
     }
 
-    const QString bad = file + QLatin1String(".bad");
-    QFile::remove(bad); // rename does not replace
-    const bool kept = QFile::rename(file, bad);
+    const bool kept = keepBad(file);
     if (warning)
         *warning = QStringLiteral("The saved mix could not be read, so the card's current "
-                                  "gains are used. The file is %1.").arg(kept ? bad : file);
+                                  "gains are used. ")
+            + (kept ? QStringLiteral("The file is %1.").arg(badName(file))
+                    : QStringLiteral("Nothing is saved until the file %1 can be renamed to %2.")
+                          .arg(file, badName(file)));
     return std::nullopt;
 }
 
-bool Store::save(const QString &cardIdentity, const QJsonObject &state) const
+bool Store::keepBad(const QString &file)
 {
+    QFile::remove(badName(file)); // rename does not replace
+    if (QFile::exists(file) && !QFile::rename(file, badName(file))) {
+        bad_.insert(file);
+        return false;
+    }
+    bad_.remove(file);
+    return true;
+}
+
+bool Store::save(const QString &cardIdentity, const QJsonObject &state)
+{
+    const QString file = path(cardIdentity);
+    if (bad_.contains(file) && !keepBad(file))
+        return false;
     QJsonObject versioned = state;
     versioned[QLatin1String("version")] = kVersion;
-    return QDir().mkpath(dir_) && writeFile(path(cardIdentity), QJsonDocument(versioned).toJson());
+    return QDir().mkpath(dir_) && writeFile(file, QJsonDocument(versioned).toJson());
 }
 
 bool Store::keepPrevious(const QString &cardIdentity) const

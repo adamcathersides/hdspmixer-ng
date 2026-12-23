@@ -10,7 +10,6 @@ namespace {
 
 // Steepness of the fader curve, as in the original hdspmixer.
 constexpr double kCurve = 3.0;
-constexpr double kHwUnity = 32768.0;
 constexpr double kHwMax = 65535.0;
 
 // Clamps to 0..1; NaN gives 0 so bad input can never raise a level.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service/server.h"
 
+#include "core/gain.h"
 #include "ipc/frame.h"
 
 #include <QElapsedTimer>
@@ -29,8 +30,6 @@ constexpr qint64 kMaxQueued = 8 * 1024 * 1024;
 // A client with more to say has to wait for the others after this.
 constexpr qint64 kMaxPassNs = 1'000'000;
 constexpr int kCloseMs = 1000;
-// Above the rounding of level times pan, below anything audible.
-constexpr double kSameGain = 1e-9;
 
 // Connects to a socket: 0, or the error.
 int probe(const QByteArray &path)

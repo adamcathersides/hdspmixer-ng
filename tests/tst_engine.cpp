@@ -185,7 +185,7 @@ private slots:
     void storeRoundTrip()
     {
         QTemporaryDir dir;
-        const Store store(dir.filePath("made/when/needed"));
+        Store store(dir.filePath("made/when/needed"));
         QString warning;
         QVERIFY(!store.load("a", &warning));
         QVERIFY(warning.isEmpty()); // no file is no problem
@@ -449,6 +449,30 @@ private slots:
         QCOMPARE(e.warnings().size(), 1);
         QCOMPARE(e.mixer().get(level(0, 0, Row::Playback)), std::optional(1.0));
         QCOMPARE(rig.card.attempts, 0);
+    }
+
+    // It may be all that is left of the user's mix.
+    void badFileThatCannotBeKeptAsideIsNotOverwritten()
+    {
+        Rig rig;
+        const QByteArray text = "{ my mix, cut off";
+        rig.write(text);
+        const QString bad = rig.file() + ".bad";
+        QVERIFY(QDir().mkpath(bad + "/in the way"));
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings().size(), 1);
+        QVERIFY2(e.warnings()[0].contains(rig.file()), qPrintable(e.warnings()[0]));
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings().size(), 2, 3000); // saving what was adopted
+        QVERIFY(e.warnings()[1].contains("could not be saved"));
+        e.set(level(0), 0.5, 0);
+        QVERIFY(!e.savePending());
+        QCOMPARE(Rig::read(rig.file()), text);
+
+        QVERIFY(QDir(bad).removeRecursively());
+        QVERIFY(e.savePending());
+        QCOMPARE(e.warnings().size(), 1);
+        QCOMPARE(Rig::read(bad), text);
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.5);
     }
 
     // Review Focus 1

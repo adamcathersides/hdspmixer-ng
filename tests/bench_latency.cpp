@@ -3,6 +3,7 @@
 // gain: 10,000 changes at 1 kHz, with meters on. Fails if the 99th percentile
 // is not under 5 ms.
 #include "card/sim_card.h"
+#include "core/gain.h"
 #include "ipc/frame.h"
 #include "ipc/messages.h"
 #include "service/engine.h"
@@ -31,7 +32,6 @@ namespace {
 
 constexpr int kSets = 10'000;
 constexpr double kLimitMs = 5.0;
-constexpr double kUnity = 32768.0;
 
 // Set number n asks for the hardware gain n + 1, so each write tells which set
 // it belongs to.
@@ -90,7 +90,7 @@ int runClient(const QByteArray &path, TimedCard &card)
     }
     Clock::time_point next = Clock::now() + std::chrono::milliseconds(200);
     for (int n = 0; ok && n < kSets; ++n) {
-        const SetParam set{ { Kind::SendLevel, Row::Input, 0, 0 }, (n + 1) / kUnity };
+        const SetParam set{ { Kind::SendLevel, Row::Input, 0, 0 }, (n + 1) / double(kHwUnity) };
         const QByteArray frame = encodeFrame(FrameType::Json, buildRequest(set, { .g = g }));
         std::this_thread::sleep_until(next);
         next += std::chrono::milliseconds(1);

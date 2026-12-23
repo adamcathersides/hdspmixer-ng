@@ -12,6 +12,7 @@
 #include <alsa/sound/hdspm.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 
 namespace hdsp {
@@ -222,6 +223,9 @@ void AlsaCard::drainEvents()
     int err;
     while ((err = snd_ctl_read(ctl_, event)) > 0) { }
     checkGone(err);
+    // Else it could wake us without end. The timer still notices a new speed.
+    if (eventsAreBroken(err))
+        events_->setEnabled(false);
     updateSpeed();
 }
 
@@ -319,6 +323,11 @@ bool AlsaCard::readMeters(const Layout &layout, Meters &meters)
     fillMeters(layout, { raw.input_peaks, raw.input_rms },
                { raw.playback_peaks, raw.playback_rms }, outputs, meters);
     return true;
+}
+
+bool eventsAreBroken(int err)
+{
+    return err < 0 && err != -EAGAIN && err != -EINTR && err != -ENODEV;
 }
 
 float peakToLinear(uint32_t raw)

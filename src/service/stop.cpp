@@ -44,6 +44,8 @@ bool stopService(const QString &socketPath, QString *message)
         return failed();
     const auto closeSocket = qScopeGuard([fd] { ::close(fd); });
     if (::connect(fd, reinterpret_cast<const sockaddr *>(&address), sizeof address) != 0) {
+        if (errno == EAGAIN) // it listens, but its queue is full
+            return fail(QStringLiteral("it is busy and did not answer. Try again in a moment."));
         if (errno != ENOENT && errno != ECONNREFUSED)
             return failed();
         *message = QStringLiteral("No mixer service is running on %1.").arg(socketPath);

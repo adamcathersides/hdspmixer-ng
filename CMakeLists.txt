@@ -118,7 +118,7 @@ configure_file(data/hdspmixerd.service hdspmixerd.service @ONLY)
 install(TARGETS hdspmixerd hdspmixer-ng RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/hdspmixer-ng.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/hdspmixer-ng.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(FILES src/app/fonts/OFL.txt DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES COPYING src/app/fonts/OFL.txt DESTINATION ${CMAKE_INSTALL_DOCDIR})
 # Not CMAKE_INSTALL_LIBDIR: systemd does not look in lib64 or lib/<architecture>.
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/hdspmixerd.service DESTINATION lib/systemd/user)
 

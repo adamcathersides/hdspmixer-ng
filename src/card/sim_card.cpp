@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "card/sim_card.h"
 
+#include "core/gain.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -8,7 +10,6 @@ namespace hdsp {
 namespace {
 
 constexpr int kPlaybackOffset = 26;
-constexpr int kUnity = 32768;
 constexpr int kLiveInputs = 10, kLivePlaybacks = 8;
 
 struct Level {
@@ -30,7 +31,7 @@ Level signalAt(int voice, double seconds)
 SimCard::SimCard()
 {
     for (int ch = 0; ch < kDestinations; ++ch)
-        gains_[kPlaybackOffset + ch][ch] = kUnity;
+        gains_[kPlaybackOffset + ch][ch] = kHwUnity;
     timer_.start();
     clock_ = [this] { return timer_.nsecsElapsed() * 1e-9; };
 }
@@ -90,7 +91,7 @@ bool SimCard::readMeters(const Layout &layout, Meters &meters)
         for (size_t i = 0; i < inputs + playbacks; ++i) {
             const int src = i < inputs ? layout.inputs[i].hw
                                        : layout.playbacks[i - inputs].hw + layout.playbackOffset;
-            const double gain = readGain(src, dst).value_or(0) / double(kUnity);
+            const double gain = readGain(src, dst).value_or(0) / double(kHwUnity);
             peak += std::pow(meters.peak[i] * gain, 2);
             rms += std::pow(meters.rms[i] * gain, 2);
         }

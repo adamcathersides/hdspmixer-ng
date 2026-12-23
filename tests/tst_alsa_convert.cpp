@@ -5,6 +5,7 @@
 #include <QtTest>
 
 #include <array>
+#include <cerrno>
 #include <limits>
 
 using namespace hdsp;
@@ -83,6 +84,17 @@ private slots:
         QVERIFY(!lacksFirmware("RME Hammerfall DSP + Multiface at 0xfc000000, irq 16"));
         QVERIFY(!lacksFirmware("RME Hammerfall HDSP 9652 at 0xfc000000, irq 16"));
         QVERIFY(!lacksFirmware("HDA NVidia at 0xef080000 irq 17"));
+    }
+
+    // After any other error the card's descriptor may stay readable for ever.
+    void eventErrors()
+    {
+        QVERIFY(!eventsAreBroken(0));
+        QVERIFY(!eventsAreBroken(-EAGAIN)); // no more for now
+        QVERIFY(!eventsAreBroken(-EINTR));
+        QVERIFY(!eventsAreBroken(-ENODEV)); // closed at once, see lose()
+        QVERIFY(eventsAreBroken(-EIO));
+        QVERIFY(eventsAreBroken(-EBADFD));
     }
 
     void crosspointLimits()
