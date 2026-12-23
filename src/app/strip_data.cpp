@@ -52,13 +52,17 @@ void StripData::report(int role)
     case StripModel::SoloedRole: emit soloedChanged(); break;
     case StripModel::LinkedRole: emit linkedChanged(); break;
     case StripModel::AudibleRole: emit audibleChanged(); break;
+    case StripModel::UsedAsRole: emit roleChanged(); break;
+    case StripModel::FaderGroupsRole: emit faderGroupsChanged(); break;
+    case StripModel::MuteGroupsRole: emit muteGroupsChanged(); break;
+    case StripModel::SoloGroupsRole: emit soloGroupsChanged(); break;
     }
 }
 
 void StripData::reportAll()
 {
     emit identityChanged();
-    for (int role = StripModel::NameRole; role <= StripModel::PartnerRowRole; ++role)
+    for (int role = StripModel::NameRole; role <= StripModel::SoloGroupsRole; ++role)
         report(role);
 }
 
