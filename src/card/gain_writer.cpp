@@ -8,23 +8,21 @@
 namespace hdsp {
 namespace {
 
-// The largest numbering of any card, the HDSPe's.
-constexpr int kSources = 128, kDestinations = 64;
 constexpr int kUnknown = -1;
 
 } // namespace
 
 GainWriter::GainWriter(CardBackend &card)
-    : card_(card), known_(kSources * kDestinations, kUnknown),
+    : card_(card), known_(kMaxSources * kMaxDestinations, kUnknown),
       tied_(known_.size(), kNone)
 {
 }
 
 const int *GainWriter::known(int src, int dst) const
 {
-    if (src < 0 || src >= kSources || dst < 0 || dst >= kDestinations)
+    if (src < 0 || src >= kMaxSources || dst < 0 || dst >= kMaxDestinations)
         return nullptr;
-    return &known_[src * kDestinations + dst];
+    return &known_[src * kMaxDestinations + dst];
 }
 
 int *GainWriter::known(int src, int dst)

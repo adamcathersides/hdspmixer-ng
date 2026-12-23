@@ -185,10 +185,13 @@ Tables h9632(Speed speed, Expansion exp)
         return p;
     };
     Map map = k9632Ss, dest = kDest9632Ss;
-    if (speed == Speed::Double)
-        map = k9632Ds, dest = kDest9632Ds;
-    else if (speed == Speed::Quad)
-        map = k9632Qs, dest = kDest9632Qs;
+    if (speed == Speed::Double) {
+        map = k9632Ds;
+        dest = kDest9632Ds;
+    } else if (speed == Speed::Quad) {
+        map = k9632Qs;
+        dest = kDest9632Qs;
+    }
     return { ports(exp.in), ports(exp.out), ports(exp.out), map, map, dest, 16 };
 }
 
@@ -316,6 +319,23 @@ std::optional<Layout> layoutFor(CardType type, Speed speed, Expansion exp)
             layout.playbacks[i].name = ds.playbacks[i].name;
     }
     return layout;
+}
+
+bool hasCrosspoint(CardType type, int src, int dst)
+{
+    int channels = 26, phones = 0;
+    switch (type) {
+    case CardType::H9652: break;
+    case CardType::Multiface:
+    case CardType::Digiface:
+    case CardType::Rpm: phones = 2; break; // on the I/O boxes; destinations only
+    case CardType::H9632: channels = 16; break;
+    case CardType::Madi:
+    case CardType::Aes:
+    case CardType::RayDat:
+    case CardType::Aio: channels = 64; break;
+    }
+    return src >= 0 && src < 2 * channels && dst >= 0 && dst < channels + phones;
 }
 
 std::optional<CardType> cardTypeFromLongName(std::string_view name)

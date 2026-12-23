@@ -217,6 +217,40 @@ private slots:
         QVERIFY(!m.over[kOutput1]);
     }
 
+    // At double speed a channel's number in the mixer is not its place in the row.
+    void outputMetersFollowGainsAtDoubleSpeed()
+    {
+        SimCard card;
+        card.setClock([] { return 1.0; });
+        clearGains(card);
+        card.setSpeed(Speed::Double);
+        const Layout l = layout(Speed::Double);
+        QCOMPARE(l.inputs[1].hw, 3);
+        QCOMPARE(l.playbacks[2].hw, 5);
+        QCOMPARE(l.outputs[5].hw, 9);
+        const size_t outputs = l.inputs.size() + l.playbacks.size();
+        const auto heard = [&](const Meters &m) {
+            std::vector<size_t> out;
+            for (size_t i = outputs; i < m.peak.size(); ++i)
+                if (m.peak[i] > 0.0f)
+                    out.push_back(i - outputs);
+            return out;
+        };
+        QVERIFY(card.writeGain(3, 9, 32768));
+        Meters m = meters(card, l);
+        QCOMPARE(heard(m), std::vector<size_t>{ 5 });
+        QCOMPARE(m.peak[outputs + 5], m.peak[1]);
+        QVERIFY(card.writeGain(26 + 5, 24, 32768));
+        m = meters(card, l);
+        QCOMPARE(heard(m), std::vector<size_t>({ 5, 12 }));
+        QCOMPARE(m.peak[outputs + 12], m.peak[l.inputs.size() + 2]);
+        // Crosspoints without a strip are heard nowhere.
+        clearGains(card);
+        QVERIFY(card.writeGain(0, 9, 32768));
+        QVERIFY(card.writeGain(3, 4, 32768));
+        QCOMPARE(heard(meters(card, l)), std::vector<size_t>());
+    }
+
     void outputMetersClampAndFlagOver()
     {
         SimCard card;

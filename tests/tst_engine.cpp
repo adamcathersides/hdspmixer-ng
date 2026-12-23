@@ -12,6 +12,8 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <set>
+#include <utility>
 
 using namespace hdsp;
 
@@ -85,6 +87,18 @@ struct Rig {
     {
         otherMixer = running;
         QTest::qWait(4 * kLookMs);
+    }
+    // How many gains are not 0 that the layout for this speed lacks.
+    int hiddenGains(Speed speed)
+    {
+        std::set<std::pair<int, int>> shown;
+        for (const GainWrite &g : Mixer(*layoutFor(CardType::H9652, speed)).gains())
+            shown.insert({ g.src, g.dst });
+        int hidden = 0;
+        for (int src = 0; src < 52; ++src)
+            for (int dst = 0; dst < 26; ++dst)
+                hidden += card.gain(src, dst) != 0 && !shown.contains({ src, dst });
+        return hidden;
     }
     // Whether every fader shows what the card holds.
     bool showsTheCard()
@@ -1260,6 +1274,168 @@ private slots:
         rig.stop();
         rig.card.setSpeed(Speed::Single);
         QVERIFY(sameState(rig.start().mixer(), single));
+    }
+
+    // The window has no control for these, so nothing may play through them.
+    void crosspointsOutsideTheLayoutAreSilenced()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        for (int ch = 0; ch < 26; ++ch)
+            e.set(level(ch, ch / 2), 0.5, 0);
+        rig.settle();
+        const std::vector<int> single = rig.allGains();
+        QVERIFY(rig.hiddenGains(Speed::Double) > 20);
+
+        // Without a mix of its own, this rate takes over everything as it plays.
+        rig.card.writes.clear();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(rig.allGains(), single);
+        e.set(level(3), 0.75, 0);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(rig.allGains(), single);
+
+        for (int i = 0; i < 2; ++i) {
+            rig.card.writes.clear();
+            rig.card.setSpeed(Speed::Double);
+            rig.settle();
+            QCOMPARE(rig.hiddenGains(Speed::Double), 0);
+            QVERIFY(rig.showsTheCard());
+            QCOMPARE(rig.card.gain(7, 1), kUnity * 3 / 4); // strip 4 is source 7 here
+            for (const GainWrite &w : rig.card.writes) // and none for what is silent already
+                QVERIFY(w.value != 0 || single[size_t(w.src * 26 + w.dst)] != 0);
+            const size_t written = rig.card.writes.size();
+            QTest::qWait(1200); // longer than any retry
+            QCOMPARE(rig.card.writes.size(), written);
+            rig.card.setSpeed(Speed::Single);
+            rig.settle();
+            QCOMPARE(rig.allGains(), single);
+        }
+
+        // Also if the service ends in between: the mix was saved first.
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        const QJsonObject saved = rig.saved("single");
+        QCOMPARE(saved["/input/26/send/13/level"].toDouble(), 0.5);
+        rig.start();
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(rig.allGains(), single);
+    }
+
+    void crosspointsOutsideTheLayoutAreLeftAlone_data()
+    {
+        QTest::addColumn<QString>("why");
+        for (const char *why : { "start", "old mixer runs", "old mixer changed levels",
+                                 "old mixer has just ended", "mix cannot be saved",
+                                 "mix was never read" })
+            QTest::newRow(why) << QString(why);
+    }
+    void crosspointsOutsideTheLayoutAreLeftAlone()
+    {
+        QFETCH(QString, why);
+        Rig rig;
+        Engine &e = rig.start();
+        rig.card.setSpeed(Speed::Double); // so that both rates have a mix
+        e.set(level(3), 0.75, 0);
+        rig.settle();
+        if (why != "start")
+            rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        if (why == "start") {
+            rig.stop();
+            rig.card.poke(0, 0, 4711);
+            rig.start();
+        } else if (why == "old mixer runs") {
+            rig.setOtherMixer(true);
+        } else if (why == "old mixer changed levels") {
+            rig.setOtherMixer(true);
+            rig.card.poke(0, 0, 4711);
+            rig.setOtherMixer(false);
+            QCOMPARE(e.warnings(), QStringList(kChanged));
+        } else if (why == "old mixer has just ended") {
+            rig.setOtherMixer(true);
+            rig.otherMixer = false;
+        } else if (why == "mix cannot be saved") {
+            QFile::remove(rig.file()); // if it is there yet
+            QVERIFY(QDir().mkdir(rig.file()));
+        } else if (why == "mix was never read") {
+            rig.stop();
+            QVERIFY(QFile::exists(rig.file()));
+            rig.write(quoted("{'version':1,'speeds':{'double':{'/input/4/send/1/level':0.75}}}"));
+            rig.card.failReads = true;
+            rig.start();
+            rig.card.failReads = false;
+        }
+        const int hidden = rig.hiddenGains(Speed::Double);
+        QVERIFY(hidden > 0);
+        if (why != "start")
+            rig.card.setSpeed(Speed::Double);
+        QTest::qWait(1200);
+        QCOMPARE(rig.card.speed(), Speed::Double);
+        QCOMPARE(rig.hiddenGains(Speed::Double), hidden);
+        QVERIFY(rig.showsTheCard());
+    }
+
+    void silencingTriesAgain_data()
+    {
+        QTest::addColumn<bool>("reads");
+        QTest::addColumn<bool>("otherMixer"); // starts before it has worked
+        QTest::newRow("reads fail") << true << false;
+        QTest::newRow("writes fail") << false << false;
+        QTest::newRow("reads fail, old mixer starts") << true << true;
+        QTest::newRow("writes fail, old mixer starts") << false << true;
+    }
+    void silencingTriesAgain()
+    {
+        QFETCH(bool, reads);
+        QFETCH(bool, otherMixer);
+        Rig rig;
+        Engine &e = rig.start();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        const int hidden = rig.hiddenGains(Speed::Double);
+        rig.card.attempts = 0;
+        if (reads)
+            rig.card.failSource = 0; // it has no strip at double speed
+        else
+            rig.card.failWrites(true);
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(e.warnings().size(), 1);
+        if (reads)
+            QCOMPARE(rig.card.attempts, 0);
+        rig.otherMixer = otherMixer;
+        rig.card.failSource = -1;
+        rig.card.failWrites(false);
+        QCOMPARE(rig.hiddenGains(Speed::Double), hidden);
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings(), otherMixer ? QStringList(kRunning) : QStringList(), 3000);
+        QTest::qWait(100);
+        QCOMPARE(rig.hiddenGains(Speed::Double), otherMixer ? hidden : 0);
+    }
+
+    void readingFromTheCardEndsTheSilencing()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        const int hidden = rig.hiddenGains(Speed::Double);
+        rig.card.failSource = 0;
+        rig.card.setSpeed(Speed::Double);
+        rig.card.failSource = -1;
+        e.readFromCard();
+        QTest::qWait(1200);
+        QCOMPARE(rig.hiddenGains(Speed::Double), hidden);
+        QCOMPARE(rig.card.attempts, 0);
     }
 
     void otherSpeedsArePreservedUntouched()

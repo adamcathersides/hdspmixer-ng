@@ -45,6 +45,10 @@ public:
     // gains by the time it ends, another warning stays until they are read, or are
     // as before. Until then nothing is restored: the user has not decided yet
     // which mix is the right one. So each speed takes over what the card plays.
+    //
+    // If the speed changes while we run, all is silenced that the new layout has no
+    // controls for: the mix that needed it is saved by then. Not if the speed has no
+    // mix yet and takes over what the card plays, because that may include it.
     void start();
 
     // Has no strips while the card runs at a speed without a layout.
@@ -95,12 +99,13 @@ private:
     void showChangedLevels();
 
     void changeSpeed(bool gainsLost);
-    void enterSpeed(bool mayRestore);
+    void enterSpeed(bool mayRestore, bool silenceRest);
     struct CardGains {
         std::vector<GainWrite> values;
         Mixer mixer; // what we make of them
     };
     std::optional<CardGains> readGains(); // all of the layout's, or nothing
+    std::optional<std::vector<GainWrite>> readRest(); // those of rest_, likewise
     bool syncWithCard(); // true if it adopted the card's gains
     void flush();
 
@@ -123,6 +128,10 @@ private:
     bool haveMix_ = false; // mixer_ was restored or adopted, so it may be saved
     Sync sync_ = Sync::Adopt;
     bool cardPresent_ = false;
+    // Crosspoints that the layout lacks, so that no control shows them, with the
+    // value 0. They are written along with the mix until the card has them, but
+    // never while another mixer runs.
+    std::vector<GainWrite> rest_;
 
     QJsonObject speeds_; // as saved; out of date for the current speed
     QJsonObject names_;  // by "<row>/<channel id>"

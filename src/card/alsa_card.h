@@ -78,10 +78,6 @@ QString cardIdentity(const QString &longName, const QString &devicePath);
 // An HDSP whose I/O box is unknown because hdsploader has not run.
 bool lacksFirmware(const QString &longName);
 
-// Whether the card's mixer has this crosspoint. The driver does not check:
-// it would use another crosspoint instead.
-bool hasCrosspoint(CardType, int src, int dst);
-
 // One row of the driver's meters. rms is empty if the card does not measure
 // it; the peak is used instead.
 struct MeterRow {

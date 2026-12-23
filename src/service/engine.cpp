@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,6 +73,20 @@ void restore(Mixer &mixer, const QJsonObject &json)
     }
     for (const Change &link : links)
         mixer.set(link.id, link.value);
+}
+
+// Every crosspoint of the card that no control of the mixer is for, silent.
+std::vector<GainWrite> crosspointsOutside(CardType type, const Mixer &mixer)
+{
+    std::set<std::pair<int, int>> inside;
+    for (const GainWrite &g : mixer.gains())
+        inside.emplace(g.src, g.dst);
+    std::vector<GainWrite> outside;
+    for (int src = 0; src < kMaxSources; ++src)
+        for (int dst = 0; dst < kMaxDestinations; ++dst)
+            if (hasCrosspoint(type, src, dst) && !inside.contains({ src, dst }))
+                outside.push_back({ src, dst, 0 });
+    return outside;
 }
 
 } // namespace
@@ -153,13 +168,15 @@ void Engine::start()
     otherMixerTimer_.start();
     keepPrevious_ = otherMixer && saved;
     // Only here: later speed changes restore even if another mixer is running.
-    enterSpeed(!otherMixer);
+    enterSpeed(!otherMixer, false);
 }
 
 bool Engine::lookForOtherMixer()
 {
     otherMixerRuns_ = otherMixerRunning_();
     unchecked_ |= otherMixerRuns_;
+    if (otherMixerRuns_)
+        rest_.clear();
     return otherMixerRuns_;
 }
 
@@ -314,6 +331,7 @@ void Engine::onLost()
     // So are those of the other mixer.
     unchecked_ = false;
     changed_.clear();
+    rest_.clear();
     showChangedLevels();
     setWarning(Warning::Read, {});
     setWarning(Warning::Write, {});
@@ -359,17 +377,18 @@ void Engine::changeSpeed(bool gainsLost)
         speeds_ = speedsToSave();
         scheduleSave();
     }
-    if (!mayRestore) {
-        if (dirty_)
-            save();
+    const bool hadMix = haveMix_;
+    if (dirty_ && (hadMix || !mayRestore))
+        save();
+    if (!mayRestore)
         keepPrevious_ = true; // the mix that is not restored now
-    }
-    enterSpeed(mayRestore);
+    // What is silenced must be in the file, or it could be lost.
+    enterSpeed(mayRestore, mayRestore && hadMix && !dirty_ && !otherMixerRuns_);
 }
 
 // Makes the mixer for the card's present speed, with its saved mix if there is
-// one and it may be restored.
-void Engine::enterSpeed(bool mayRestore)
+// one and it may be restored. Only then can the rest be silenced.
+void Engine::enterSpeed(bool mayRestore, bool silenceRest)
 {
     speed_ = card_.speed();
     expansion_ = card_.expansion();
@@ -381,6 +400,7 @@ void Engine::enterSpeed(bool mayRestore)
     sync_ = haveMix_ ? Sync::Restore : Sync::Adopt;
     if (haveMix_)
         restore(mixer_, saved.toObject());
+    rest_ = haveMix_ && silenceRest ? crosspointsOutside(card_.type(), mixer_) : std::vector<GainWrite>();
 
     retryTimer_.stop();
     setWarning(Warning::Read, {});
@@ -409,13 +429,28 @@ std::optional<Engine::CardGains> Engine::readGains()
     return complete ? std::optional(std::move(card)) : std::nullopt;
 }
 
+std::optional<std::vector<GainWrite>> Engine::readRest()
+{
+    std::vector<GainWrite> atCard = rest_;
+    for (GainWrite &g : atCard) {
+        const std::optional<int> value = card_.readGain(g.src, g.dst);
+        if (!value)
+            return std::nullopt;
+        g.value = *value;
+    }
+    return atCard;
+}
+
 // Until every gain could be read, nothing is adopted and nothing written.
 bool Engine::syncWithCard()
 {
     if (!cardPresent_ || mixer_.layout().pairs.empty())
         return false;
+    if (sync_ == Sync::Adopt)
+        rest_.clear();
     std::optional<CardGains> card = readGains();
-    if (!card) {
+    const std::optional<std::vector<GainWrite>> rest = readRest();
+    if (!card || !rest) {
         retryTimer_.start(kRetryMs);
         setWarning(Warning::Read, QStringLiteral("The card's gains cannot be read, so nothing "
                                                  "is sent to it. Trying again."));
@@ -426,7 +461,9 @@ bool Engine::syncWithCard()
     // cannot hold from being rewritten before the user changes them.
     const std::vector<GainWrite> &atCard = card->values;
     const std::vector<GainWrite> seen = card->mixer.gains();
-    writer_.seed(seen);
+    std::vector<GainWrite> known = seen;
+    known.insert(known.end(), rest->begin(), rest->end());
+    writer_.seed(known);
     // Both lists hold each send's left and right side next to each other, in the
     // same order.
     const auto differs = [&](size_t i) { return std::abs(seen[i].value - atCard[i].value) > 1; };
@@ -459,9 +496,14 @@ void Engine::flush()
 {
     if (!cardPresent_ || sync_ != Sync::Done)
         return;
-    const std::vector<GainWrite> wanted = mixer_.gains();
+    if (!rest_.empty())
+        lookForOtherMixer(); // forgets them if it has started meanwhile
+    std::vector<GainWrite> wanted = rest_; // first, so that it never gets louder
+    const std::vector<GainWrite> gains = mixer_.gains();
+    wanted.insert(wanted.end(), gains.begin(), gains.end());
     writer_.flush(wanted);
     if (writer_.holds(wanted)) {
+        rest_.clear();
         retryTimer_.stop();
         setWarning(Warning::Write, {});
     } else {

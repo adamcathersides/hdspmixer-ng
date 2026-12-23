@@ -360,18 +360,6 @@ bool lacksFirmware(const QString &longName)
     return cardName(longName) == QLatin1String("RME Hammerfall DSP");
 }
 
-bool hasCrosspoint(CardType type, int src, int dst)
-{
-    int channels = 26, phones = 0;
-    if (isHdspe(type))
-        channels = 64;
-    else if (type == CardType::H9632)
-        channels = 16;
-    else if (type != CardType::H9652)
-        phones = 2; // on the I/O boxes; destinations only
-    return src >= 0 && src < 2 * channels && dst >= 0 && dst < channels + phones;
-}
-
 void fillMeters(const Layout &layout, const MeterRow &inputs, const MeterRow &playbacks,
                 const MeterRow &outputs, Meters &meters)
 {

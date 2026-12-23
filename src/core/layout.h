@@ -39,6 +39,13 @@ struct Expansion {
 // nullopt if the card lacks that speed.
 std::optional<Layout> layoutFor(CardType, Speed, Expansion = {});
 
+// The largest numbering of any card's mixer, the HDSPe's.
+inline constexpr int kMaxSources = 128, kMaxDestinations = 64;
+
+// Whether the card's mixer has this crosspoint, in a layout or not. The driver
+// does not check: it would use another crosspoint instead.
+bool hasCrosspoint(CardType, int src, int dst);
+
 // nullopt for other cards, and for an HDSP whose firmware is not loaded.
 std::optional<CardType> cardTypeFromLongName(std::string_view);
 
