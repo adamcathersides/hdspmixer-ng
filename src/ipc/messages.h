@@ -86,10 +86,18 @@ struct RestoreSend {
     int ch, pair;
     SendState state;
 };
+// A hand is on a control, where the client shows that value: sent on a press, before
+// the gesture "e" moves anything. It changes nothing. But if the control is
+// elsewhere, by now or when the gesture first sets it, that moves it alone and not
+// its groups. It needs an "e", and is answered only if there is no such control.
+// {"t":"hold","p":"/input/1/send/1/level","v":0.5,"e":5,"n":8,"g":1}
+struct Hold {
+    ParamId id;
+    double value;
+};
 struct SubscribeMeters {
     bool on;
 };
-struct ReadCard { };
 // {"t":"role","pair":1,"role":"main"}
 struct SetRole {
     int pair;
@@ -118,12 +126,12 @@ struct SnapshotAction {
 struct Undo { };
 struct Redo { };
 
-using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, ChannelName, SubscribeMeters,
-                             ReadCard, SetRole, SetTalkInput, SetGroupMember, SnapshotAction,
-                             Undo, Redo>;
+using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, Hold, ChannelName,
+                             SubscribeMeters, SetRole, SetTalkInput, SetGroupMember,
+                             SnapshotAction, Undo, Redo>;
 
-// A client may number the requests that change something (all but hello and
-// meters), counting up from 1. All messages of the service but status and error
+// A client may number the requests about the mixer (all but hello and meters),
+// counting up from 1. All messages of the service but status and error
 // carry an "ack": the highest number it has processed from that client, or 0. So a
 // value for a control that the client has set in a request with a higher number is
 // out of date, and to be ignored.
@@ -133,15 +141,15 @@ using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, ChannelName,
 // another g than the service's present one is acknowledged and otherwise ignored;
 // the state with the new layout is on its way then.
 //
-// set, cell and restore can carry an "e": a number that this client has for each
-// gesture, such as a drag. What has the same is undone together.
+// set, cell and restore can carry an "e", and hold must: a number that this client has
+// for each gesture, such as a drag. What has the same is undone together.
 struct Numbers {
     qint64 n = 0; // 0 for none
     qint64 g = 0;
     qint64 e = 0; // 0 for none
 };
 
-// Values must be finite. g is left out of requests that change nothing.
+// Values must be finite. g is left out of hello and meters.
 QByteArray buildRequest(const Request &, Numbers = {});
 // Sets n even if the rest of the message is wrong, to 0 if it has none.
 std::optional<Request> parseRequest(const QByteArray &json, Numbers *, QString *error);

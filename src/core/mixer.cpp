@@ -360,18 +360,34 @@ void Mixer::adopt(const std::function<int(int src, int dst)> &read)
     }
 }
 
-void Mixer::adoptKeepingSwitches(const std::function<int(int src, int dst)> &read)
+// Returns what the card has, in the order of gains.
+std::vector<int> Mixer::adoptAndTell(const std::function<int(int src, int dst)> &read)
 {
-    const Monitor monitor = monitor_;
-    const Roles roles = roles_;
-    const std::vector<double> outputs = outputs_;
-    std::vector<int> card; // in the order of gains
+    std::vector<int> card;
     adopt([&](int src, int dst) {
         card.push_back(std::max(0, read(src, dst)));
         return card.back();
     });
-    if (roles.main < 0)
+    return card;
+}
+
+void Mixer::adoptKeepingOutputs(const std::function<int(int src, int dst)> &read)
+{
+    const Mixer before = *this;
+    fitOutputsTo(adoptAndTell(read), before);
+}
+
+void Mixer::adoptKeepingSwitches(const std::function<int(int src, int dst)> &read)
+{
+    const Mixer before = *this;
+    const Monitor &monitor = before.monitor_;
+    const Roles &roles = before.roles_;
+    const std::vector<double> &outputs = before.outputs_;
+    const std::vector<int> card = adoptAndTell(read);
+    if (roles.main < 0) {
+        fitOutputsTo(card, before);
         return;
+    }
 
     Mixer kept = *this;
     kept.roles_ = roles;
@@ -385,8 +401,72 @@ void Mixer::adoptKeepingSwitches(const std::function<int(int src, int dst)> &rea
     for (Mixer *mixer : { &withOutputs, &kept }) {
         if (mixer->fitMainTo(card, gains())) {
             *this = std::move(*mixer);
-            return;
+            break;
         }
+    }
+    fitOutputsTo(card, before);
+}
+
+void Mixer::takeSends(const Mixer &before)
+{
+    const size_t pairs = layout_.pairs.size(), pairsBefore = before.layout_.pairs.size();
+    const bool solo = before.anySolo();
+    for (size_t s = 0; s < sources_.size(); ++s) {
+        for (size_t from = 0; from < before.sources_.size(); ++from) {
+            const Source &source = before.sources_[from];
+            if (source.hw != sources_[s].hw || !before.audible(source, solo))
+                continue;
+            for (size_t p = 0; p < pairs; ++p)
+                for (size_t q = 0; q < pairsBefore; ++q)
+                    if (layout_.pairs[p].hwLeft == before.layout_.pairs[q].hwLeft
+                        && !before.roles_.isMonitor(int(q)))
+                        sends_[s * pairs + p] = before.sends_[from * pairsBefore + q];
+        }
+    }
+}
+
+// After adopt has made the sends for outputs at 1, puts the output levels from before
+// back and makes the sends for them, but not for Main and Speaker B.
+void Mixer::fitOutputsTo(const std::vector<int> &card, const Mixer &before)
+{
+    const size_t pairs = layout_.pairs.size();
+    const bool solo = before.anySolo();
+    const std::array<int, 4> &phones = before.roles_.phones;
+    for (size_t p = 0; p < pairs; ++p) {
+        const double outLeft = before.outputs_[2 * p], outRight = before.outputs_[2 * p + 1];
+        if (before.roles_.isMonitor(int(p)) || (outLeft == 1.0 && outRight == 1.0))
+            continue;
+        const bool low = std::min(outLeft, outRight) < kMinToUndo;
+        std::vector<Send> fitted;
+        bool fits = true;
+        for (size_t s = 0; s < sources_.size(); ++s) {
+            const size_t at = 2 * (s * pairs + p);
+            // How far a send is from what the card plays
+            const auto error = [&](const Send &send, double left, double right) {
+                return std::max(std::abs(crosspoint(send.level, left, 1.0 - send.pan) - card[at]),
+                                std::abs(crosspoint(send.level, right, send.pan) - card[at + 1]));
+            };
+            const Send &plain = sends_[s * pairs + p], &was = before.sends_[s * pairs + p];
+            Send send = plain;
+            if (low && was.level > 0.0 && before.audible(before.sources_[s], solo)
+                && error(was, outLeft, outRight) <= 1) {
+                send = was;
+            } else if ((outLeft > 0.0 || card[at] == 0) && (outRight > 0.0 || card[at + 1] == 0)) {
+                const double left = card[at] > 0 ? card[at] / (kHwUnity * outLeft) : 0.0;
+                const double right = card[at + 1] > 0 ? card[at + 1] / (kHwUnity * outRight) : 0.0;
+                const double sum = left + right;
+                if (sum > 0.0)
+                    send = { std::min(sum, kMaxLevel), right / sum };
+            } // else the card plays although the output is off: no level makes that
+            fits = fits && error(send, outLeft, outRight) <= std::max(1, error(plain, 1.0, 1.0));
+            fitted.push_back(send);
+        }
+        if (!fits && std::find(phones.begin(), phones.end(), int(p)) == phones.end())
+            continue;
+        outputs_[2 * p] = outLeft;
+        outputs_[2 * p + 1] = outRight;
+        for (size_t s = 0; s < sources_.size(); ++s)
+            sends_[s * pairs + p] = fitted[s];
     }
 }
 

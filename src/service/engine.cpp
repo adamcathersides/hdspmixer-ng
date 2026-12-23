@@ -109,6 +109,41 @@ std::vector<GainWrite> crosspointsOutside(CardType type, const Mixer &mixer)
     return outside;
 }
 
+Roles rolesIn(const Layout &layout, const QJsonObject &named, bool noSpeakerB)
+{
+    const auto pairOf = [&](const QString &role) {
+        for (size_t pair = 0; pair < layout.pairs.size(); ++pair)
+            if (named[role].toString() == channelKey(Row::Output, layout.outputs[2 * pair]))
+                return int(pair);
+        return -1;
+    };
+    Roles roles{ .main = pairOf(QStringLiteral("main")) };
+    if (!noSpeakerB)
+        roles.speakerB = pairOf(kSpeakerBRole);
+    for (size_t i = 0; i < roles.phones.size(); ++i)
+        roles.phones[i] = pairOf(QLatin1String(kRoleNames[size_t(Role::Phones1) + i]));
+    for (size_t ch = 0; ch < layout.inputs.size(); ++ch)
+        if (named[kTalkInput].toString() == channelKey(Row::Input, layout.inputs[ch]))
+            roles.talkInput = int(ch);
+    return roles;
+}
+
+// The levels that keep a mixer's outputs as quiet as dim has made them when they are no
+// longer Main or Speaker B.
+std::vector<Change> dimmedLevels(const Mixer &mixer, const Roles &before, const Roles &after)
+{
+    std::vector<Change> levels;
+    for (int pair = 0; pair < int(mixer.layout().pairs.size()); ++pair) {
+        if (!before.isMonitor(pair) || after.isMonitor(pair))
+            continue;
+        for (int out : { 2 * pair, 2 * pair + 1 }) {
+            const ParamId id{ Kind::OutputLevel, Row::Output, out };
+            levels.push_back({ id, *mixer.get(id) * *mixer.get({ Kind::DimLevel }) });
+        }
+    }
+    return levels;
+}
+
 } // namespace
 
 // Asked again and again by the thread that moves the faders, so it is quick.
@@ -235,14 +270,9 @@ void Engine::checkOtherMixer()
         }
     }
     showChangedLevels(); // first, so that there is no moment without a warning
-    showOtherMixer();
-}
-
-void Engine::showOtherMixer()
-{
     setWarning(Warning::OtherMixer,
-               otherMixerRuns_ ? QStringLiteral("The old hdspmixer is also running. Close it so "
-                                                "the two don't overwrite each other.")
+               otherMixerRuns_ ? QStringLiteral("The old hdspmixer is running. Close it: the two "
+                                                "overwrite each other's levels.")
                                : QString());
 }
 
@@ -265,8 +295,8 @@ void Engine::showChangedLevels()
 {
     setWarning(Warning::ChangedLevels,
                changed_.contains(speed_)
-                   ? QStringLiteral("The old hdspmixer has changed levels on the card. Press "
-                                    "\"Read from card\" to show them.")
+                   ? QStringLiteral("The old hdspmixer has changed levels on the card. "
+                                    "Restart the mixer service to put your mix back.")
                    : QString());
 }
 
@@ -279,7 +309,7 @@ void Engine::set(const ParamId &id, double value, int origin, qint64 edit)
     if (mayMoveGroups(id, origin, edit))
         followers = balance_.followers(mixer_, groupsHere_, id, value);
     std::vector<Change> changes = mixer_.set(id, value);
-    rememberGesture(id, origin, edit);
+    rememberGesture(id, *mixer_.get(id), origin, edit);
     if (changes.empty())
         return; // e.g. "not muted" again, which is not to open the others
     for (const Change &follower : followers) {
@@ -287,6 +317,12 @@ void Engine::set(const ParamId &id, double value, int origin, qint64 edit)
         changes.insert(changes.end(), more.begin(), more.end());
     }
     reportEdit(changes, origin, edit);
+}
+
+void Engine::hold(const ParamId &id, double value, int origin, qint64 edit)
+{
+    if (!mixer_.layout().pairs.empty() && mixer_.get(id))
+        rememberGesture(id, limited(id.kind, value), origin, edit);
 }
 
 void Engine::setCell(Row row, int ch, int outCh, double gain, int origin, qint64 edit)
@@ -309,7 +345,7 @@ void Engine::reportEdit(const std::vector<Change> &changes, int origin, qint64 e
     showHistory();
 }
 
-// Not if the gesture has moved the control before, and it is no longer there.
+// Not if the gesture has held or moved the control before, and it is not there now.
 bool Engine::mayMoveGroups(const ParamId &id, int origin, qint64 edit) const
 {
     return std::none_of(gestures_.begin(), gestures_.end(), [&](const Gesture &g) {
@@ -320,16 +356,25 @@ bool Engine::mayMoveGroups(const ParamId &id, int origin, qint64 edit) const
 
 // Nothing else forgets a gesture, not even adoption or a new layout: the hand may
 // still be on the control, and that has moved.
-void Engine::rememberGesture(const ParamId &id, int origin, qint64 edit)
+void Engine::rememberGesture(const ParamId &id, double value, int origin, qint64 edit)
 {
     if (edit == 0)
         return;
     std::erase_if(gestures_, [&](const Gesture &g) {
         return g.origin == origin && g.edit == edit && g.id == id;
     });
-    if (gestures_.size() == kMaxGestures)
-        gestures_.erase(gestures_.begin());
-    gestures_.push_back({ origin, edit, id, *mixer_.get(id) });
+    gestures_.push_back({ origin, edit, id, value });
+    if (gestures_.size() <= kMaxGestures)
+        return;
+    // The oldest of the origin that has the most, so that nobody pushes out what
+    // another still holds.
+    std::map<int, int> counts;
+    for (const Gesture &g : gestures_)
+        ++counts[g.origin];
+    gestures_.erase(std::max_element(gestures_.begin(), gestures_.end(),
+                                     [&](const Gesture &a, const Gesture &b) {
+                                         return counts[a.origin] < counts[b.origin];
+                                     }));
 }
 
 void Engine::showHistory()
@@ -390,19 +435,20 @@ std::array<SnapshotInfo, Snapshots::kSlots> Engine::snapshots() const
     return snapshots_.infos(speedKey(speed_));
 }
 
-void Engine::storeSnapshot(int slot)
+bool Engine::storeSnapshot(int slot)
 {
     if (!haveMix_ || !snapshots_.store(slot, speedKey(speed_), toJson(mixer_, isMixControl)))
-        return;
+        return false;
     scheduleSave();
     emit snapshotsChanged();
+    return true;
 }
 
-void Engine::recallSnapshot(int slot)
+bool Engine::recallSnapshot(int slot)
 {
     const std::optional<QJsonObject> mix = snapshots_.mix(slot, speedKey(speed_));
     if (!haveMix_ || !mix)
-        return;
+        return false;
     Mixer wanted(mixer_.layout());
     restore(wanted, *mix);
     std::vector<Change> values = wanted.all();
@@ -413,6 +459,7 @@ void Engine::recallSnapshot(int slot)
     reportEdit(store(std::move(values)), 0, --recalls_);
     snapshots_.setActive(slot);
     emit snapshotsChanged();
+    return true;
 }
 
 void Engine::renameSnapshot(int slot, const QString &name)
@@ -477,22 +524,7 @@ void Engine::report(const std::vector<Change> &changes, int origin)
 
 Roles Engine::rolesHere() const
 {
-    const Layout &layout = mixer_.layout();
-    const auto pairOf = [&](const QString &role) {
-        for (size_t pair = 0; pair < layout.pairs.size(); ++pair)
-            if (roles_[role].toString() == channelKey(Row::Output, layout.outputs[2 * pair]))
-                return int(pair);
-        return -1;
-    };
-    Roles roles{ .main = pairOf(QStringLiteral("main")) };
-    if (!noSpeakerB_)
-        roles.speakerB = pairOf(kSpeakerBRole);
-    for (size_t i = 0; i < roles.phones.size(); ++i)
-        roles.phones[i] = pairOf(QLatin1String(kRoleNames[size_t(Role::Phones1) + i]));
-    for (size_t ch = 0; ch < layout.inputs.size(); ++ch)
-        if (roles_[kTalkInput].toString() == channelKey(Row::Input, layout.inputs[ch]))
-            roles.talkInput = int(ch);
-    return roles;
+    return rolesIn(mixer_.layout(), roles_, noSpeakerB_);
 }
 
 void Engine::setRole(int pair, Role role)
@@ -532,6 +564,8 @@ void Engine::setTalkInput(int input)
 
 void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
 {
+    const Roles before = mixer_.roles();
+    const QJsonObject speedsBefore = speeds_;
     // What adoption did to the role is out of date once the user decides.
     if (setsSpeakerB || roles.value(kSpeakerBRole) != roles_.value(kSpeakerBRole)) {
         noSpeakerB_ = false;
@@ -543,8 +577,36 @@ void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
     }
     if (sync_ == Sync::AdoptKeeping)
         sync_ = Sync::Adopt; // as in report
-    roles_ = roles;
+    const QJsonObject rolesBefore = std::exchange(roles_, roles);
     mixer_.setRoles(rolesHere());
+
+    for (Speed speed : { Speed::Single, Speed::Double, Speed::Quad }) {
+        const std::optional<Layout> layout = layoutFor(card_.type(), speed, expansion_);
+        QJsonObject mix = speeds_.value(speedKey(speed)).toObject();
+        if (!layout || mix[pathOf({ Kind::Dim })].toDouble() < 0.5)
+            continue;
+        Mixer saved(*layout);
+        restore(saved, mix);
+        saved.set({ Kind::DimLevel }, *mixer_.get({ Kind::DimLevel }));
+        const auto rolesWith = [&](const QJsonObject &named, const QJsonObject &speeds) {
+            return rolesIn(*layout, named, speeds[speedKey(speed)][kNoSpeakerB].toDouble() != 0.0);
+        };
+        const std::vector<Change> levels =
+            dimmedLevels(saved, rolesWith(rolesBefore, speedsBefore), rolesWith(roles_, speeds_));
+        for (const Change &level : levels)
+            mix[pathOf(level.id)] = level.value;
+        if (!levels.empty())
+            speeds_[speedKey(speed)] = mix;
+    }
+    if (mixer_.get({ Kind::Dim }) == 1.0 || mixer_.get({ Kind::Talkback }) == 1.0) {
+        const std::vector<Change> levels = store(dimmedLevels(mixer_, before, mixer_.roles()));
+        if (!levels.empty()) {
+            history_.clear();
+            balance_.clear();
+            report(levels, 0);
+            showHistory();
+        }
+    }
     flushTimer_.start(0);
     scheduleSave();
     emit rolesChanged();
@@ -584,36 +646,12 @@ void Engine::setName(Row row, int ch, const QString &name, int origin)
     emit nameChanged(row, ch, this->name(row, ch), origin);
 }
 
-void Engine::readFromCard()
-{
-    if (!cardPresent_)
-        return;
-    lookForOtherMixer();
-    const bool talkback = mixer_.get({ Kind::Talkback }) == 1.0;
-    prepareAdoption();
-    sync_ = Sync::Adopt;
-    const bool adopted = syncWithCard();
-    if (adopted || otherMixerRuns_)
-        showOtherMixer();
-    if (adopted)
-        emit reset();
-    else if (talkback)
-        emit changed({ { { Kind::Talkback }, 0.0 } }, 0);
-}
-
 // If another mixer has changed something, what we would send could be louder than
 // what the card plays.
 bool Engine::knowsTheCard() const
 {
     return cardPresent_ && sync_ == Sync::Done && !otherMixerRuns_ && !unchecked_
         && !changed_.contains(speed_);
-}
-
-void Engine::prepareAdoption()
-{
-    mixer_.set({ Kind::Talkback }, 0.0);
-    if (knowsTheCard())
-        flush();
 }
 
 QStringList Engine::warnings() const
@@ -698,7 +736,9 @@ void Engine::changeSpeed(bool gainsLost)
     }
     bool keepSwitches = false;
     if (!mayRestore || !hasSavedMix()) {
-        prepareAdoption();
+        mixer_.set({ Kind::Talkback }, 0.0);
+        if (knowsTheCard())
+            flush();
         // Unless something could not be written
         keepSwitches = knowsTheCard() && writer_.holds(mixer_.gains());
     }
@@ -708,6 +748,31 @@ void Engine::changeSpeed(bool gainsLost)
         keepPrevious_ = true; // the mix that is not restored now
     // What is silenced must be in the file, or it could be lost.
     enterSpeed(mayRestore, mayRestore && hadMix && !dirty_ && !otherMixerRuns_, keepSwitches);
+}
+
+double Engine::lastOutputLevel(const Mixer &previous, const std::string &id) const
+{
+    const auto find = [&](const Layout &layout) -> std::optional<ParamId> {
+        for (size_t ch = 0; ch < layout.outputs.size(); ++ch)
+            if (layout.outputs[ch].id == id)
+                return ParamId{ Kind::OutputLevel, Row::Output, int(ch) };
+        return std::nullopt;
+    };
+    if (const auto here = find(previous.layout()))
+        return *previous.get(*here);
+    double lowest = 1.0; // if the speeds do not agree
+    for (Speed speed : { Speed::Single, Speed::Double, Speed::Quad }) {
+        const QJsonValue mix = speeds_.value(speedKey(speed));
+        const std::optional<Layout> layout = layoutFor(card_.type(), speed, expansion_);
+        const auto there = layout && mix.isObject() ? find(*layout) : std::nullopt;
+        if (!there)
+            continue;
+        const double level = limited(there->kind, mix[pathOf(*there)].toDouble(1.0));
+        if (speed == speed_)
+            return level;
+        lowest = std::min(lowest, level);
+    }
+    return lowest;
 }
 
 bool Engine::hasSavedMix() const
@@ -743,14 +808,11 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches)
     groupsHere_ = groups_.in(mixer_.layout());
     forgetHistory();
     snapshots_.setActive(-1); // the new mix does not come from it
-    if (keepSwitches) {
-        const std::vector<Channel> &before = previous.layout().outputs, &now = mixer_.layout().outputs;
-        for (int pair : { previous.roles().main, previous.roles().speakerB })
-            for (int out = 2 * pair; pair >= 0 && out < 2 * pair + 2; ++out)
-                for (int ch = 0; ch < int(now.size()); ++ch)
-                    if (now[size_t(ch)].id == before[size_t(out)].id)
-                        mixer_.set({ Kind::OutputLevel, Row::Output, ch },
-                                   *previous.get({ Kind::OutputLevel, Row::Output, out }));
+    if (!haveMix_) { // the card's gains are made with these
+        const std::vector<Channel> outputs = mixer_.layout().outputs;
+        for (size_t ch = 0; ch < outputs.size(); ++ch)
+            mixer_.set({ Kind::OutputLevel, Row::Output, int(ch) }, lastOutputLevel(previous, outputs[ch].id));
+        mixer_.takeSends(previous);
     }
     onlySilence_ = keepsSavedMix_ = false;
     rest_ = haveMix_ && silenceRest ? crosspointsOutside(card_.type(), mixer_) : std::vector<GainWrite>();
@@ -782,7 +844,7 @@ std::optional<Engine::CardGains> Engine::readGains(bool keepSwitches)
     if (keepSwitches)
         card.mixer.adoptKeepingSwitches(read);
     else
-        card.mixer.adopt(read);
+        card.mixer.adoptKeepingOutputs(read);
     return complete ? std::optional(std::move(card)) : std::nullopt;
 }
 
@@ -804,8 +866,6 @@ bool Engine::syncWithCard()
     if (!cardPresent_ || mixer_.layout().pairs.empty())
         return false;
     const bool adopt = sync_ != Sync::Restore;
-    if (adopt)
-        rest_.clear();
     std::optional<CardGains> card = readGains(sync_ == Sync::AdoptKeeping);
     const std::optional<std::vector<GainWrite>> rest = readRest();
     if (!card || !rest) {
@@ -833,15 +893,13 @@ bool Engine::syncWithCard()
         noSpeakerB_ |= card->mixer.roles().speakerB != mixer_.roles().speakerB;
         mixer_ = std::move(card->mixer);
         forgetHistory();
-        snapshots_.setModified();
         // After a reboot the card is silent, so this must be in the file by then.
-        // But silence is no mix worth keeping, and a saved one is replaced only
-        // if the user asked for that.
-        const bool isFirst = !haveMix_ && !speeds_.contains(speedKey(speed_));
+        // But silence is no mix worth keeping, and a saved one is not replaced.
+        const bool isFirst = !speeds_.contains(speedKey(speed_));
         onlySilence_ = isFirst
             && std::all_of(atCard.begin(), atCard.end(), [](const GainWrite &g) { return g.value == 0; });
-        keepsSavedMix_ = !haveMix_ && !isFirst;
-        if (haveMix_ || (isFirst && !onlySilence_))
+        keepsSavedMix_ = !isFirst;
+        if (isFirst && !onlySilence_)
             scheduleSave();
         haveMix_ = true;
     } else {
