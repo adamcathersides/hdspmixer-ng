@@ -24,6 +24,10 @@ public:
     int flush(const std::vector<GainWrite> &wanted);
     // Whether the card is known to hold these. False after a failed write.
     bool holds(const std::vector<GainWrite> &wanted) const;
+    // Whether this could be what we left at the card, give or take a rounding.
+    // seen is what the mixer makes of the value: for a tied crosspoint, that is
+    // what was seeded. Unknown ones may hold anything.
+    bool expects(const GainWrite &atCard, int seen) const;
 
 private:
     // The known value of a crosspoint, or null if no card has it.

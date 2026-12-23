@@ -59,20 +59,40 @@ struct TestCard : SimCard {
 
 // One card and config directory; the engine can be restarted.
 struct Rig {
+    static constexpr int kLookMs = 30;
     QTemporaryDir dir;
     TestCard card;
     Store store{ dir.path() };
     bool otherMixer = false;
+    std::function<void()> onLook; // called when the engine looks for it
     std::unique_ptr<Engine> engine;
 
     Engine &start()
     {
         stop();
         card.writes.clear();
-        engine = std::make_unique<Engine>(card, store, [this] { return otherMixer; });
+        engine = std::make_unique<Engine>(card, store, [this] {
+            if (onLook)
+                std::exchange(onLook, nullptr)();
+            return otherMixer;
+        }, kLookMs);
         engine->start();
         settle();
         return *engine;
+    }
+    // Starts or ends the old mixer; returns once the engine must have noticed.
+    void setOtherMixer(bool running)
+    {
+        otherMixer = running;
+        QTest::qWait(4 * kLookMs);
+    }
+    // Whether every fader shows what the card holds.
+    bool showsTheCard()
+    {
+        for (const GainWrite &g : engine->mixer().gains())
+            if (std::abs(card.gain(g.src, g.dst) - g.value) > 1)
+                return false;
+        return true;
     }
     void stop() { engine.reset(); } // saves what is pending
     static void settle() { QCoreApplication::processEvents(); }
@@ -119,6 +139,11 @@ bool sameState(const Mixer &a, const Mixer &b)
         return l.id == r.id && l.value == r.value;
     });
 }
+
+const QString kRunning = "The old hdspmixer is also running. Close it so the two don't "
+                         "overwrite each other.";
+const QString kChanged = "The old hdspmixer has changed levels on the card. Press \"Read from "
+                         "card\" to show them.";
 
 } // namespace
 
@@ -420,6 +445,276 @@ private slots:
         QCOMPARE(reset.count(), 0);
         QVERIFY(sameState(e.mixer(), before));
         QCOMPARE(rig.card.writes.size(), size_t(0));
+    }
+
+    // --- What the old mixer leaves behind
+
+    void otherMixerChangedLevels()
+    {
+        Rig rig;
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        rig.card.poke(0, 0, 9999);
+        const Mixer before = e.mixer();
+        QSignalSpy reset(&e, &Engine::reset);
+        QTest::qWait(100);
+        QCOMPARE(e.warnings(), QStringList(kRunning));
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList(kChanged));
+        QTest::qWait(100); // it stays
+        QCOMPARE(e.warnings(), QStringList(kChanged));
+        QVERIFY(sameState(e.mixer(), before));
+        QCOMPARE(reset.count(), 0);
+
+        e.readFromCard();
+        QCOMPARE(e.warnings(), QStringList());
+        QVERIFY(rig.showsTheCard());
+        QTest::qWait(100);
+        QCOMPARE(e.warnings(), QStringList());
+        QCOMPARE(rig.card.gain(0, 0), 9999);
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    // Nor is there a warning about what rounding or the model's limit hide.
+    void otherMixerChangedNothing()
+    {
+        Rig rig;
+        for (const auto &[src, left, right] : { std::tuple(5, 65535, 65535), std::tuple(6, 65535, 40000),
+                                                std::tuple(7, 12345, 23456), std::tuple(8, 1, 3) }) {
+            rig.card.poke(src, 0, left);
+            rig.card.poke(src, 1, right);
+        }
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        e.set(level(1), 1.234, 0);
+        e.set({ Kind::SendPan, Row::Input, 1, 0 }, 0.321, 0);
+        rig.settle();
+        const int attempts = rig.card.attempts;
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList());
+        QCOMPARE(rig.card.attempts, attempts);
+    }
+
+    // The faders cannot show it, but it is louder than what we have set.
+    void otherMixerWentOverTheLimit()
+    {
+        Rig rig;
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        e.set(level(0), 2.0, 0);
+        e.set({ Kind::SendPan, Row::Input, 0, 0 }, 0.5, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(0, 0), 32768);
+        rig.card.poke(0, 0, 65535);
+        rig.card.poke(0, 1, 65535);
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList(kChanged));
+        e.readFromCard();
+        rig.card.writes.clear();
+        QTest::qWait(100);
+        QCOMPARE(e.warnings(), QStringList());
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+    }
+
+    void levelsAgreeAgain()
+    {
+        Rig rig;
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        const int before = rig.card.gain(3, 4);
+        rig.card.poke(3, 4, 9999);
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList(kChanged));
+        rig.card.poke(3, 4, before);
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings(), QStringList(), 1000);
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    // An edit that is not at the card yet is no change by somebody else.
+    void ownEditWhileTheOtherMixerCloses_data()
+    {
+        QTest::addColumn<bool>("changed");
+        QTest::newRow("unchanged") << false;
+        QTest::newRow("changed") << true;
+    }
+    void ownEditWhileTheOtherMixerCloses()
+    {
+        QFETCH(bool, changed);
+        Rig rig;
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        if (changed)
+            rig.card.poke(3, 4, 9999);
+        bool pending = false;
+        rig.onLook = [&] {
+            e.set(level(0), 0.4, 0);
+            pending = rig.card.attempts == 0; // so the comparison comes before the write
+            rig.otherMixer = false;
+        };
+        QTest::qWait(150);
+        QVERIFY(pending);
+        QCOMPARE(e.warnings(), changed ? QStringList(kChanged) : QStringList());
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.4));
+        QCOMPARE(rig.card.writes.size(), size_t(1));
+    }
+
+    void failedWriteWhileTheOtherMixerCloses()
+    {
+        Rig rig;
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        rig.card.failWrites(true);
+        e.set(level(0), 0.4, 0);
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings().size(), 1);
+        QVERIFY(e.warnings()[0].contains("does not accept"));
+        rig.card.failWrites(false);
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings(), QStringList(), 3000);
+        QVERIFY(rig.showsTheCard());
+    }
+
+    void cannotReadWhenTheOtherMixerCloses_data() { ownEditWhileTheOtherMixerCloses_data(); }
+    void cannotReadWhenTheOtherMixerCloses()
+    {
+        QFETCH(bool, changed);
+        Rig rig;
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        if (changed)
+            rig.card.poke(3, 4, 9999);
+        rig.card.failSource = 40; // not the first one that is read
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList(kRunning));
+        rig.card.failSource = -1;
+        QTRY_COMPARE_WITH_TIMEOUT(e.warnings(), changed ? QStringList(kChanged) : QStringList(), 1000);
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    void otherMixerComesBack()
+    {
+        Rig rig;
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        rig.card.poke(3, 4, 9999);
+        rig.setOtherMixer(false);
+        rig.setOtherMixer(true);
+        QCOMPARE(e.warnings(), QStringList({ kRunning, kChanged }));
+        rig.setOtherMixer(false);
+        rig.card.failReads = true;
+        rig.setOtherMixer(true);
+        QCOMPARE(e.warnings(), QStringList({ kRunning, kChanged }));
+        rig.card.failReads = false;
+        e.readFromCard();
+        QCOMPARE(e.warnings(), QStringList(kRunning));
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList());
+
+        rig.setOtherMixer(true);
+        rig.card.poke(3, 4, 7777);
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList(kChanged));
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    // The saved mix of either rate is not what the card plays, and nobody has
+    // decided against that. So each rate takes over what is there.
+    void rateChangesAfterTheOtherMixer_data()
+    {
+        QTest::addColumn<int>("when");
+        QTest::newRow("warning is shown") << 0;
+        QTest::newRow("not noticed yet") << 1;
+        QTest::newRow("card could not be read") << 2;
+    }
+    void rateChangesAfterTheOtherMixer()
+    {
+        QFETCH(int, when);
+        Rig rig;
+        Engine &e = rig.start();
+        rig.card.setSpeed(Speed::Double);
+        e.set(level(3), 0.123, 0);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        e.set(level(0), 0.4, 0);
+        rig.settle();
+        rig.setOtherMixer(true);
+        rig.card.poke(0, 0, 9999);
+        if (when == 1) {
+            rig.otherMixer = false;
+        } else {
+            rig.card.failReads = when == 2;
+            rig.setOtherMixer(false);
+            QCOMPARE(e.warnings(), QStringList(when == 2 ? kRunning : kChanged));
+            rig.card.failReads = false;
+        }
+        rig.card.attempts = 0;
+        for (const Speed speed : { Speed::Double, Speed::Single }) {
+            rig.card.setSpeed(speed);
+            QTest::qWait(150);
+            QCOMPARE(rig.card.attempts, 0);
+            QVERIFY(rig.showsTheCard());
+            QCOMPARE(e.warnings(), QStringList());
+        }
+        QCOMPARE(rig.card.gain(0, 0), 9999);
+
+        // Both mixes are kept aside.
+        rig.stop();
+        QByteArray kept;
+        for (const QString &name : QDir(rig.dir.path()).entryList({ "*.prev*" }))
+            kept += Rig::read(rig.dir.filePath(name));
+        QVERIFY(kept.contains("0.123"));
+        QVERIFY(kept.contains("0.4"));
+
+        // From then on each rate has its mix again.
+        rig.start();
+        rig.engine->set(level(0), 0.7, 0);
+        rig.settle();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        rig.engine->set(level(0), 0.2, 0);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(rig.engine->mixer().get(level(0)), std::optional(0.7));
+        QVERIFY(rig.showsTheCard());
+    }
+
+    // A card that comes back has lost its gains, so there is nothing to take over.
+    void lostAfterTheOtherMixer_data()
+    {
+        QTest::addColumn<bool>("otherSpeed");
+        QTest::newRow("same rate") << false;
+        QTest::newRow("another rate") << true;
+    }
+    void lostAfterTheOtherMixer()
+    {
+        QFETCH(bool, otherSpeed);
+        Rig rig;
+        Engine &e = rig.start();
+        rig.card.setSpeed(Speed::Double);
+        e.set(level(3), 0.6, 0);
+        rig.settle();
+        rig.card.setSpeed(Speed::Single);
+        e.set(level(3), 0.5, 0);
+        rig.settle();
+        rig.setOtherMixer(true);
+        rig.card.poke(0, 0, 9999);
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList(kChanged));
+        rig.card.setPresent(false);
+        QCOMPARE(e.warnings(), QStringList());
+        rig.setOtherMixer(true); // in the meantime
+        QCOMPARE(e.warnings(), QStringList(kRunning));
+        rig.setOtherMixer(false);
+        QCOMPARE(e.warnings(), QStringList());
+        if (otherSpeed) {
+            const QSignalBlocker quiet(rig.card);
+            rig.card.setSpeed(Speed::Double);
+        }
+        rig.card.setPresent(true);
+        QTest::qWait(150);
+        QCOMPARE(e.mixer().get(level(3)), std::optional(otherSpeed ? 0.6 : 0.5));
+        QVERIFY(rig.showsTheCard());
+        QCOMPARE(e.warnings(), QStringList());
     }
 
     // Reading takes over what is audible, so nothing may be written.

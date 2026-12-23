@@ -35,7 +35,8 @@ public:
                     { .unit = {}, // no systemd
                       .programs = { dir_.filePath(QStringLiteral("service")) },
                       .arguments = { QStringLiteral("--card"), QStringLiteral("sim") },
-                      .logFile = dir_.filePath(QStringLiteral("service.log")) },
+                      .logFile = dir_.filePath(QStringLiteral("service.log")),
+                      .stopCommand = QStringLiteral("hdspmixerd --stop") },
                     { .graceMs = 50, .answerMs = 700 })
     {
         MixerForeign::instance = &client_;
@@ -89,6 +90,8 @@ public:
         file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     }
     Q_INVOKABLE void setOtherMixer(bool running) { otherMixer_ = running; }
+    // As the old mixer would.
+    Q_INVOKABLE void poke(int src, int dst, int value) { card_->writeGain(src, dst, value); }
     // How often a gain at the card was set.
     Q_INVOKABLE int cardWrites() const { return sim_->writeCount(); }
     // As a program that starts now would find it.

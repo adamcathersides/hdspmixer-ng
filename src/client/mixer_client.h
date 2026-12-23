@@ -44,6 +44,9 @@ class MixerClient : public QObject {
     // The output pair whose submix the inputs and playbacks show, from 0.
     // Limited to those there are.
     Q_PROPERTY(int selectedPair READ selectedPair WRITE setSelectedPair NOTIFY selectedPairChanged)
+    // What it was last set to, there or not. When the layout changes, selectedPair
+    // comes back to this if it can.
+    Q_PROPERTY(int chosenPair READ chosenPair NOTIFY chosenPairChanged)
     Q_PROPERTY(QStringList pairNames READ pairNames NOTIFY pairNamesChanged)
     Q_PROPERTY(bool metersWanted READ metersWanted WRITE setMetersWanted NOTIFY metersWantedChanged)
     // Whether mute and solo buttons have any effect; "/master/mute" and
@@ -74,8 +77,11 @@ public:
     bool reached() const { return reached_; }
     // Tries to connect now, instead of at the next regular attempt.
     void tryNow();
+    // For messages: what to type to stop a service that is of no use.
+    void setStopCommand(const QString &command) { stopCommand_ = command; }
     int selectedPair() const { return selectedPair_; }
     void setSelectedPair(int);
+    int chosenPair() const { return chosenPair_; }
     QStringList pairNames() const { return pairNames_; }
     bool metersWanted() const { return metersWanted_; }
     void setMetersWanted(bool);
@@ -125,6 +131,7 @@ signals:
     void warningsChanged();
     void lastErrorChanged();
     void selectedPairChanged();
+    void chosenPairChanged();
     void pairNamesChanged();
     void metersWantedChanged();
     void muteMasterChanged();
@@ -177,6 +184,7 @@ private:
     FrameReader reader_;
     QTimer reconnectTimer_, sendTimer_, errorTimer_;
     QString lastError_;
+    QString stopCommand_ = QStringLiteral("hdspmixerd --stop");
 
     bool reached_ = false;
     bool connected_ = false;
@@ -184,7 +192,7 @@ private:
     std::optional<CardInfo> card_; // of the layout; none before the first state
     QString cardName_, sampleSpeed_;
     QStringList warnings_, pairNames_;
-    int selectedPair_ = 0;
+    int selectedPair_ = 0, chosenPair_ = 0;
     bool metersWanted_ = false;
     bool muteMaster_ = true, soloMaster_ = true;
     int muteCount_ = 0, soloCount_ = 0;

@@ -69,10 +69,10 @@ Store::Store(QString dir)
 {
 }
 
-QString Store::defaultDir()
+QString Store::defaultDir(bool simulated)
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-        + QLatin1String("/hdspmixer-ng");
+        + QLatin1String(simulated ? "/hdspmixer-ng-sim" : "/hdspmixer-ng");
 }
 
 QString Store::path(const QString &cardIdentity) const

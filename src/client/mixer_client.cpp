@@ -11,8 +11,6 @@ namespace {
 
 constexpr int kReconnectMs = 500;
 constexpr int kErrorMs = 10000; // long enough to read it
-// Works whoever started it. systemd does not start it again after this.
-constexpr QLatin1String kStop("pkill -x hdspmixerd");
 constexpr std::array kRows{ Row::Input, Row::Playback, Row::Output };
 
 // Both strips' links are one control.
@@ -219,7 +217,7 @@ void MixerClient::onReadyRead()
     qWarning("A message from the mixer service cannot be understood. Connecting again.");
     setLastError(tr("The mixer service says something that this window does not understand. "
                     "If this stays, stop the service with “%1” in a terminal, then start it "
-                    "again from here.").arg(kStop));
+                    "again from here.").arg(stopCommand_));
     socket_.abort();
 }
 
@@ -308,7 +306,7 @@ void MixerClient::apply(const State &state, qint64 ack)
 
     const int pairs = int(state.layout.pairs.size());
     // Without pairs it is kept, for when the card is back.
-    const int pair = pairs > 0 ? std::min(selectedPair_, pairs - 1) : selectedPair_;
+    const int pair = pairs > 0 ? std::min(chosenPair_, pairs - 1) : selectedPair_;
     const bool pairChanged = std::exchange(selectedPair_, pair) != pair;
 
     for (Row row : kRows) {
@@ -400,7 +398,7 @@ void MixerClient::apply(const Error &error)
     QString text = error.text;
     if (error.version && *error.version < kProtocolVersion)
         text = tr("An older mixer service is running than this window needs. Stop it with “%1” "
-                  "in a terminal, then start the new one from here.").arg(kStop);
+                  "in a terminal, then start the new one from here.").arg(stopCommand_);
     else if (error.version && *error.version > kProtocolVersion)
         text = tr("A newer mixer service is running than this window can use. "
                   "Close the window and start the newer hdspmixer-ng.");
@@ -495,7 +493,11 @@ void MixerClient::setSelectedPair(int pair)
     const int pairs = int(mixer_.layout().pairs.size());
     if (pairs == 0)
         return;
-    pair = std::clamp(pair, 0, pairs - 1);
+    pair = std::max(pair, 0);
+    const bool isNew = std::exchange(chosenPair_, pair) != pair;
+    pair = std::min(pair, pairs - 1);
+    if (isNew)
+        emit chosenPairChanged();
     if (std::exchange(selectedPair_, pair) == pair)
         return;
     for (Row row : kRows)

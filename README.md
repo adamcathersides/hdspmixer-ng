@@ -50,7 +50,8 @@ time, it takes over the levels that the card has, so nothing changes until you
 move something. Later, it brings back your saved mix.
 
 Close the old `hdspmixer` first. Both change the same levels, and the window
-reminds you while both are running.
+reminds you while both are running. If the old one has changed levels in the
+meantime, the window says so; "Read from card" then shows them.
 
 To look around without a card, or without touching yours:
 
@@ -69,9 +70,12 @@ service stops; you only cannot change them.
 | | Installed | From the build directory |
 |---|---|---|
 | Start | by opening the window, or `systemctl --user start hdspmixerd` | by opening the window |
-| Stop | `systemctl --user stop hdspmixerd` | `pkill -x hdspmixerd` |
+| Stop | `systemctl --user stop hdspmixerd` | `build/hdspmixerd --stop` |
 | Start at every login | `systemctl --user enable hdspmixerd` | |
 | Messages | `journalctl --user -u hdspmixerd` | `~/.local/state/hdspmixer-ng/hdspmixerd.log` |
+
+`hdspmixerd --stop` stops the service for the real card, whoever started it. With
+`--sim` it stops the one for the simulated card instead.
 
 After an update, stop the service and open the window again.
 

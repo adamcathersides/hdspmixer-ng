@@ -48,6 +48,7 @@ add_library(service STATIC
     src/service/log_file.cpp
     src/service/server.cpp
     src/service/service.cpp
+    src/service/stop.cpp
     src/service/store.cpp
 )
 target_link_libraries(service PUBLIC core card ipc Qt6::Core Qt6::Network)

@@ -2,6 +2,7 @@
 #include "card/gain_writer.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 namespace hdsp {
@@ -82,6 +83,14 @@ bool GainWriter::holds(const std::vector<GainWrite> &wanted) const
         const int *value = known(g.src, g.dst);
         return !value || *value == g.value;
     });
+}
+
+bool GainWriter::expects(const GainWrite &atCard, int seen) const
+{
+    const int *value = known(atCard.src, atCard.dst);
+    if (!value || *value == kUnknown || std::abs(*value - atCard.value) <= 1)
+        return true;
+    return tied_[value - known_.data()] != kNone && std::abs(*value - seen) <= 1;
 }
 
 } // namespace hdsp

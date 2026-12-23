@@ -6,6 +6,7 @@
 #include "service/log_file.h"
 #include "service/server.h"
 #include "service/service.h"
+#include "service/stop.h"
 #include "service/store.h"
 
 #include <QCommandLineParser>
@@ -62,16 +63,24 @@ int main(int argc, char *argv[])
     const QCommandLineOption cardOption(
         QStringLiteral("card"), QStringLiteral("The real card (alsa) or a simulated one (sim)."),
         QStringLiteral("alsa|sim"), QStringLiteral("alsa"));
+    const QCommandLineOption simOption(
+        QStringLiteral("sim"), QStringLiteral("The same as --card sim."));
     const QCommandLineOption socketOption(
-        QStringLiteral("socket"), QStringLiteral("Socket for clients."), QStringLiteral("path"),
-        defaultSocketPath());
+        QStringLiteral("socket"),
+        QStringLiteral("Socket for clients. The simulated card has another one."),
+        QStringLiteral("path"));
     const QCommandLineOption configOption(
-        QStringLiteral("config"), QStringLiteral("Directory for saved mixes."),
-        QStringLiteral("dir"), Store::defaultDir());
+        QStringLiteral("config"),
+        QStringLiteral("Directory for saved mixes. The simulated card has another one."),
+        QStringLiteral("dir"));
+    const QCommandLineOption stopOption(
+        QStringLiteral("stop"),
+        QStringLiteral("Stop the service that is running: the one for the real card, or that of "
+                       "--sim or --socket."));
     const QCommandLineOption logOption(
         QStringLiteral("log"), QStringLiteral("File for messages, instead of standard error."),
         QStringLiteral("file"));
-    parser.addOptions({ cardOption, socketOption, configOption, logOption });
+    parser.addOptions({ cardOption, simOption, socketOption, configOption, logOption, stopOption });
     parser.process(app);
 
     const auto fail = [](const QString &reason) {
@@ -85,10 +94,20 @@ int main(int argc, char *argv[])
     const QString cardKind = parser.value(cardOption);
     if (cardKind != QLatin1String("alsa") && cardKind != QLatin1String("sim"))
         return fail(QStringLiteral("Unknown card \"%1\". Use alsa or sim.").arg(cardKind));
+    if (parser.isSet(simOption) && parser.isSet(cardOption) && cardKind != QLatin1String("sim"))
+        return fail(QStringLiteral("Either --sim or --card %1.").arg(cardKind));
+    const bool simulated = parser.isSet(simOption) || cardKind == QLatin1String("sim");
+    const QString socketPath = parser.isSet(socketOption)
+        ? QFileInfo(parser.value(socketOption)).absoluteFilePath()
+        : defaultSocketPath(simulated);
+    QString error;
+    if (parser.isSet(stopOption)) {
+        const bool stopped = stopService(socketPath, &error);
+        log(error);
+        return stopped ? 0 : kExitFailed;
+    }
 
     // Before the card: two services must never write to it.
-    const QString socketPath = QFileInfo(parser.value(socketOption)).absoluteFilePath();
-    QString error;
     SocketClaim claim;
     switch (claim.claim(socketPath, &error)) {
     case SocketClaim::Ok: break;
@@ -106,8 +125,8 @@ int main(int argc, char *argv[])
             log(QStringLiteral("Cannot write the log %1.").arg(path));
     }
 
-    const bool simulated = cardKind == QLatin1String("sim");
-    const QString configDir = parser.value(configOption);
+    const QString configDir =
+        parser.isSet(configOption) ? parser.value(configOption) : Store::defaultDir(simulated);
     Service service(
         [simulated](QString *reason) -> std::unique_ptr<CardBackend> {
             if (simulated)

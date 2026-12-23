@@ -8,10 +8,12 @@
 #include "service/service.h"
 #include "service/store.h"
 
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -1065,6 +1067,88 @@ private slots:
         QFile saved(Store(service.configDir).path("sim-9652"));
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QVERIFY(saved.readAll().contains("Vox"));
+    }
+
+    // --- hdspmixerd --stop. It gets a socket of ours each time.
+
+    void stop()
+    {
+        QTemporaryDir dir, otherDir;
+        Daemon service(dir), other(otherDir);
+        service.start();
+        other.start();
+        QTRY_VERIFY(QFile::exists(service.socketPath) && QFile::exists(other.socketPath));
+        TestClient a(service.socketPath);
+        a.hello();
+        a.send("{'t':'name','row':'input','ch':1,'v':'Vox'}");
+        a.pending();
+
+        QProcess stop;
+        stop.start(HDSPMIXERD_PATH, { "--stop", "--socket", service.socketPath });
+        // Our own process has to be waited for before it is gone.
+        QVERIFY(service.finished());
+        QVERIFY(stop.waitForFinished(6000));
+        QCOMPARE(stop.exitCode(), 0);
+        QCOMPARE(service.process.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(service.process.exitCode(), 0);
+        QVERIFY(!QFile::exists(service.socketPath));
+        QVERIFY(QTest::qWaitFor([&] { return !a.connected(); }));
+        QFile saved(Store(service.configDir).path("sim-9652"));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QVERIFY(saved.readAll().contains("Vox"));
+        QCOMPARE(other.process.state(), QProcess::Running);
+
+        // Again: there is nothing to do, and it says so.
+        stop.start(HDSPMIXERD_PATH, { "--stop", "--socket", service.socketPath });
+        QVERIFY(stop.waitForFinished(6000));
+        QCOMPARE(stop.exitCode(), 0);
+        QVERIFY(stop.readAllStandardError().contains("No mixer service"));
+    }
+
+    // Whatever else listens there is not ours to stop.
+    void stopLeavesOtherProgramsAlone()
+    {
+        QTemporaryDir dir;
+        QLocalServer server; // this very program
+        QVERIFY(server.listen(dir.filePath("s.sock")));
+        QProcess stop;
+        stop.start(HDSPMIXERD_PATH, { "--stop", "--socket", dir.filePath("s.sock") });
+        QVERIFY(stop.waitForFinished(6000));
+        QCOMPARE(stop.exitCode(), 1);
+        QVERIFY(stop.readAllStandardError().contains("not a mixer service"));
+    }
+
+    void simulationHasItsOwnPlaces()
+    {
+        QTemporaryDir dir;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        for (const char *name : { "run", "config" })
+            QVERIFY(QDir(dir.path()).mkdir(name));
+        QFile::setPermissions(dir.filePath("run"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        environment.insert("XDG_RUNTIME_DIR", dir.filePath("run"));
+        environment.insert("XDG_CONFIG_HOME", dir.filePath("config"));
+        QProcess sim, usual, stop;
+        for (QProcess *process : { &sim, &usual, &stop })
+            process->setProcessEnvironment(environment);
+        const QString simSocket = dir.filePath("run/hdspmixer-ng-sim.sock");
+        const QString usualSocket = dir.filePath("run/hdspmixer-ng.sock");
+        sim.start(HDSPMIXERD_PATH, { "--sim" });
+        // In the place of the one for the real card
+        usual.start(HDSPMIXERD_PATH, { "--card", "sim", "--socket", usualSocket });
+        QTRY_VERIFY(QFile::exists(simSocket) && QFile::exists(usualSocket));
+        stop.start(HDSPMIXERD_PATH, { "--stop", "--sim" });
+        QVERIFY(sim.waitForFinished(6000));
+        QVERIFY(stop.waitForFinished(6000));
+        QCOMPARE(stop.exitCode(), 0);
+        QCOMPARE(usual.state(), QProcess::Running);
+        stop.start(HDSPMIXERD_PATH, { "--stop" });
+        QVERIFY(usual.waitForFinished(6000));
+        QVERIFY(stop.waitForFinished(6000));
+        QCOMPARE(stop.exitCode(), 0);
+
+        stop.start(HDSPMIXERD_PATH, { "--sim", "--card", "alsa", "--stop" }); // which one?
+        QVERIFY(stop.waitForFinished(6000));
+        QCOMPARE(stop.exitCode(), 1);
     }
 
     void logFile()

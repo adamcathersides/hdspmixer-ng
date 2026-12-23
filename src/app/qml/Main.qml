@@ -67,9 +67,9 @@ Window {
     onMatrixShownChanged: if (memory && remembering) memory.matrix = matrixShown
     Connections {
         target: Mixer
-        function onSelectedPairChanged() {
+        function onChosenPairChanged() {
             if (root.memory && root.wasReady)
-                root.memory.mix = Mixer.selectedPair;
+                root.memory.mix = Mixer.chosenPair;
         }
     }
     readonly property list<int> hiddenRows: [0, 1, 2].filter(row => !mixer.rows[row].expanded)

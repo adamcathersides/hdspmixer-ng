@@ -30,6 +30,7 @@ struct LaunchPlan {
     QStringList programs; // otherwise the first of these that there is
     QStringList arguments; // for a program
     QString logFile; // for a program
+    QString stopCommand; // to type in a terminal; also there in an empty plan
     QString systemctl = QStringLiteral("systemctl");
     QString journalctl = QStringLiteral("journalctl");
 

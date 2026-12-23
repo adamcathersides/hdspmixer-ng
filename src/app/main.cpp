@@ -44,8 +44,10 @@ int main(int argc, char *argv[])
         socket = QFileInfo(socket).absoluteFilePath(); // the service has another directory
 
     MixerClient client(socket.isEmpty() ? places.socket : socket);
-    ServiceLauncher launcher(
-        client, launchPlan(simulated, QCoreApplication::applicationDirPath(), socket));
+    const LaunchPlan plan =
+        launchPlan(simulated, QCoreApplication::applicationDirPath(), socket);
+    client.setStopCommand(plan.stopCommand);
+    ServiceLauncher launcher(client, plan);
     WindowMemory memory(places.configDir + QLatin1String("/window.ini"));
     MixerForeign::instance = &client;
     LauncherForeign::instance = &launcher;

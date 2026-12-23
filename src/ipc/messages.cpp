@@ -280,10 +280,10 @@ std::optional<Status> toStatus(const QJsonObject &json)
 
 } // namespace
 
-QString defaultSocketPath()
+QString defaultSocketPath(bool simulated)
 {
     return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-        + QLatin1String("/hdspmixer-ng.sock");
+        + QLatin1String(simulated ? "/hdspmixer-ng-sim.sock" : "/hdspmixer-ng.sock");
 }
 
 QString cardTypeName(CardType type) { return nameOf(kCardTypes, type); }

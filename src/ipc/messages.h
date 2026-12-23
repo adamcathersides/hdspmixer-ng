@@ -25,7 +25,8 @@ inline constexpr int kProtocolVersion = 1;
 // Up to here every integer is exact in JSON.
 inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 
-QString defaultSocketPath(); // $XDG_RUNTIME_DIR/hdspmixer-ng.sock
+// $XDG_RUNTIME_DIR/hdspmixer-ng.sock, or hdspmixer-ng-sim.sock
+QString defaultSocketPath(bool simulated = false);
 
 QString cardTypeName(CardType);
 QString speedName(Speed);

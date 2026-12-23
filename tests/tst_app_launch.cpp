@@ -102,6 +102,7 @@ struct World {
     {
         return { .unit = {}, .programs = programs, .arguments = simArguments(),
                  .logFile = path("state/logs/test.log"),
+                 .stopCommand = "hdspmixerd --stop",
                  .systemctl = path("no systemctl"), .journalctl = path("no journalctl") };
     }
 
@@ -126,6 +127,7 @@ struct App {
     App(const World &world, const LaunchPlan &plan, ServiceLauncher::Timing timing = {})
         : client(world.socket()), launcher(client, plan, timing)
     {
+        client.setStopCommand(plan.stopCommand);
     }
     bool failed() const { return !launcher.starting() && !launcher.problem().isEmpty(); }
 };
@@ -229,6 +231,22 @@ private slots:
         QCOMPARE(launchPlan(false, app).unit, QString("hdspmixerd.service"));
     }
 
+    void stopCommands()
+    {
+        World world;
+        QDir().mkpath(world.path("my app"));
+        const QString app = world.path("my app"), beside = world.script("my app/hdspmixerd", "exit 1");
+        const QString quoted = u'\'' + beside + u'\'';
+        QCOMPARE(launchPlan(false, app).stopCommand, quoted + " --stop");
+        QCOMPARE(launchPlan(true, app).stopCommand, quoted + " --stop --sim");
+        QCOMPARE(launchPlan(false, app, "/tmp/a.sock").stopCommand, quoted + " --stop --socket /tmp/a.sock");
+        QCOMPARE(launchPlan(true, app, "/tmp/a.sock").stopCommand, quoted + " --stop --socket /tmp/a.sock");
+        // Installed, the name will do.
+        const QString installed = world.script("bin/hdspmixerd", "exit 1");
+        QCOMPARE(launchPlan(false, world.path("bin")).stopCommand, QString("hdspmixerd --stop"));
+        QCOMPARE(launchPlan(false, world.path("none")).stopCommand, QString("hdspmixerd --stop"));
+    }
+
     // --- The launcher
 
     void startsTheService()
@@ -246,6 +264,10 @@ private slots:
         QCOMPARE(app.launcher.problem(), QString());
         QCOMPARE(world.services().size(), 1);
         QVERIFY(readFile(world.path("state/logs/test.log")).contains("started on"));
+        // Nobody else's business
+        QCOMPARE(QFile::permissions(world.path("state/logs/test.log"))
+                     & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther),
+                 QFile::Permissions());
         app.launcher.start(); // there is one already
         QVERIFY(!app.launcher.starting());
     }
@@ -441,8 +463,8 @@ private slots:
         App app(world, world.plan({ world.script("bin/other", "exit 1") }), { 50, 400 });
         app.launcher.start();
         QTRY_VERIFY(!app.launcher.starting());
-        QCOMPARE(app.launcher.problem().contains("pkill -x hdspmixerd"), !old);
-        QCOMPARE(app.client.lastError().contains("pkill -x hdspmixerd"), old);
+        QCOMPARE(app.launcher.problem().contains("hdspmixerd --stop"), !old);
+        QCOMPARE(app.client.lastError().contains("hdspmixerd --stop"), old);
         QCOMPARE(world.calls("bin/other"), QByteArrayList());
     }
 

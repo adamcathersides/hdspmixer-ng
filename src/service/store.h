@@ -12,9 +12,10 @@ namespace hdsp {
 
 class Store {
 public:
-    explicit Store(QString dir = defaultDir());
+    explicit Store(QString dir);
 
-    static QString defaultDir(); // $XDG_CONFIG_HOME/hdspmixer-ng
+    // $XDG_CONFIG_HOME/hdspmixer-ng, or hdspmixer-ng-sim
+    static QString defaultDir(bool simulated = false);
 
     // nullopt without a warning if there is no file. A file that is damaged or
     // of another version is renamed to <file>.bad, with a warning.

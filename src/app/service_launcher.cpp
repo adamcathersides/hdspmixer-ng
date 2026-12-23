@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QStandardPaths>
 
 #include <unistd.h>
@@ -37,6 +38,15 @@ bool isProgram(const QString &path)
     return file.isFile() && file.isExecutable();
 }
 
+// For a shell, if it needs that.
+QString quoted(const QString &path)
+{
+    static const QRegularExpression plain(QStringLiteral("^[\\w@%+=:,./-]+$"));
+    if (plain.match(path).hasMatch())
+        return path;
+    return u'\'' + QString(path).replace(u'\'', QLatin1String("'\\''")) + u'\'';
+}
+
 QString lastLine(const QString &text)
 {
     QString line = text.trimmed().section(u'\n', -1).trimmed();
@@ -51,9 +61,7 @@ QString lastLine(const QString &text)
 ServicePlaces servicePlaces(bool simulated)
 {
     const QString suffix = simulated ? QStringLiteral("-sim") : QString();
-    QString socket = defaultSocketPath();
-    socket.insert(socket.lastIndexOf(u'.'), suffix);
-    return { socket,
+    return { defaultSocketPath(simulated),
              QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
                  + QLatin1String("/hdspmixer-ng") + suffix,
              stateDir() + u'/' + kProgram + suffix + QLatin1String(".log") };
@@ -63,16 +71,23 @@ LaunchPlan launchPlan(bool simulated, const QString &appDir, const QString &sock
 {
     const ServicePlaces places = servicePlaces(simulated);
     const bool usualSocket = socket.isEmpty() || socket == places.socket;
-    if (!simulated && !usualSocket)
-        return {};
-    LaunchPlan plan;
     const QString beside = appDir + u'/' + kProgram;
+    const QString installed = QStandardPaths::findExecutable(kProgram);
+    LaunchPlan plan;
+    plan.stopCommand = (isProgram(beside) && beside != installed ? quoted(beside) : QString(kProgram))
+        + QLatin1String(" --stop");
+    if (!usualSocket)
+        plan.stopCommand += QLatin1String(" --socket ") + quoted(socket);
+    else if (simulated)
+        plan.stopCommand += QLatin1String(" --sim");
+    if (!simulated && !usualSocket)
+        return plan;
     const bool inBuildDir = isProgram(beside) && QFile::exists(appDir + QLatin1String("/CMakeCache.txt"));
     // The unit runs the service for the real card.
     if (!simulated && !inBuildDir)
         plan.unit = kProgram + QLatin1String(".service");
     plan.programs = { beside };
-    if (const QString installed = QStandardPaths::findExecutable(kProgram); !installed.isEmpty())
+    if (!installed.isEmpty())
         plan.programs.append(installed);
     plan.arguments = { QStringLiteral("--card"), simulated ? QStringLiteral("sim") : QStringLiteral("alsa"),
                        QStringLiteral("--socket"), usualSocket ? places.socket : socket,
@@ -179,7 +194,9 @@ void ServiceLauncher::launchProgram()
 
     QStringList arguments = plan_.arguments;
     QDir().mkpath(QFileInfo(plan_.logFile).path());
-    if (QFile log(plan_.logFile); log.open(QIODevice::WriteOnly | QIODevice::Append)) {
+    constexpr QFile::Permissions onlyUs = QFile::ReadOwner | QFile::WriteOwner;
+    if (QFile log(plan_.logFile); log.open(QIODevice::WriteOnly | QIODevice::Append, onlyUs)) {
+        log.setPermissions(onlyUs); // it may be there already
         logStart_ = log.size();
         // From the first moment on. After that, the service sees to its size.
         service->setStandardOutputFile(plan_.logFile, QIODevice::Append);
@@ -215,7 +232,7 @@ void ServiceLauncher::onNoAnswer()
 {
     if (client_.reached()) {
         finish(tr("A mixer service is running, but it does not answer. Stop it with “%1” in a "
-                  "terminal, then try again.").arg(QStringLiteral("pkill -x hdspmixerd")));
+                  "terminal, then try again.").arg(plan_.stopCommand));
         return;
     }
     const QString problem = tr("It does not answer.");

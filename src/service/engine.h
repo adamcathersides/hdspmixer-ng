@@ -15,6 +15,8 @@
 
 #include <functional>
 #include <map>
+#include <optional>
+#include <set>
 #include <vector>
 
 namespace hdsp {
@@ -27,7 +29,8 @@ class Engine : public QObject {
 public:
     // The card and the store must outlive the engine.
     Engine(CardBackend &, Store &,
-           std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); });
+           std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); },
+           int lookMs = 3000);
     ~Engine() override; // does savePending
 
     // Sends to the card and saves, at once, what is pending. False if saving
@@ -35,8 +38,11 @@ public:
     bool savePending();
 
     // Restores the saved mix, or adopts the card's gains if there is none or
-    // another mixer is running. Until then there are no controls. The warning
-    // about that mixer comes and goes with it.
+    // another mixer is running. Until then there are no controls.
+    // Later, a warning says while another mixer is running. If that has changed
+    // gains by the time it ends, another warning stays until they are read, or are
+    // as before. Until then nothing is restored: the user has not decided yet
+    // which mix is the right one. So each speed takes over what the card plays.
     void start();
 
     // Has no strips while the card runs at a speed without a layout.
@@ -73,16 +79,26 @@ private:
         Adopt,   // take over the card's gains
         Restore, // find out what the card holds, then send the mix
     };
-    enum class Warning { OtherMixer, File, Layout, Read, Write, Save };
+    enum class Warning { OtherMixer, ChangedLevels, File, Layout, Read, Write, Save };
 
     void onLost();
     void onFound();
     void onSpeedChanged();
     void onRetry();
-    bool checkOtherMixer();
+    void checkOtherMixer();
+    bool lookForOtherMixer(); // whether it runs
+    // Whether the card holds other gains than we left there; nothing if that
+    // cannot be told now.
+    std::optional<bool> cardWasChanged();
+    void showChangedLevels();
 
-    void changeSpeed();
+    void changeSpeed(bool gainsLost);
     void enterSpeed(bool mayRestore);
+    struct CardGains {
+        std::vector<GainWrite> values;
+        Mixer mixer; // what we make of them
+    };
+    std::optional<CardGains> readGains(); // all of the layout's, or nothing
     bool syncWithCard(); // true if it adopted the card's gains
     void flush();
 
@@ -108,6 +124,9 @@ private:
 
     QJsonObject speeds_; // as saved; out of date for the current speed
     QJsonObject names_;  // by "<row>/<channel id>"
+    bool otherMixerRuns_ = false; // when we last looked
+    bool unchecked_ = false; // it has run since the gains were last compared or read
+    std::set<Speed> changed_; // whose mix the other mixer has replaced at the card
     bool dirty_ = false;
     bool keepPrevious_ = false; // copy the saved file before overwriting it
     std::map<Warning, QString> warnings_;

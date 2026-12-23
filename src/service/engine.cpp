@@ -22,7 +22,6 @@ namespace {
 
 constexpr int kSaveDelayMs = 500;
 constexpr int kRetryMs = 1000;
-constexpr int kOtherMixerMs = 3000;
 
 QString speedKey(Speed speed)
 {
@@ -99,7 +98,8 @@ bool stockMixerRunning(const QString &procDir)
     return false;
 }
 
-Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixerRunning)
+Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixerRunning,
+               int lookMs)
     : card_(card), store_(store), otherMixerRunning_(std::move(otherMixerRunning)),
       writer_(card), mixer_(Layout{})
 {
@@ -108,6 +108,7 @@ Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixer
     connect(&flushTimer_, &QTimer::timeout, this, &Engine::flush);
     connect(&retryTimer_, &QTimer::timeout, this, &Engine::onRetry);
     connect(&saveTimer_, &QTimer::timeout, this, &Engine::save);
+    otherMixerTimer_.setInterval(lookMs);
     connect(&otherMixerTimer_, &QTimer::timeout, this, &Engine::checkOtherMixer);
 }
 
@@ -146,22 +147,68 @@ void Engine::start()
                 names_[it.key()] = name;
     }
 
-    const bool otherMixer = checkOtherMixer();
-    otherMixerTimer_.start(kOtherMixerMs);
+    checkOtherMixer();
+    const bool otherMixer = otherMixerRuns_;
+    otherMixerTimer_.start();
     keepPrevious_ = otherMixer && saved;
     // Only here: later speed changes restore even if another mixer is running.
     enterSpeed(!otherMixer);
 }
 
-// For the warning. What to do about the card's gains is decided at the start.
-bool Engine::checkOtherMixer()
+bool Engine::lookForOtherMixer()
 {
-    const bool running = otherMixerRunning_();
+    otherMixerRuns_ = otherMixerRunning_();
+    unchecked_ |= otherMixerRuns_;
+    return otherMixerRuns_;
+}
+
+void Engine::checkOtherMixer()
+{
+    lookForOtherMixer();
+    if (!cardPresent_)
+        unchecked_ = otherMixerRuns_; // the gains are lost anyway
+    // While it runs, its last word is still to come.
+    if ((unchecked_ && !otherMixerRuns_) || changed_.contains(speed_)) {
+        const std::optional<bool> changed = cardWasChanged();
+        if (!changed && !otherMixerRuns_ && !mixer_.layout().pairs.empty())
+            return; // the warnings stay, and we ask again
+        if (changed) {
+            unchecked_ = otherMixerRuns_;
+            if (*changed)
+                changed_.insert(speed_);
+            else
+                changed_.erase(speed_);
+        }
+    }
+    showChangedLevels(); // first, so that there is no moment without a warning
     setWarning(Warning::OtherMixer,
-               running ? QStringLiteral("The old hdspmixer is also running. Close it so the two "
-                                        "don't overwrite each other.")
-                       : QString());
-    return running;
+               otherMixerRuns_ ? QStringLiteral("The old hdspmixer is also running. Close it so "
+                                                "the two don't overwrite each other.")
+                               : QString());
+}
+
+std::optional<bool> Engine::cardWasChanged()
+{
+    if (sync_ != Sync::Done)
+        return std::nullopt; // nothing is known about the card yet
+    const std::optional<CardGains> card = readGains();
+    if (!card)
+        return std::nullopt;
+    // Both lists are in the same order.
+    const std::vector<GainWrite> seen = card->mixer.gains();
+    for (size_t i = 0; i < seen.size(); ++i)
+        if (!writer_.expects(card->values[i], seen[i].value))
+            return true;
+    return false;
+}
+
+void Engine::showChangedLevels()
+{
+    setWarning(Warning::ChangedLevels,
+               changed_.contains(speed_)
+                   ? QStringLiteral("The old hdspmixer has changed levels on the card. Press "
+                                    "\"Read from card\" to show them.")
+                   : QString());
 }
 
 void Engine::set(const ParamId &id, double value, int origin)
@@ -263,6 +310,10 @@ void Engine::onLost()
     if (haveMix_)
         sync_ = Sync::Restore;
     retryTimer_.stop();
+    // So are those of the other mixer.
+    unchecked_ = false;
+    changed_.clear();
+    showChangedLevels();
     setWarning(Warning::Read, {});
     setWarning(Warning::Write, {});
     emit statusChanged();
@@ -274,7 +325,7 @@ void Engine::onFound()
     const Expansion expansion = card_.expansion();
     if (card_.speed() != speed_ || expansion.in != expansion_.in
         || expansion.out != expansion_.out) {
-        changeSpeed();
+        changeSpeed(true);
     } else {
         if (haveMix_)
             sync_ = Sync::Restore;
@@ -287,7 +338,7 @@ void Engine::onFound()
 void Engine::onSpeedChanged()
 {
     if (card_.speed() != speed_)
-        changeSpeed();
+        changeSpeed(false);
 }
 
 void Engine::onRetry()
@@ -298,13 +349,23 @@ void Engine::onRetry()
         emit reset();
 }
 
-void Engine::changeSpeed()
+void Engine::changeSpeed(bool gainsLost)
 {
+    // Too late to compare: the other mixer may have changed something.
+    const bool perhapsChanged = !lookForOtherMixer() && unchecked_;
+    if (perhapsChanged && haveMix_ && !gainsLost)
+        changed_.insert(speed_);
+    const bool mayRestore = gainsLost || (!perhapsChanged && changed_.empty());
     if (haveMix_) {
         speeds_ = speedsToSave();
         scheduleSave();
     }
-    enterSpeed(true);
+    if (!mayRestore) {
+        if (dirty_)
+            save();
+        keepPrevious_ = true; // the mix that is not restored now
+    }
+    enterSpeed(mayRestore);
 }
 
 // Makes the mixer for the card's present speed, with its saved mix if there is
@@ -329,8 +390,24 @@ void Engine::enterSpeed(bool mayRestore)
                layout ? QString()
                       : QStringLiteral("The mixer does not support this card at its current "
                                        "sample rate."));
+    showChangedLevels();
     syncWithCard();
     emit reset();
+}
+
+std::optional<Engine::CardGains> Engine::readGains()
+{
+    if (!cardPresent_ || mixer_.layout().pairs.empty())
+        return std::nullopt;
+    CardGains card{ {}, mixer_ };
+    bool complete = true;
+    card.mixer.adopt([&](int src, int dst) {
+        const std::optional<int> value = complete ? card_.readGain(src, dst) : std::nullopt;
+        complete = value.has_value();
+        card.values.push_back({ src, dst, value.value_or(0) });
+        return value.value_or(0);
+    });
+    return complete ? std::optional(std::move(card)) : std::nullopt;
 }
 
 // Until every gain could be read, nothing is adopted and nothing written.
@@ -338,17 +415,8 @@ bool Engine::syncWithCard()
 {
     if (!cardPresent_ || mixer_.layout().pairs.empty())
         return false;
-
-    std::vector<GainWrite> atCard;
-    bool complete = true;
-    Mixer adopted = mixer_;
-    adopted.adopt([&](int src, int dst) {
-        const std::optional<int> value = complete ? card_.readGain(src, dst) : std::nullopt;
-        complete = value.has_value();
-        atCard.push_back({ src, dst, value.value_or(0) });
-        return value.value_or(0);
-    });
-    if (!complete) {
+    std::optional<CardGains> card = readGains();
+    if (!card) {
         retryTimer_.start(kRetryMs);
         setWarning(Warning::Read, QStringLiteral("The card's gains cannot be read, so nothing "
                                                  "is sent to it. Trying again."));
@@ -357,7 +425,8 @@ bool Engine::syncWithCard()
 
     // Seeding with the gains as the model sees them, not as read, keeps those it
     // cannot hold from being rewritten before the user changes them.
-    const std::vector<GainWrite> seen = adopted.gains();
+    const std::vector<GainWrite> &atCard = card->values;
+    const std::vector<GainWrite> seen = card->mixer.gains();
     writer_.seed(seen);
     // Both lists hold each send's left and right side next to each other, in the
     // same order.
@@ -368,13 +437,16 @@ bool Engine::syncWithCard()
     const bool adopt = sync_ == Sync::Adopt;
     sync_ = Sync::Done;
     if (adopt) {
-        mixer_ = std::move(adopted);
+        mixer_ = std::move(card->mixer);
         if (haveMix_) // the user asked to replace it
             scheduleSave();
         haveMix_ = true;
     } else {
         flushTimer_.start(0);
     }
+    unchecked_ = otherMixerRuns_;
+    changed_.erase(speed_);
+    showChangedLevels();
     setWarning(Warning::Read, {});
     return adopt;
 }

@@ -579,9 +579,10 @@ private slots:
         });
         QTest::ignoreMessage(QtWarningMsg, "The mixer service says: Version!");
         MixerClient client(dir.filePath("test.sock"));
+        client.setStopCommand("/some/hdspmixerd --stop");
         QTRY_VERIFY(!client.lastError().isEmpty());
         QVERIFY2(client.lastError().startsWith(expected), qPrintable(client.lastError()));
-        QCOMPARE(client.lastError().contains("pkill -x hdspmixerd"),
+        QCOMPARE(client.lastError().contains("/some/hdspmixerd --stop"),
                  version < kProtocolVersion);
         QVERIFY(!client.connected());
         QVERIFY(client.reached());
@@ -1244,6 +1245,42 @@ private slots:
         QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
         rig.engine->set(id(kLevel1), 0.5, 0); // no longer held
         QTRY_COMPARE(client.cell(0, 0, 0), 0.5);
+    }
+
+    // The mix that the user chose, even if it does not exist all the time.
+    void chosenPairComesBack()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        QSignalSpy chosen(&client, &MixerClient::chosenPairChanged);
+        client.setSelectedPair(12);
+        QCOMPARE(chosen.count(), 1);
+        rig.card.setSpeed(Speed::Double);
+        QTRY_COMPARE(client.selectedPair(), 6);
+        QCOMPARE(client.chosenPair(), 12);
+        rig.card.setSpeed(Speed::Single);
+        QTRY_COMPARE(client.selectedPair(), 12);
+        QCOMPARE(chosen.count(), 1);
+
+        // Another choice counts, also if that mix is shown already.
+        rig.card.setSpeed(Speed::Double);
+        QTRY_COMPARE(client.selectedPair(), 6);
+        client.setSelectedPair(6);
+        QCOMPARE(client.chosenPair(), 6);
+        QCOMPARE(chosen.count(), 2);
+        rig.card.setSpeed(Speed::Single);
+        QTRY_COMPARE(client.inputs()->rowCount(), 26);
+        QCOMPARE(client.selectedPair(), 6);
+
+        // One from last time, before there are that many
+        rig.card.setSpeed(Speed::Double);
+        QTRY_COMPARE(client.inputs()->rowCount(), 14);
+        client.setSelectedPair(12);
+        QCOMPARE(client.selectedPair(), 6);
+        rig.card.setSpeed(Speed::Single);
+        QTRY_COMPARE(client.selectedPair(), 12);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
     }
 
     // What was not sent yet was meant for other channels.

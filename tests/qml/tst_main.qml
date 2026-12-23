@@ -147,6 +147,21 @@ Item {
             verify(hint.color === Theme.dim);
         }
 
+        function test_theOldMixerChangedLevels() {
+            Rig.setOtherMixer(true);
+            start();
+            Rig.poke(0, 0, 9999);
+            Rig.setOtherMixer(false);
+            const hint = child("hint");
+            tryCompare(hint, "text", "The old hdspmixer has changed levels on the card. Press \"Read from card\" to show them.", 5000);
+            verify(!hint.truncated);
+            compare(Mixer.cell(0, 0, 0), 0);
+            mouseClick(child("readCard"));
+            mouseClick(child("readYes"));
+            tryVerify(() => hint.text.startsWith("Click"));
+            verify(Mixer.cell(0, 0, 0) > 0.3);
+        }
+
         function test_longWarningsHaveATip() {
             Rig.setOtherMixer(true);
             start();
@@ -268,6 +283,27 @@ Item {
             compare(Mixer.selectedPair, 4);
             window.showMatrix(false);
             findChild(window.contentItem, "mixer").toggleRow(1);
+            Mixer.selectedPair = 0;
+        }
+
+        // At 96 kHz there are only 7 mixes. That is no reason to forget the user's.
+        function test_memoryKeepsTheChosenMix() {
+            const memory = Rig.newMemory();
+            let window = createTemporaryObject(mainComponent, null, { memory: memory });
+            Rig.start();
+            tryCompare(window, "ready", true);
+            Mixer.selectedPair = 12;
+            Rig.setDoubleSpeed(true);
+            tryCompare(Mixer, "selectedPair", 6);
+            compare(memory.mix, 12);
+            window.close();
+            window.destroy();
+            wait(0);
+            window = createTemporaryObject(mainComponent, null, { memory: Rig.newMemory() });
+            tryCompare(window, "wasReady", true);
+            compare(Mixer.selectedPair, 6);
+            Rig.setDoubleSpeed(false);
+            tryCompare(Mixer, "selectedPair", 12);
             Mixer.selectedPair = 0;
         }
 
