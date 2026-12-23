@@ -118,7 +118,7 @@ Item {
             tryCompare(message, "title", "The mixer service cannot be used");
             verify(message.reason.includes("An older mixer service is running"));
             compare(child("hint").text, Mixer.lastError);
-            verify(child("hint").color === Theme.mute);
+            verify(child("hint").color === Theme.error);
             start();
             compare(child("hint").text.slice(0, 5), "Click");
         }
@@ -140,7 +140,7 @@ Item {
             start();
             Rig.setOtherMixer(false);
             compare(hint.text, "The old hdspmixer is also running. Close it so the two don't overwrite each other.");
-            verify(hint.color === Theme.solo);
+            verify(hint.color === Theme.warning);
             verify(hint.visible && !hint.truncated);
             // It goes away by itself.
             tryVerify(() => hint.text.startsWith("Click"), 5000);

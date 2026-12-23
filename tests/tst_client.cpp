@@ -2354,6 +2354,94 @@ private slots:
         QCOMPARE(updated.count(), 0);
         QCOMPARE(meters.peak(2), 0.25f);
     }
+
+    void overCountsSamples()
+    {
+        MeterStore meters;
+        meters.setCount(2);
+        QCOMPARE(meters.overSamples(), 1);
+        const auto send = [&](int count) {
+            meters.acceptFrame(encodeMeters(std::vector<float>(2), std::vector<float>(2),
+                                            std::vector<uint8_t>{ uint8_t(count), 0 }));
+        };
+        meters.setOverSamples(3);
+        send(2);
+        QVERIFY(!meters.over(0) && !meters.anyOver());
+        send(3);
+        QVERIFY(meters.over(0) && !meters.over(1) && meters.anyOver());
+        send(0);
+        QVERIFY(meters.over(0));
+        // A light stays only if it would have come on.
+        meters.setOverSamples(4);
+        QVERIFY(!meters.over(0) && !meters.anyOver());
+        send(15);
+        meters.setOverSamples(15);
+        QVERIFY(meters.over(0));
+        meters.clearOvers();
+        send(14);
+        QVERIFY(!meters.over(0));
+    }
+
+    void overGoesOutByItself()
+    {
+        MeterStore meters;
+        meters.setCount(2);
+        const auto send = [&](int first, int second) {
+            meters.acceptFrame(encodeMeters(std::vector<float>(2), std::vector<float>(2),
+                                            std::vector<uint8_t>{ uint8_t(first), uint8_t(second) }));
+        };
+        meters.setOverHoldMs(300);
+        send(1, 1);
+        QTest::qWait(200);
+        send(1, 0); // the first again
+        QVERIFY(meters.over(0) && meters.over(1));
+        QSignalSpy updated(&meters, &MeterStore::updated);
+        QTRY_VERIFY(!meters.over(1)); // no more frames are needed for that
+        QVERIFY(meters.over(0) && meters.anyOver());
+        QTRY_VERIFY(!meters.over(0));
+        QVERIFY(!meters.anyOver());
+        QCOMPARE(updated.count(), 2);
+        // Until clicked, and a change of mind.
+        meters.setOverHoldMs(0);
+        send(1, 0);
+        QTest::qWait(400);
+        QVERIFY(meters.over(0));
+        meters.setOverHoldMs(300);
+        QTRY_VERIFY(!meters.over(0));
+    }
+
+    void highestPeaks()
+    {
+        MeterStore meters;
+        meters.setCount(2);
+        const auto send = [&](float peak) {
+            meters.acceptFrame(encodeMeters(std::vector<float>{ peak, 0 }, std::vector<float>(2),
+                                            std::vector<uint8_t>{ 1, 0 }));
+        };
+        send(0.8f);
+        send(0.5f);
+        QCOMPARE(meters.heldPeak(0), 0.5f); // not asked to
+        meters.setHoldPeaks(true);
+        QCOMPARE(meters.heldPeak(0), 0.5f); // not what was before
+        send(0.7f);
+        send(0.1f);
+        QCOMPARE(meters.heldPeak(0), 0.7f);
+        QCOMPARE(meters.peak(0), 0.1f);
+        QSignalSpy cleared(&meters, &MeterStore::heldCleared);
+        meters.clearHeld();
+        QCOMPARE(cleared.count(), 1);
+        QCOMPARE(meters.heldPeak(0), 0.1f);
+        QVERIFY(!meters.over(0) && !meters.anyOver());
+        send(0.7f);
+        meters.clear(); // no card any more
+        QCOMPARE(meters.heldPeak(0), 0.0f);
+        for (int i : { -1, 2 })
+            QCOMPARE(meters.heldPeak(i), 0.0f);
+        send(0.7f);
+        meters.setHoldPeaks(false);
+        send(0.2f);
+        QCOMPARE(meters.heldPeak(0), 0.2f);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestClient)

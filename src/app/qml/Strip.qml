@@ -191,6 +191,8 @@ Item {
             width: root.meterWidth
             height: parent.height - 14
             source: Mixer.meters
+            look: Look
+            colors: Theme.meter
             index: root.strip.meterIndex
         }
         MeterItem {
@@ -200,6 +202,8 @@ Item {
             width: root.meterWidth
             height: parent.height - 14
             source: Mixer.meters
+            look: Look
+            colors: Theme.meter
             index: root.partner.meterIndex
             visible: root.stereo
         }
@@ -207,7 +211,10 @@ Item {
             x: root.metersX - 2
             width: root.metersWidth + 4
             height: parent.height
-            onClicked: Mixer.meters.clearOvers()
+            hoverEnabled: true
+            onEntered: Tips.show(this, qsTr("Click to clear the held peaks and over lights of all channels"))
+            onExited: Tips.hide(this)
+            onClicked: Mixer.meters.clearHeld()
         }
     }
 
@@ -219,6 +226,7 @@ Item {
         width: root.stereo ? Math.min(46, 2 * (Math.floor(root.width / 2) - 8 - root.faderX) - root.faderWidth) : Math.min(60, root.width - 22)
         accent: root.accent
         level: root.strip.level
+        offInk: root.selected && Theme.levelGround.a === 0 ? Theme.selectedFaint : Theme.faint
         maxLevel: root.output ? 1 : 2
         Accessible.role: Accessible.EditableText
         Accessible.name: qsTr("Level of %1 in dB").arg(root.title)
@@ -233,7 +241,7 @@ Item {
         height: 17
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Theme.faint
+        color: root.selected ? Theme.selectedFaint : Theme.faint
         text: qsTr("L")
         visible: root.stereo
     }
@@ -244,7 +252,7 @@ Item {
         height: 17
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: Theme.faint
+        color: root.selected ? Theme.selectedFaint : Theme.faint
         text: qsTr("R")
         visible: root.stereo
     }

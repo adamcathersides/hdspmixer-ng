@@ -11,6 +11,10 @@ FocusScope {
     property color accent: Theme.hue(Mixer.selectedPair)
     Behavior on accent { ColorAnimation { duration: Theme.transition } }
 
+    // How much of the width something hides, at the right. Everything stays where
+    // it is, but scrolls further, and no key acts on what is there.
+    property real covered: 0
+
     readonly property list<MixerRow> rows: [inputs, playbacks, outputs]
     property alias scrollX: scroll.x
     property alias scrollY: scroll.y
@@ -55,6 +59,7 @@ FocusScope {
         id: scroll
         viewWidth: root.viewWidth
         viewHeight: root.viewHeight
+        covered: root.covered - root.rightMargin
         contentWidth: root.contentWidth
         contentHeight: root.contentHeight
     }
@@ -134,9 +139,9 @@ FocusScope {
         id: horizontal
         x: root.labelWidth
         y: root.height - height - 1
-        width: root.viewWidth
+        width: scroll.seenWidth
         orientation: Qt.Horizontal
-        size: root.viewWidth / Math.max(root.contentWidth, 1)
+        size: scroll.seenWidth / Math.max(root.contentWidth, 1)
         position: root.scrollX / Math.max(root.contentWidth, 1)
         onPositionChanged: if (pressed) root.scrollX = position * root.contentWidth
     }
@@ -199,7 +204,7 @@ FocusScope {
     // dragged, any part of it will do.
     function inView(control: T.Control): bool {
         const at = control.mapToItem(root, 0, 0);
-        const w = Math.min(at.x + control.width, labelWidth + viewWidth) - Math.max(at.x, labelWidth);
+        const w = Math.min(at.x + control.width, labelWidth + scroll.seenWidth) - Math.max(at.x, labelWidth);
         const h = Math.min(at.y + control.height, viewHeight) - Math.max(at.y, 0);
         if ((control as Fader)?.dragging || (control as PanControl)?.dragging)
             return w > 0 && h > 0;

@@ -28,7 +28,7 @@ T.Menu {
         onTriggered: root.used(entry, pressX, pressY)
         background: Rectangle {
             radius: 4
-            color: entry.highlighted ? "#525a63" : "transparent"
+            color: entry.highlighted ? Theme.popupHover : "transparent"
         }
         contentItem: Label {
             leftPadding: 11
@@ -47,7 +47,7 @@ T.Menu {
     contentWidth: 170
     background: Rectangle {
         color: Theme.popup
-        border.color: "#555d66"
+        border.color: Theme.popupLine
         radius: 7
     }
     contentItem: ListView {

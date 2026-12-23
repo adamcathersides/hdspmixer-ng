@@ -133,7 +133,7 @@ T.Control {
             verticalAlignment: TextInput.AlignVCenter
             color: Theme.ink
             selectionColor: root.accent
-            selectedTextColor: Theme.well
+            selectedTextColor: Theme.accentInk
             selectByMouse: true
             maximumLength: root.maximumLength
             font: label.font

@@ -70,16 +70,20 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 6
+        radius: Theme.stripRadius
+        border.color: marked ? root.accent : Theme.stripLine
+        border.width: marked ? Theme.selectedLine : Theme.stripLine.a > 0 ? 1 : 0
+        readonly property bool marked: root.selected && Theme.selectedLine > 0
         color: !root.output ? Theme.strip
-             : root.selected ? Qt.tint(Theme.strip, Qt.alpha(root.accent, 0.22)) : Theme.outputStrip
+             : root.selected ? Qt.tint(Theme.strip, Qt.alpha(root.accent, Theme.selectedTint)) : Theme.outputStrip
         Behavior on color { ColorAnimation { duration: Theme.transition } }
     }
     Rectangle {
         x: leftStrip.half
+        y: Theme.stripLine.a > 0 ? 1 : 0
         width: 1
-        height: parent.height
-        color: root.output ? Theme.outputsGround : Theme.ground
+        height: parent.height - 2 * y
+        color: root.output ? Theme.outputSplit : Theme.split
         visible: !root.joined
     }
 

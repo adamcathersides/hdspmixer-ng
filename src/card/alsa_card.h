@@ -23,10 +23,9 @@ public:
 
     // The first supported card, or null with the reason in error. If the card
     // goes away later it is looked for again until it is back; speed and
-    // expansion may then differ, without speedChanged. Tests have their own sysfs.
-    static std::unique_ptr<AlsaCard> openFirst(
-        QString *error, Access access = Access::ReadWrite,
-        const QString &sysfs = QStringLiteral("/sys/class/sound"));
+    // expansion may then differ, without speedChanged.
+    static std::unique_ptr<AlsaCard> openFirst(QString *error,
+                                               Access access = Access::ReadWrite);
     ~AlsaCard() override;
 
     QString identity() const override { return identity_; }
@@ -39,8 +38,7 @@ public:
     bool readMeters(const Layout &, Meters &) override;
 
 private:
-    AlsaCard(Access, CardType, const QString &name, const QString &identity,
-             const QString &sysfs);
+    AlsaCard(Access, CardType, const QString &name, const QString &identity);
 
     // These return 0 or a negative error code, as ALSA does.
     int open(int index);
@@ -56,7 +54,7 @@ private:
 
     const Access access_;
     const CardType type_;
-    const QString name_, identity_, sysfs_;
+    const QString name_, identity_;
     Speed speed_ = Speed::Single;
     Expansion expansion_;
     _snd_ctl *ctl_ = nullptr; // both handles are null while the card is gone

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// A level meter: an RMS bar, a line that holds the peak, and an over light.
+// A level meter: a bar, a line that holds the peak, and an over light. Look says
+// what they show and how.
 #pragma once
 
+#include "app/look.h"
 #include "app/meter_ballistics.h"
+#include "app/theme_colors.h"
 #include "client/meter_store.h"
 
 #include <QElapsedTimer>
@@ -21,7 +24,8 @@ class MeterItem : public QQuickItem {
     QML_ELEMENT
     Q_PROPERTY(int index READ index WRITE setIndex NOTIFY indexChanged)
     Q_PROPERTY(hdsp::MeterStore *source READ source WRITE setSource NOTIFY sourceChanged)
-    Q_PROPERTY(double rangeDb READ rangeDb WRITE setRangeDb NOTIFY rangeDbChanged)
+    Q_PROPERTY(hdsp::Look *look READ look WRITE setLook NOTIFY lookChanged)
+    Q_PROPERTY(hdsp::MeterColors *colors READ colors WRITE setColors NOTIFY colorsChanged)
 public:
     explicit MeterItem(QQuickItem *parent = nullptr);
     ~MeterItem() override;
@@ -30,8 +34,11 @@ public:
     void setIndex(int);
     MeterStore *source() const { return source_; }
     void setSource(MeterStore *);
-    double rangeDb() const { return rangeDb_; }
-    void setRangeDb(double);
+    Look *look() const { return look_; }
+    void setLook(Look *); // the default style without one
+
+    MeterColors *colors() const { return colors_; }
+    void setColors(MeterColors *); // draws nothing without them
 
     // For tests: what is drawn, in device pixels, and how often it was.
     struct Drawn {
@@ -45,7 +52,8 @@ public:
 signals:
     void indexChanged();
     void sourceChanged();
-    void rangeDbChanged();
+    void lookChanged();
+    void colorsChanged();
 
 protected:
     QSGNode *updatePaintNode(QSGNode *, UpdatePaintNodeData *) override;
@@ -58,6 +66,13 @@ private:
     // Moves on by some time. False if it is at rest until new values come.
     bool advance(double seconds);
     bool atRest() const;
+    void restyle();
+    // The parts of the length that the channel's level now asks for.
+    struct Wanted {
+        double bar = 0.0, hold = 0.0;
+    };
+    Wanted wanted() const;
+    MeterSegments segments() const;
     void restart(); // shows another channel, without a fall from the old one
     void join();
     void leave();
@@ -66,7 +81,9 @@ private:
 
     int index_ = -1;
     QPointer<MeterStore> source_;
-    double rangeDb_ = 60.0;
+    QPointer<Look> look_;
+    QPointer<MeterColors> colors_;
+    MeterStyle style_;
     MeterBallistics state_;
     Drawn drawn_;
     int paintCount_ = 0;

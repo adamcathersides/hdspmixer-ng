@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // hdspmixer-ng: the mixer window. The mixer itself runs in hdspmixerd, which this
 // starts if it does not run yet.
+#include "app/look.h"
 #include "app/qml_types.h"
 #include "app/service_launcher.h"
 #include "app/window_memory.h"
@@ -49,6 +50,8 @@ int main(int argc, char *argv[])
     client.setStopCommand(plan.stopCommand);
     ServiceLauncher launcher(client, plan);
     WindowMemory memory(places.configDir + QLatin1String("/window.ini"));
+    Look look(places.configDir + QLatin1String("/window.ini"));
+    Look::instance = &look;
     MixerForeign::instance = &client;
     LauncherForeign::instance = &launcher;
     launcher.start();

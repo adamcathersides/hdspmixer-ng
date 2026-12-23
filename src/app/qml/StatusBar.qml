@@ -52,7 +52,7 @@ Rectangle {
                 width: 8
                 height: 8
                 radius: 4
-                color: root.ready ? "#4cc38a" : Mixer.connected || Launcher.starting ? Theme.solo : Theme.mute
+                color: root.ready ? Theme.ready : Mixer.connected || Launcher.starting ? Theme.warning : Theme.error
             }
             Label {
                 objectName: "status"
@@ -75,7 +75,7 @@ Rectangle {
             wrapMode: urgent ? Text.Wrap : Text.NoWrap
             maximumLineCount: urgent ? 2 : 1
             elide: Text.ElideRight
-            color: Mixer.lastError !== "" ? Theme.mute : warns ? Theme.solo : Theme.dim
+            color: Mixer.lastError !== "" ? Theme.error : warns ? Theme.warning : Theme.dim
             // Without a mixer, the message in the middle of the window says the rest.
             text: Mixer.lastError !== "" ? Mixer.lastError
                 : warns ? Mixer.warnings.join("   ")

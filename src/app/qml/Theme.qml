@@ -3,32 +3,96 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property color ground: "#202327"
-    readonly property color well: "#15171a"
-    readonly property color strip: "#2a2e33"
-    readonly property color raised: "#31363c"
-    readonly property color line: "#3b4148"
-    readonly property color popup: "#3a4047"
-    readonly property color outputsGround: "#1a1c20"
-    readonly property color outputStrip: "#24272b"
+    // In the order in which one chooses among them
+    readonly property list<ThemeValues> all: [
+        DarkTheme {}, LightTheme {}, ContrastTheme {},
+        ClassicTheme {}, SolarizedDarkTheme {}, SolarizedLightTheme {}
+    ]
+    readonly property ThemeValues wanted: {
+        for (const theme of all)
+            if (theme.name === Look.theme)
+                return theme;
+        return all[0];
+    }
+    // The chosen one. It changes while transition is 0, so that everything changes at
+    // the same time.
+    property ThemeValues now: all[0]
+    property bool changing: false
+    function change() {
+        changing = true;
+        now = wanted;
+        changing = false;
+    }
+    onWantedChanged: change()
+    Component.onCompleted: change()
 
-    readonly property color ink: "#eceae4"
-    readonly property color dim: "#9aa1a9"
-    readonly property color faint: "#79818a"
+    readonly property color ground: now.ground
+    readonly property color well: now.well
+    readonly property color strip: now.strip
+    readonly property color raised: now.raised
+    readonly property color hovered: now.hovered
+    readonly property color line: now.line
+    readonly property color popup: now.popup
+    readonly property color popupHover: now.popupHover
+    readonly property color popupLine: now.popupLine
+    readonly property color outputsGround: now.outputsGround
+    readonly property color outputStrip: now.outputStrip
+    readonly property color split: now.split
+    readonly property color outputSplit: now.outputSplit
+    readonly property color stripLine: now.stripLine
+    readonly property color buttonLine: now.buttonLine
+    readonly property color shadow: now.shadow
+    readonly property color scrollBar: now.scrollBar
+    readonly property color crosshair: now.crosshair
 
-    readonly property color mute: "#ef5b45"
-    readonly property color muteInk: "#1b0906"
-    readonly property color solo: "#f5c84c"
-    readonly property color soloInk: "#231a00"
+    readonly property color ink: now.ink
+    readonly property color dim: now.dim
+    readonly property color faint: now.faint
+    readonly property color selectedFaint: now.selectedFaint
+    readonly property color accentInk: now.accentInk
+    readonly property color error: now.error
+    readonly property color warning: now.warning
+
+    readonly property color mute: now.mute
+    readonly property color muteInk: now.muteInk
+    readonly property color solo: now.solo
+    readonly property color soloInk: now.soloInk
+    readonly property color chosen: now.chosen
+    readonly property color chosenInk: now.chosenInk
+    readonly property color switchOn: now.switchOn
+    readonly property color switchKnob: now.switchKnob
+    readonly property color ready: now.ready
+    readonly property real selectedTint: now.selectedTint
+    readonly property real selectedHotTint: now.selectedHotTint
+    readonly property int selectedLine: now.selectedLine
+
+    readonly property color capTop: now.capTop
+    readonly property color capAbove: now.capAbove
+    readonly property color capBelow: now.capBelow
+    readonly property color capBottom: now.capBottom
+    readonly property color capLine: now.capLine
+    readonly property color capHover: now.capHover
+    readonly property color capMark: now.capMark
+    readonly property color ticks: now.ticks
+    readonly property real grooveTint: now.grooveTint
+    readonly property int grooveWidth: now.grooveWidth
+    readonly property color levelGround: now.levelGround
+    readonly property color levelInk: now.levelInk
+
+    readonly property int stripRadius: now.stripRadius
+    readonly property int buttonRadius: now.buttonRadius
+    readonly property int capRadius: now.capRadius
 
     // One for each output pair, over and over.
-    readonly property list<color> hues: ["#7ab8ff", "#c9a2ff", "#ff9f7d", "#5fd6bb", "#f29bc4",
-        "#a9cf6a", "#e3b77a", "#8fb0c9", "#b4a7d6", "#7fc7d9", "#d99b9b", "#9fc3a0", "#b8b8b8"]
+    readonly property list<color> hues: now.hues
     function hue(pair: int): color {
         return hues[Math.max(0, pair) % hues.length];
     }
 
-    readonly property int transition: 120 // ms, for changes of state only
+    readonly property MeterColors meter: now.meter
+    readonly property MatrixColors matrix: now.matrix
+
+    readonly property int transition: changing ? 0 : 120 // ms, for changes of state only
     readonly property int minStripWidth: 56
     readonly property int maxStripWidth: 160
     readonly property int pairGap: 6

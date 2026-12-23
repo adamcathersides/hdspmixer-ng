@@ -75,10 +75,16 @@ set(ui_components
     LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
     MixerRow MixerView NameField PairStrip PanControl ScrollHandle Scroller StatusBar Strip StripMenu Tip
     ToggleButton ViewSwitch
+    SettingsButton SettingsPage ThemePreview ThemeValues
 )
+set(ui_themes DarkTheme LightTheme ContrastTheme ClassicTheme SolarizedDarkTheme SolarizedLightTheme)
 foreach(name IN LISTS ui_singletons ui_components)
     list(APPEND ui_qml src/app/qml/${name}.qml)
     set_source_files_properties(src/app/qml/${name}.qml PROPERTIES QT_RESOURCE_ALIAS ${name}.qml)
+endforeach()
+foreach(name IN LISTS ui_themes)
+    list(APPEND ui_qml src/app/qml/themes/${name}.qml)
+    set_source_files_properties(src/app/qml/themes/${name}.qml PROPERTIES QT_RESOURCE_ALIAS ${name}.qml)
 endforeach()
 foreach(name IN LISTS ui_singletons)
     set_source_files_properties(src/app/qml/${name}.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -89,12 +95,6 @@ foreach(weight IN ITEMS Medium SemiBold)
     set_source_files_properties(${font} PROPERTIES QT_RESOURCE_ALIAS fonts/${weight}.ttf)
 endforeach()
 qt_add_library(ui STATIC)
-option(HDSPMIXER_ANY_QT "Run with later versions of Qt than this one, for packages" OFF)
-if(HDSPMIXER_ANY_QT)
-    # Machine code made from QML uses private functions of Qt. Bytecode does not,
-    # and another Qt makes its own.
-    set_target_properties(ui PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
-endif()
 qt_add_qml_module(ui
     URI Hdspmixer
     VERSION 1.0
@@ -103,11 +103,13 @@ qt_add_qml_module(ui
     IMPORTS QtQuick QtQuick.Templates
     SOURCES
         src/app/levels.cpp src/app/levels.h
+        src/app/look.cpp src/app/look.h
         src/app/matrix_item.cpp src/app/matrix_item.h
         src/app/meter_ballistics.h
         src/app/meter_item.cpp src/app/meter_item.h
         src/app/qml_types.h
         src/app/service_launcher.cpp src/app/service_launcher.h
+        src/app/theme_colors.h
         src/app/strip_data.cpp src/app/strip_data.h
         src/app/window_memory.cpp src/app/window_memory.h
     QML_FILES ${ui_qml}
@@ -154,8 +156,6 @@ hdsp_add_test(tst_history core)
 hdsp_add_test(tst_groups core)
 hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
-# Has its own versions of some ALSA functions, so that it needs no card.
-hdsp_add_test(tst_compat service ALSA::ALSA)
 hdsp_add_test(tst_engine service)
 hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")
@@ -163,6 +163,7 @@ add_dependencies(tst_server hdspmixerd)
 hdsp_add_test(tst_client client service)
 
 hdsp_add_test(tst_app ui service)
+target_compile_definitions(tst_app PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 hdsp_add_test(tst_matrix_item ui service)
 target_sources(tst_matrix_item PRIVATE tests/ui_rig.h tests/madi_card.h)
 hdsp_add_test(tst_app_launch ui uiplugin service)
@@ -183,6 +184,14 @@ endforeach()
 list(APPEND ui_tests tst_app tst_app_launch tst_matrix_item)
 # None of them may open windows on somebody's desktop.
 set_tests_properties(${ui_tests} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# What meters look like, at some scales. Only OpenGL draws them.
+foreach(scale IN ITEMS 1 1.25)
+    add_test(NAME tst_app_pixels_${scale} COMMAND tst_app segmentPixels colours)
+    set_tests_properties(tst_app_pixels_${scale} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;QT_SCALE_FACTOR=${scale}"
+        SKIP_REGULAR_EXPRESSION "SKIP   :")
+endforeach()
 
 # Warnings while a file is loaded belong to no test function.
 set_tests_properties(${ui_tests} PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")

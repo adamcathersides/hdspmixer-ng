@@ -16,7 +16,7 @@ Rectangle {
     readonly property int padding: 7
     signal pressed
 
-    color: selected ? Qt.tint(Theme.ground, Qt.alpha(hue, hot ? 0.34 : 0.22)) : hot ? Theme.raised : Theme.ground
+    color: selected ? Qt.tint(Theme.ground, Qt.alpha(hue, hot ? Theme.selectedHotTint : Theme.selectedTint)) : hot ? Theme.raised : Theme.ground
     Accessible.role: Accessible.RadioButton
     Accessible.name: qsTr("Select the mix to %1").arg(text)
     Accessible.checkable: true
