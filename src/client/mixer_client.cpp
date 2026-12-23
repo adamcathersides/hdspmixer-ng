@@ -309,7 +309,10 @@ void MixerClient::apply(const Changed &changed, qint64 ack)
             edits_.erase(edit);
         }
         confirmed_.store(id, change.value);
-        cells |= settle(id);
+        // The answer to an older step of a drag must not pull the partner back.
+        const auto moved = moved_.find(id);
+        if (moved == moved_.end() || moved->second <= ack)
+            cells |= settle(id);
     }
 
     cells |= settleMoved(ack, links);
@@ -359,8 +362,8 @@ bool MixerClient::settle(const ParamId &id)
 }
 
 // What moved along with a linked strip is right only if the service moved it too,
-// and it tells us if it did. So we are free to go back to what is confirmed at any
-// time, and have to where no answer may come:
+// and it tells us if it did. Until then it stays where it is, but it goes back to
+// what is confirmed where no other answer may come:
 // - once the service has processed the request that moved it;
 // - if somebody else changed the strips' link first, even if we have changed it
 //   since. Unlinked, our edit moves nothing; linked, our linking copies nothing.
@@ -533,9 +536,10 @@ void MixerClient::renamePair(int row, int ch, const QString &name)
     const StripModel *const strips = model(row);
     if (!strips || ch < 0 || ch >= strips->rowCount())
         return;
-    const QString base = cleanName(name, kMaxNameLength - 2);
-    if (base == pairName(row, ch))
+    // Compared before it is shortened: "A / B" can be longer than one name.
+    if (cleanName(name, int(name.size())) == pairName(row, ch))
         return;
+    const QString base = cleanName(name, kMaxNameLength - 2);
     const int first = ch & ~1;
     if (first + 1 >= strips->rowCount()) {
         rename(row, ch, name);

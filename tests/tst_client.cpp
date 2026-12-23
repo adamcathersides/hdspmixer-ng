@@ -592,6 +592,82 @@ private slots:
         QCOMPARE(role(client.inputs(), 1, StripModel::LinkedRole).toBool(), false);
     }
 
+    // The answers to a drag's older steps must not pull the partner back.
+    void answersDoNotPullThePartnerBack()
+    {
+        Script script;
+        script.mixer.set(id(kLink1), 1);
+        MixerClient client(script.path);
+        CONNECT(client);
+        client.set(kLevel1, 0.5); // 1
+        QTRY_COMPARE(script.received.size(), 1);
+        client.set(kLevel1, 0.6); // 2
+        QTRY_COMPARE(script.received.size(), 2);
+        script.change(client, { { kLevel2, 0.5 } }, 1);
+        QCOMPARE(level(client, 0), 0.6);
+        QCOMPARE(level(client, 1), 0.6);
+        script.change(client, { { kLevel2, 0.6 } }, 2);
+        QCOMPARE(level(client, 1), 0.6);
+        // Now nothing is under way, so the next value is the service's own.
+        script.change(client, { { kLevel2, 0.7 } }, 2);
+        QCOMPARE(level(client, 1), 0.7);
+    }
+
+    void olderAnswerThenUnlinked()
+    {
+        Script script;
+        script.mixer.set(id(kLink1), 1);
+        MixerClient client(script.path);
+        CONNECT(client);
+        client.set(kLevel1, 0.5); // 1
+        QTRY_COMPARE(script.received.size(), 1);
+        client.set(kLevel1, 0.6); // 2
+        script.change(client, { { kLevel2, 0.5 } }, 1);
+        QCOMPARE(level(client, 1), 0.6);
+        script.change(client, { { kLink1, 0 }, { "/input/2/link", 0 } }, 1);
+        QCOMPARE(level(client, 0), 0.6);
+        QCOMPARE(level(client, 1), 0.5); // what was held back
+    }
+
+    void partnerFollowsADrag_data()
+    {
+        QTest::addColumn<QString>("strip");
+        QTest::addColumn<QString>("control");
+        QTest::newRow("output level") << "/output/%1" << "/level";
+        QTest::newRow("input level") << "/input/%1" << "/send/1/level";
+        QTest::newRow("input pan") << "/input/%1" << "/send/1/pan"; // mirrored
+    }
+    void partnerFollowsADrag()
+    {
+        QFETCH(QString, strip);
+        QFETCH(QString, control);
+        const QString path = strip.arg(1) + control, partner = strip.arg(2) + control;
+        const bool pan = control.endsWith("pan");
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        client.set(strip.arg(1) + "/link", 1);
+        client.set(path, 0);
+        QTRY_COMPARE(rig.value(path), 0.0);
+        QTest::qWait(20);
+        const auto shown = [&](const QString &path) { return client.mixer().get(id(path)).value(); };
+        double last = 0;
+        int backwards = 0, apart = 0;
+        for (int i = 1; i <= 500; ++i) {
+            client.set(path, i / 500.0);
+            QCoreApplication::processEvents();
+            const double now = pan ? 1.0 - shown(partner) : shown(partner);
+            backwards += now < last - 1e-9;
+            apart += std::abs(now - shown(path)) > 1e-9;
+            last = now;
+        }
+        QCOMPARE(backwards, 0);
+        QCOMPARE(apart, 0);
+        QTRY_COMPARE(rig.value(path), 1.0);
+        QTest::qWait(20);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+    }
+
     void unlinkedWhileTheLinkIsHeld()
     {
         Script script;
@@ -1053,6 +1129,12 @@ private slots:
         // What an unchanged text field gives.
         client.renamePair(kPlayback, 2, client.pairName(kPlayback, 2));
         QCOMPARE(names(), QStringList({ "ADAT1 3", "ADAT1 4" }));
+        // Also if it is longer than one name can be.
+        const QString left(35, 'a'), right(35, 'b');
+        client.rename(kPlayback, 2, left);
+        client.rename(kPlayback, 3, right);
+        client.renamePair(kPlayback, 2, client.pairName(kPlayback, 2));
+        QCOMPARE(names(), QStringList({ left, right }));
         client.renamePair(kPlayback, 2, "Synth");
         QTRY_COMPARE(rig.engine->name(Row::Playback, 3), QString("Synth R"));
         QCOMPARE(rig.engine->name(Row::Playback, 2), QString("Synth L"));
