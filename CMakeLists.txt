@@ -148,6 +148,8 @@ hdsp_add_test(tst_history core)
 hdsp_add_test(tst_groups core)
 hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
+# Has its own versions of some ALSA functions, so that it needs no card.
+hdsp_add_test(tst_compat service ALSA::ALSA)
 hdsp_add_test(tst_engine service)
 hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")

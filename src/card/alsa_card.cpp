@@ -21,8 +21,6 @@ namespace {
 constexpr int kSpeedPollMs = 500; // the rate can change without an event
 constexpr int kReopenMs = 2000;
 
-const QString kSysfs = QStringLiteral("/sys/class/sound");
-
 QByteArray deviceName(int index)
 {
     return "hw:" + QByteArray::number(index);
@@ -30,10 +28,10 @@ QByteArray deviceName(int index)
 
 // The cards present, by number. snd_card_next would hide those that may not be
 // opened.
-std::vector<int> cardIndexes()
+std::vector<int> cardIndexes(const QString &sysfs)
 {
     std::vector<int> indexes;
-    for (const QString &entry : QDir(kSysfs).entryList({ QStringLiteral("card*") })) {
+    for (const QString &entry : QDir(sysfs).entryList({ QStringLiteral("card*") })) {
         bool ok = false;
         const int index = entry.mid(4).toInt(&ok);
         if (ok)
@@ -59,9 +57,9 @@ int readLongName(int index, QString &longName)
     return err;
 }
 
-QString identityOf(int index, const QString &longName)
+QString identityOf(const QString &sysfs, int index, const QString &longName)
 {
-    const QFileInfo device(QStringLiteral("%1/card%2/device").arg(kSysfs).arg(index));
+    const QFileInfo device(QStringLiteral("%1/card%2/device").arg(sysfs).arg(index));
     return cardIdentity(longName, device.canonicalFilePath());
 }
 
@@ -95,7 +93,7 @@ bool isHdspe(CardType type)
 
 } // namespace
 
-std::unique_ptr<AlsaCard> AlsaCard::openFirst(QString *error, Access access)
+std::unique_ptr<AlsaCard> AlsaCard::openFirst(QString *error, Access access, const QString &sysfs)
 {
     QString reason = QStringLiteral("No supported RME card found.");
     int denied = -1;
@@ -107,7 +105,7 @@ std::unique_ptr<AlsaCard> AlsaCard::openFirst(QString *error, Access access)
         return nullptr;
     };
 
-    for (int index : cardIndexes()) {
+    for (int index : cardIndexes(sysfs)) {
         QString longName;
         const int err = readLongName(index, longName);
         if (err == -EACCES && denied < 0)
@@ -121,7 +119,7 @@ std::unique_ptr<AlsaCard> AlsaCard::openFirst(QString *error, Access access)
 
         const QString name = cardName(longName);
         std::unique_ptr<AlsaCard> card(
-            new AlsaCard(access, *type, name, identityOf(index, longName)));
+            new AlsaCard(access, *type, name, identityOf(sysfs, index, longName), sysfs));
         if (const int openErr = card->open(index); openErr < 0)
             return fail(openError(name, openErr));
         return card;
@@ -135,8 +133,9 @@ std::unique_ptr<AlsaCard> AlsaCard::openFirst(QString *error, Access access)
     return fail(reason);
 }
 
-AlsaCard::AlsaCard(Access access, CardType type, const QString &name, const QString &identity)
-    : access_(access), type_(type), name_(name), identity_(identity)
+AlsaCard::AlsaCard(Access access, CardType type, const QString &name, const QString &identity,
+                   const QString &sysfs)
+    : access_(access), type_(type), name_(name), identity_(identity), sysfs_(sysfs)
 {
     connect(&timer_, &QTimer::timeout, this, &AlsaCard::poll);
 }
@@ -192,6 +191,16 @@ void AlsaCard::close()
 
 int AlsaCard::readSpeed()
 {
+    if (isHdspe(type_)) {
+        // Its "System Sample Rate" is measured, and may be a few Hz above a limit
+        // when the clock comes from outside. This is what the driver itself goes by.
+        hdspm_peak_rms raw{};
+        const int err = snd_hwdep_ioctl(hwdep_, SNDRV_HDSPM_IOCTL_GET_PEAK_RMS, &raw);
+        if (err >= 0 && raw.speed <= qs)
+            speed_ = Speed(raw.speed); // numbered alike
+        return std::min(err, 0);
+    }
+
     snd_ctl_elem_value_t *value;
     snd_ctl_elem_value_alloca(&value);
     snd_ctl_elem_value_set_name(value, "System Sample Rate");
@@ -256,9 +265,9 @@ void AlsaCard::lose()
 
 void AlsaCard::reopen()
 {
-    for (int index : cardIndexes()) {
+    for (int index : cardIndexes(sysfs_)) {
         QString longName;
-        if (readLongName(index, longName) < 0 || identityOf(index, longName) != identity_)
+        if (readLongName(index, longName) < 0 || identityOf(sysfs_, index, longName) != identity_)
             continue;
         if (open(index) >= 0)
             emit found();
