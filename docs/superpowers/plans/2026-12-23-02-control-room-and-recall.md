@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Main, Speaker B, Phones and talkback roles with dim and mono; undo/redo; eight snapshots; fader, mute and solo groups.
+**Goal:** Main, Speaker B, Phones and talkback roles with dim and mono; undo/redo; eight snapshots; fader, mute and solo groups; themes and meter settings.
 
 **Architecture:** Roles and monitor switches live in `core::Mixer`, because they shape the gains. History and group arithmetic are pure `core` classes that the `Engine` drives. The service stays the only owner of state; the client learns the new state through protocol version 3 and a foldable panel at the right of the window shows it.
 
@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-22-hdspmixer-ng-design.md`
 
-**Plan series, revised:** 1 done. 2 this plan. 3 MIDI. 4 OSC and parameter reference. 5 parity and hardening: layout presets, hidden channels, free routing mode, default presets, file save/load, old preset import, several cards, loopback, meter preferences, clock status, sleep, saving off the mixer thread, a lock per card. 6 packaging and docs.
+**Plan series, revised:** 1 done. 2 this plan. 3 MIDI. 4 OSC and parameter reference. 5 parity and hardening: layout presets, hidden channels, free routing mode, default presets, file save/load, old preset import, several cards, loopback, clock status, sleep, saving off the mixer thread, a lock per card. 6 packaging and docs.
 
 ## Global Constraints
 
@@ -266,7 +266,53 @@ Each `beginEdit`..`endEdit` is one edit number, counted from 1; an edit outside 
 - [ ] **Step 4:** Whole suite. Expected: PASS.
 - [ ] **Step 5:** Commit `app: snapshots, undo and groups`.
 
-### Task 10: Documentation
+### Task 12: Meters as the user likes them (after Task 9)
+
+**Files:** Create `src/app/look.{h,cpp}`, `src/app/qml/SettingsPage.qml`; Modify `src/app/meter_ballistics.h`, `src/app/meter_item.{h,cpp}`, `src/client/meter_store.{h,cpp}`, `src/app/main.cpp`, `src/app/qml/{Main,Strip}.qml`, `CMakeLists.txt`; Test `tests/tst_app.cpp`, `tests/tst_client.cpp`, `tests/qml/tst_settings.qml`
+
+**Interfaces, produces:** the QML object `Look`, one per window, saved in `window.ini` with the other window settings; unknown or damaged values become the default:
+
+| Property | Values | Default |
+|---|---|---|
+| `meterShows` | `both` (RMS bar, peak line), `peak` (peak bar), `rms` (RMS bar only) | `both` |
+| `meterRange` | 40, 60, 90 dB | 60 |
+| `meterFall` | `slow` 8.3, `medium` 15, `fast` 23.7 dB/s, as the original | `fast` |
+| `meterHold` | 0, 1.5, 5 s, -1 until clicked | 1.5 |
+| `meterRmsPlus3` | bool; adds 3.01 dB to RMS, at most 0 dB | false |
+| `meterSegments` | bool | false |
+| `overSamples` | 1..15 full-scale samples in a row, as the card counts them | 1 |
+| `overHold` | `click` (until clicked), or 3 s | `click` |
+
+- Segments: the bar in steps with dark gaps of 1 device pixel or more, a whole number of device pixels each, so that all are equally high; the peak line lights one segment. The colours at a level are the same as without segments. The matrix has no meters.
+- A click on a meter or its over light clears the held peaks and overs of all; a tooltip says so.
+- Settings page: opened by a button in the header and `Ctrl+,`, closed by Escape; over the panel's side, so that the meters stay visible and change at once. It has a "Meters" part now and is made to take "Theme" in Task 13. A "Back to defaults" button for the part.
+- An idle meter still paints nothing, and changing a setting repaints each meter once.
+
+- [ ] **Step 1: Write failing tests** for every row of the table and every line, among them: fall times per second at 30 and 144 frames per second; +3 dB makes a full-scale sine's RMS read 0 dB; over at 2 of 3 samples stays dark; segment edges on whole device pixels at scale 1, 1.25 and 2; settings survive a restart; damaged `window.ini`.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement; look at pictures with segments, at three heights.
+- [ ] **Step 4:** Whole suite. Expected: PASS. Frame time with all meters moving and segments on stays under 8 ms at 1920x1080.
+- [ ] **Step 5:** Commit `app: meter settings and segmented meters`.
+
+### Task 13: Themes (after Task 12)
+
+**Files:** Modify `src/app/qml/Theme.qml`, `src/app/look.{h,cpp}`, `src/app/meter_item.{h,cpp}`, `src/app/matrix_item.{h,cpp}`, `SettingsPage.qml`, `Fader.qml` and every QML file with a literal colour; Create `src/app/qml/themes/*.qml`; Test `tests/tst_app.cpp`, `tests/qml/tst_themes.qml`
+
+**Interfaces, produces:** `Look.theme`: `dark` (default, exactly today's look), `light`, `contrast`, `classic`, `solarizedDark`, `solarizedLight`. Each theme is one file with the same set of named values; `Theme` hands out those of the chosen one.
+
+- All colours of the window, of the meters and of the matrix come from the theme; no literal colour is left outside of `themes/`. A test checks the sources for that, and that each theme has every value.
+- Solarized uses the published palette: base03 `#002b36`, base02 `#073642`, base01 `#586e75`, base00 `#657b83`, base0 `#839496`, base1 `#93a1a1`, base2 `#eee8d5`, base3 `#fdf6e3`, yellow `#b58900`, orange `#cb4b16`, red `#dc322f`, magenta `#d33682`, violet `#6c71c4`, blue `#268bd2`, cyan `#2aa198`, green `#859900`.
+- Classic keeps the new layout. Its colours, fader caps, buttons and meter colours follow the original hdspmixer; look at the pixmaps in a checkout of alsa-tools, `hdspmixer/pixmaps/*.xpm`, read only. Draw everything anew; copy no image. Choosing Classic also switches `meterSegments` on, and choosing another theme afterwards switches it off again, unless the user has set it since.
+- Text has a contrast of at least 4.5:1 against what it is on, in contrast 7:1; mute, solo, over and selected states can be told apart in every theme, and not by colour alone where the mixer shows them now with a letter or shape.
+- The settings page shows the six as small previews; a click changes the window at once, keyboard too. Switching never moves, resets or rebuilds a strip, and does not touch the mix.
+
+- [ ] **Step 1: Write failing tests** for each line; contrast is computed from the theme values.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement; look at pictures of all six themes, mixer, matrix, panel and settings, and correct what is off. `dark` must be pixel for pixel as before. Extend `screenshot` with a theme option.
+- [ ] **Step 4:** Whole suite. Expected: PASS.
+- [ ] **Step 5:** Commit `app: themes`.
+
+### Task 10: Documentation (last)
 
 **Files:** Modify `README.md`
 
