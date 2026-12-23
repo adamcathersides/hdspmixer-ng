@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <deque>
 #include <map>
-#include <optional>
 #include <vector>
 
 namespace hdsp {
@@ -16,15 +15,12 @@ class History {
 public:
     static constexpr size_t kMaxSteps = 200;
 
-    // One user action. It joins the newest step if that came from the same origin and
-    // has the same edit number; or if both edit numbers are 0, the first control is the
-    // same and less than 1000 ms have passed since that step last grew. Clears redo.
-    // Only mix controls are recorded. The first action after undo or redo starts a new step.
+    // One user action. It joins the newest step, of the newest 16 since the last undo
+    // or redo, that came from the same origin and has the same edit number; or if both
+    // edit numbers are 0, began with the same first control and last grew less than
+    // 1000 ms ago. Only if no newer step holds any of its controls, so that undo stays
+    // exact. Clears redo. Only mix controls are recorded.
     void add(const std::vector<Change> &, int origin, int64_t edit, int64_t nowMs);
-
-    // The value a control had before the step that such an action would join; nullopt if none.
-    std::optional<double> before(const ParamId &first, const ParamId &control, int origin,
-                                 int64_t edit, int64_t nowMs) const;
 
     std::vector<Change> undo(); // values to store, in no special order; empty if none
     std::vector<Change> redo();
@@ -42,12 +38,16 @@ private:
         int origin;
         int64_t edit;
         int64_t grownMs;
+        bool closed = false; // its gesture is not to join it
     };
 
-    bool joins(const ParamId &first, int origin, int64_t edit, int64_t nowMs) const;
+    static constexpr size_t kJoinable = 16;
+
+    // The index in undo_ of the step to join, or its size for none.
+    size_t find(const std::vector<Change> &, int origin, int64_t edit, int64_t nowMs) const;
 
     std::deque<Step> undo_, redo_; // the newest at the back
-    bool sealed_ = false;          // the newest step is not to be joined
+    size_t fresh_ = 0;             // how many at the back came after the last undo or redo
 };
 
 } // namespace hdsp

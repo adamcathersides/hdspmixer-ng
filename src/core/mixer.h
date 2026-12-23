@@ -41,6 +41,9 @@ struct SendState {
     bool operator==(const SendState &) const = default;
 };
 
+// The value as Mixer stores it: clamped, and rounded for switches. It must be finite.
+double limited(Kind, double value);
+
 class Mixer {
 public:
     explicit Mixer(Layout);

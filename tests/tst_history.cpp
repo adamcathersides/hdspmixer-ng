@@ -56,7 +56,6 @@ private slots:
         QVERIFY(!h.canRedo());
         QVERIFY(h.undo().empty());
         QVERIFY(h.redo().empty());
-        QVERIFY(!h.before(kA, kA, 1, 0, 0));
     }
 
     void undoThenRedoGivesTheExactValues()
@@ -107,7 +106,6 @@ private slots:
         History h;
         h.add({ { kA, 0.2, 1.0 }, { kB, 0.3, 0.6 } }, 1, 7, 0);
         h.add({ { kA, 1.0, 0.2 } }, 1, 7, 10);
-        QVERIFY(!h.before(kA, kA, 1, 7, 10));
         QCOMPARE(values(h.undo()), (Values{ { kB, 0.6 } }));
     }
 
@@ -149,33 +147,49 @@ private slots:
         const ParamId next = first ? kB : kA;
         History h;
         h.add({ { kA, 0.5, 1.0 } }, origin, edit, 0);
-        QVERIFY(!h.before(next, kA, nextOrigin, nextEdit, 1));
         h.add({ { next, 0.4, 0.5 } }, nextOrigin, nextEdit, 1);
         QCOMPARE(undoAll(h), 2);
     }
 
-    void onlyTheNewestStepIsJoined()
+    void joinsPastStepsThatDoNotHoldItsControls()
     {
         History h;
         h.add({ { kA, 0.5, 1.0 } }, 1, 7, 0);
-        h.add({ { kB, 0.5, 1.0 } }, 1, 8, 0);
+        h.add({ { kB, 0.5, 1.0 } }, 2, 7, 0);
         h.add({ { kA, 0.4, 0.5 } }, 1, 7, 0);
-        QCOMPARE(undoAll(h), 3);
+        QCOMPARE(values(h.undo()), (Values{ { kB, 1.0 } }));
+        QCOMPARE(values(h.undo()), (Values{ { kA, 1.0 } }));
+        QVERIFY(!h.canUndo());
     }
 
-    void beforeIsThatOfTheStepToJoin()
+    void aNewerStepWithAnyOfItsControlsIsInTheWay()
     {
         History h;
-        h.add({ { kA, 0.5, 1.0 }, { kB, 0.2, 0.25 } }, 1, 7, 0);
-        QVERIFY(h.before(kA, kA, 1, 7, 5000) == 1.0);
-        QVERIFY(h.before(kA, kB, 1, 7, 5000) == 0.25);
-        QVERIFY(!h.before(kA, { Mute, Input, 0 }, 1, 7, 0));
-        QVERIFY(!h.before(kA, kA, 1, 8, 0));
+        h.add({ { kA, 0.5, 1.0 } }, 1, 7, 0);
+        h.add({ { kB, 0.5, 1.0 } }, 2, 7, 0);
+        h.add({ { kA, 0.4, 0.5 }, { kB, 0.4, 0.5 } }, 1, 7, 0);
+        QCOMPARE(values(h.undo()), (Values{ { kA, 0.5 }, { kB, 0.5 } }));
+        QCOMPARE(undoAll(h), 2);
+    }
 
-        h.add({ { kA, 0.8, 0.9 } }, 1, 0, 0);
-        QVERIFY(h.before(kA, kA, 1, 0, 999) == 0.9);
-        QVERIFY(!h.before(kA, kA, 1, 0, 1000));
-        QVERIFY(!h.before(kB, kA, 1, 0, 0));
+    void onlyTheNewest16StepsAreJoined_data()
+    {
+        QTest::addColumn<int>("others");
+        QTest::addColumn<int>("steps");
+        QTest::newRow("16th newest") << 15 << 16;
+        QTest::newRow("17th newest") << 16 << 18;
+    }
+
+    void onlyTheNewest16StepsAreJoined()
+    {
+        QFETCH(int, others);
+        QFETCH(int, steps);
+        History h;
+        h.add({ { kA, 0.5, 1.0 } }, 1, 7, 0);
+        for (int i = 0; i < others; ++i)
+            h.add({ { kB, i + 1.0, double(i) } }, 2, i + 1, 0);
+        h.add({ { kA, 0.4, 0.5 } }, 1, 7, 0);
+        QCOMPARE(undoAll(h), steps);
     }
 
     void aDragGoesOnInANewStepAfterUndo()
@@ -184,10 +198,8 @@ private slots:
         h.add({ { kA, 0.8, 1.0 } }, 1, 7, 0);
         h.add({ { kA, 0.6, 0.8 } }, 1, 7, 10);
         QCOMPARE(values(h.undo()), (Values{ { kA, 1.0 } }));
-        QVERIFY(!h.before(kA, kA, 1, 7, 20));
         h.add({ { kA, 0.5, 1.0 } }, 1, 7, 20);
         QVERIFY(!h.canRedo());
-        QVERIFY(h.before(kA, kA, 1, 7, 30) == 1.0);
         h.add({ { kA, 0.4, 0.5 } }, 1, 7, 30);
         QCOMPARE(values(h.undo()), (Values{ { kA, 1.0 } }));
         QVERIFY(!h.canUndo());
@@ -207,26 +219,32 @@ private slots:
         h.add({ { kA, 0.9, 1.0 } }, 1, edit, 0);
         h.add({ { kB, 0.9, 1.0 } }, 2, edit, 1);
         h.undo(); // kA's step is the newest again
-        QVERIFY(!h.before(kA, kA, 1, edit, 2));
         // What records nothing does not count as the next edit.
         h.add({ { { Dim }, 1.0, 0.0 } }, 1, edit, 2);
-        QVERIFY(!h.before(kA, kA, 1, edit, 2));
         h.add({ { kA, 0.8, 0.9 } }, 1, edit, 3);
-        QVERIFY(h.before(kA, kA, 1, edit, 4) == 0.9);
 
         h.undo();
         h.redo();
-        QVERIFY(!h.before(kA, kA, 1, edit, 5));
         h.add({ { kA, 0.7, 0.8 } }, 1, edit, 5);
-        QVERIFY(h.before(kA, kA, 1, edit, 6) == 0.8);
         // Back where the new step began: the redone step is still not joined.
         h.add({ { kA, 0.8, 0.7 } }, 1, edit, 6);
-        QVERIFY(!h.before(kA, kA, 1, edit, 7));
         h.add({ { kA, 0.6, 0.8 } }, 1, edit, 7);
         QCOMPARE(values(h.undo()), (Values{ { kA, 0.8 } }));
         QCOMPARE(values(h.undo()), (Values{ { kA, 0.9 } }));
         QCOMPARE(values(h.undo()), (Values{ { kA, 1.0 } }));
         QVERIFY(!h.canUndo());
+    }
+
+    void anEmptiedStepIsNoWayIntoOlderOnes()
+    {
+        History h;
+        h.add({ { kA, 0.5, 1.0 } }, 1, 7, 0);
+        h.add({ { kB, 0.9, 1.0 } }, 2, 7, 0);
+        h.add({ { kB, 0.8, 0.9 } }, 1, 7, 0); // a second step of the gesture
+        h.add({ { kB, 0.9, 0.8 } }, 1, 7, 0); // which goes away
+        h.add({ { kA, 0.4, 0.5 } }, 1, 7, 0);
+        QCOMPARE(values(h.undo()), (Values{ { kA, 0.5 } }));
+        QCOMPARE(undoAll(h), 2);
     }
 
     void addClearsRedo()

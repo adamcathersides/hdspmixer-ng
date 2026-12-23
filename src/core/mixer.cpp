@@ -12,6 +12,13 @@ namespace {
 
 constexpr double kMaxOutput = 1.0;
 
+double defaultPan(int ch)
+{
+    return ch % 2;
+}
+
+} // namespace
+
 double limited(Kind kind, double value)
 {
     switch (kind) {
@@ -35,13 +42,6 @@ double limited(Kind kind, double value)
     }
     return value >= 0.5 ? 1.0 : 0.0;
 }
-
-double defaultPan(int ch)
-{
-    return ch % 2;
-}
-
-} // namespace
 
 Mixer::Mixer(Layout layout)
     : layout_(std::move(layout))

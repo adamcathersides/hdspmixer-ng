@@ -6,14 +6,22 @@
 
 namespace hdsp {
 
-bool History::joins(const ParamId &first, int origin, int64_t edit, int64_t nowMs) const
+size_t History::find(const std::vector<Change> &changes, int origin, int64_t edit,
+                     int64_t nowMs) const
 {
-    if (sealed_ || undo_.empty())
-        return false;
-    const Step &step = undo_.back();
-    if (step.origin != origin || step.edit != edit)
-        return false;
-    return edit != 0 || (step.first == first && nowMs - step.grownMs < 1000);
+    const ParamId &first = changes.front().id;
+    const size_t end = undo_.size() - std::min({ undo_.size(), fresh_, kJoinable });
+    for (size_t i = undo_.size(); i > end; --i) {
+        const Step &step = undo_[i - 1];
+        if (!step.closed && step.origin == origin && step.edit == edit
+            && (edit != 0 || (step.first == first && nowMs - step.grownMs < 1000)))
+            return i - 1;
+        // Joining an older step than one that holds a control would spoil undo.
+        if (std::any_of(changes.begin(), changes.end(),
+                        [&](const Change &c) { return step.controls.contains(c.id); }))
+            break;
+    }
+    return undo_.size();
 }
 
 void History::add(const std::vector<Change> &changes, int origin, int64_t edit, int64_t nowMs)
@@ -22,10 +30,13 @@ void History::add(const std::vector<Change> &changes, int origin, int64_t edit, 
                      [](const Change &c) { return isMixControl(c.id.kind); }))
         return;
     redo_.clear();
-    if (!joins(changes.front().id, origin, edit, nowMs))
+    const size_t at = find(changes, origin, edit, nowMs);
+    if (at == undo_.size()) {
         undo_.push_back({ {}, changes.front().id, origin, edit, nowMs });
+        ++fresh_;
+    }
 
-    Step &step = undo_.back();
+    Step &step = undo_[at];
     step.grownMs = nowMs;
     for (const Change &c : changes) {
         if (!isMixControl(c.id.kind))
@@ -35,27 +46,23 @@ void History::add(const std::vector<Change> &changes, int origin, int64_t edit, 
         if (it->second.after == it->second.before)
             step.controls.erase(it);
     }
-    // A step that goes away leaves an older one, which this gesture is not to join.
-    sealed_ = step.controls.empty();
-    if (sealed_)
-        undo_.pop_back();
-    else if (undo_.size() > kMaxSteps)
+    if (step.controls.empty()) {
+        // The gesture is not to find its way into an older step of its own.
+        for (size_t i = 0; i < at; ++i) {
+            Step &older = undo_[i];
+            if (older.origin == origin && older.edit == edit && (edit != 0 || older.first == step.first))
+                older.closed = true;
+        }
+        undo_.erase(undo_.begin() + std::ptrdiff_t(at));
+        --fresh_;
+    } else if (undo_.size() > kMaxSteps) {
         undo_.pop_front();
-}
-
-std::optional<double> History::before(const ParamId &first, const ParamId &control, int origin,
-                                      int64_t edit, int64_t nowMs) const
-{
-    if (!joins(first, origin, edit, nowMs))
-        return std::nullopt;
-    const auto &controls = undo_.back().controls;
-    const auto it = controls.find(control);
-    return it == controls.end() ? std::nullopt : std::optional(it->second.before);
+    }
 }
 
 std::vector<Change> History::undo()
 {
-    sealed_ = true;
+    fresh_ = 0;
     std::vector<Change> changes;
     if (undo_.empty())
         return changes;
@@ -68,7 +75,7 @@ std::vector<Change> History::undo()
 
 std::vector<Change> History::redo()
 {
-    sealed_ = true;
+    fresh_ = 0;
     std::vector<Change> changes;
     if (redo_.empty())
         return changes;
