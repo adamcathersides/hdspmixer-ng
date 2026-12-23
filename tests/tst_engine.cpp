@@ -95,6 +95,22 @@ struct Rig {
         return true;
     }
     void stop() { engine.reset(); } // saves what is pending
+    // Of a card without a service: all gains are 0 then.
+    void reboot()
+    {
+        QVERIFY(!engine);
+        card.setPresent(false);
+        card.setPresent(true);
+    }
+    // Every crosspoint, whether the layout has it or not.
+    std::vector<int> allGains()
+    {
+        std::vector<int> gains;
+        for (int src = 0; src < 52; ++src)
+            for (int dst = 0; dst < 26; ++dst)
+                gains.push_back(card.gain(src, dst));
+        return gains;
+    }
     static void settle() { QCoreApplication::processEvents(); }
 
     QString file() const { return store.path(card.id); }
@@ -206,8 +222,95 @@ private slots:
         QCOMPARE(e.mixer().get(level(0, 0, Row::Playback)), std::optional(1.0));
         QCOMPARE(e.mixer().get(level(3, 2)), std::optional(12345.0 / kUnity));
         QCOMPARE(rig.card.attempts, 0);
+    }
+
+    // The driver starts silent after a reboot, so what was taken over must be in
+    // the file even if the user never changed anything.
+    void adoptedMixSurvivesAReboot()
+    {
+        Rig rig;
+        rig.card.poke(3, 4, 12345);
+        const std::vector<int> before = rig.allGains();
+        rig.start();
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(rig.file()), 3000); // not only at the end
         rig.stop();
-        QVERIFY(!QFile::exists(rig.file())); // nothing changed, nothing to save
+        QCOMPARE(rig.card.attempts, 0);
+        QCOMPARE(rig.saved("single")["/playback/1/send/1/level"].toDouble(), 1.0);
+
+        rig.reboot();
+        Engine &e = rig.start();
+        QCOMPARE(e.warnings(), QStringList());
+        QCOMPARE(rig.allGains(), before);
+    }
+
+    // Else silence would be what is restored from then on.
+    void silenceIsNotSavedAsTheFirstMix()
+    {
+        Rig rig;
+        rig.reboot();
+        rig.start();
+        QTest::qWait(700);
+        rig.stop();
+        QCOMPARE(rig.card.attempts, 0);
+        QVERIFY(!QFile::exists(rig.file()));
+
+        // So what plays at the next start is taken over.
+        rig.card.poke(3, 4, 12345);
+        QCOMPARE(rig.start().mixer().get(level(3, 2)), std::optional(12345.0 / kUnity));
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    void mixOfTheOtherMixerReplacesNoSavedOne()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        const QByteArray saved = Rig::read(rig.file());
+        rig.card.poke(0, 0, 77);
+        rig.card.attempts = 0;
+        rig.otherMixer = true;
+        rig.start();
+        QTest::qWait(700);
+        QCOMPARE(Rig::read(rig.file()), saved);
+        rig.stop();
+        QCOMPARE(Rig::read(rig.file()), saved);
+        QVERIFY(!QFile::exists(rig.file() + ".prev"));
+
+        // Another speed's mix is no reason not to save this one, nor is it lost.
+        rig.write(quoted("{'version':1,'speeds':{'double':{'/input/1/mute':1}}}"));
+        rig.start();
+        rig.stop();
+        QCOMPARE(rig.saved("double"), (QJsonObject{ { "/input/1/mute", 1 } }));
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 77.0 / kUnity);
+        QCOMPARE(rig.card.attempts, 0);
+    }
+
+    // The saved mix holds only 0 dB on both sides. While the card still has more,
+    // that is left alone; only after a reboot is it 6 dB less.
+    void adoptedGainsOverTheLimit()
+    {
+        Rig rig;
+        rig.card.poke(5, 0, 65535);
+        rig.card.poke(5, 1, 65535);
+        rig.card.poke(6, 0, 65535);
+        rig.card.poke(6, 1, 40000);
+        const std::vector<int> before = rig.allGains();
+        rig.start();
+        rig.stop();
+        QCOMPARE(rig.saved("single")["/input/6/send/1/level"].toDouble(), 2.0);
+        for (int i = 0; i < 2; ++i) {
+            rig.start();
+            QTest::qWait(50);
+            rig.stop();
+        }
+        QCOMPARE(rig.card.attempts, 0);
+        QCOMPARE(rig.allGains(), before);
+
+        rig.reboot();
+        rig.start();
+        QCOMPARE(rig.card.gain(5, 0), kUnity);
+        QCOMPARE(rig.card.gain(5, 1), kUnity);
+        QVERIFY(rig.card.gain(6, 0) + rig.card.gain(6, 1) <= 2 * kUnity + 1);
     }
 
     void savedStateEqualToTheCardWritesNothing()
@@ -891,7 +994,7 @@ private slots:
         QCOMPARE(signalled, 0);
         rig.stop();
         QCOMPARE(rig.card.attempts, 0);
-        QVERIFY(!QFile::exists(rig.file()));
+        QVERIFY(!rig.saved("single").contains("/input/1/send/1/level"));
     }
 
     // The model holds at most 2.0 per send, so it cannot represent this.
@@ -1031,6 +1134,40 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(rig.file()), 3000);
         QVERIFY(sinceLast.elapsed() >= 450);
         QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.4);
+    }
+
+    // A controller that never rests must not keep the mix from being saved.
+    void savesDuringEndlessMovement()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        QElapsedTimer moving;
+        moving.start();
+        qint64 firstSave = -1;
+        for (int i = 0; moving.elapsed() < 8000 && firstSave < 0; ++i) {
+            e.set(level(0), 0.25 + i % 100 / 200.0, 0);
+            QTest::qWait(20);
+            if (QFile::exists(rig.file()))
+                firstSave = moving.elapsed();
+        }
+        QVERIFY2(firstSave > 4000, qPrintable(QString::number(firstSave)));
+        QVERIFY(rig.saved("single").contains("/input/1/send/1/level"));
+    }
+
+    // Trying again at every change would be as bad.
+    void savesNoMoreOftenAfterAFailure()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        QVERIFY(QDir().mkdir(rig.file())); // nothing can be saved there
+        e.set(level(0), 0.5, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(e.warnings().join(' ').contains("could not be saved"), 3000);
+        QVERIFY(QDir().rmdir(rig.file()));
+        e.set(level(0), 0.6, 0);
+        QTest::qWait(100);
+        QVERIFY(!QFile::exists(rig.file())); // waits as usual
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(rig.file()), 3000);
+        QVERIFY(!e.warnings().join(' ').contains("could not be saved"));
     }
 
     void savesAtShutdown()

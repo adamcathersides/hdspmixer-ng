@@ -21,6 +21,7 @@ namespace hdsp {
 namespace {
 
 constexpr int kSaveDelayMs = 500;
+constexpr int kMaxSaveDelayMs = 5000; // if there is always another change
 constexpr int kRetryMs = 1000;
 
 QString speedKey(Speed speed)
@@ -438,7 +439,12 @@ bool Engine::syncWithCard()
     sync_ = Sync::Done;
     if (adopt) {
         mixer_ = std::move(card->mixer);
-        if (haveMix_) // the user asked to replace it
+        // After a reboot the card is silent, so this must be in the file by then.
+        // But silence is no mix worth keeping, and a saved one is replaced only
+        // if the user asked for that.
+        const bool isFirst = !speeds_.contains(speedKey(speed_))
+            && std::any_of(atCard.begin(), atCard.end(), [](const GainWrite &g) { return g.value > 0; });
+        if (haveMix_ || isFirst)
             scheduleSave();
         haveMix_ = true;
     } else {
@@ -470,7 +476,10 @@ void Engine::flush()
 void Engine::scheduleSave()
 {
     dirty_ = true;
-    saveTimer_.start(kSaveDelayMs);
+    if (!saveTimer_.isActive())
+        firstUnsaved_.start();
+    const qint64 left = kMaxSaveDelayMs - firstUnsaved_.elapsed();
+    saveTimer_.start(int(std::clamp<qint64>(left, 0, kSaveDelayMs)));
 }
 
 // If this fails, the next change or the end of the program tries again.

@@ -8,6 +8,7 @@
 #include "core/mixer.h"
 #include "service/store.h"
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
@@ -38,7 +39,8 @@ public:
     bool savePending();
 
     // Restores the saved mix, or adopts the card's gains if there is none or
-    // another mixer is running. Until then there are no controls.
+    // another mixer is running. Until then there are no controls. What was adopted
+    // because there is none is saved, unless it is silence.
     // Later, a warning says while another mixer is running. If that has changed
     // gains by the time it ends, another warning stays until they are read, or are
     // as before. Until then nothing is restored: the user has not decided yet
@@ -132,6 +134,7 @@ private:
     std::map<Warning, QString> warnings_;
 
     QTimer flushTimer_, retryTimer_, saveTimer_, otherMixerTimer_;
+    QElapsedTimer firstUnsaved_; // since the save timer was first started
 };
 
 } // namespace hdsp
