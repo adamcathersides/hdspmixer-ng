@@ -506,6 +506,31 @@ Item {
             compare(name.text, "Kick");
         }
 
+        // What the user typed counts, also if it is what was there when the field opened.
+        function test_typedWhatItWas_data() {
+            return [
+                { tag: "Enter", leave: () => keyClick(Qt.Key_Return) },
+                { tag: "Tab", leave: () => keyClick(Qt.Key_Tab) },
+                { tag: "click", leave: () => mouseClick(control(0, 6, "mute")) }
+            ];
+        }
+        function test_typedWhatItWas(data) {
+            Mixer.set("/input/3/send/1/level", 1);
+            const field = control(0, 2, "level");
+            for (const typed of [true, false]) {
+                compare(field.text, "0.0");
+                tryVerify(() => Rig.value("/input/3/send/1/level") === 1);
+                mouseClick(field);
+                if (typed)
+                    type("0.0");
+                Rig.set("/input/3/send/1/level", 0.5); // somebody else
+                tryCompare(field, "text", "-6.0");
+                data.leave();
+                verify(!field.editing);
+                compare(field.text, typed ? "0.0" : "-6.0");
+            }
+        }
+
         function test_dragWhileTheStripMoves_data() {
             return [
                 { tag: "row above folds", folds: true },

@@ -659,7 +659,9 @@ Item {
         function test_typedWhatItWas_data() {
             return [
                 { tag: "by typing", begin: () => type("0.0") },
-                { tag: "with F2", begin: () => { keyClick(Qt.Key_F2); type("0.0"); } }
+                { tag: "with F2", begin: () => { keyClick(Qt.Key_F2); type("0.0"); } },
+                { tag: "left by a click", begin: () => type("0.0"), leave: () => mouseClick(elsewhere) },
+                { tag: "left by Tab", begin: () => type("0.0"), leave: () => keyClick(Qt.Key_Tab) }
             ];
         }
         function test_typedWhatItWas(data) {
@@ -668,14 +670,18 @@ Item {
             wait(50);
             Rig.set("/input/6/send/3/level", 0.5);
             tryVerify(() => level(5, 5) === 0.5);
-            keyClick(Qt.Key_Return);
+            const leave = data.leave ?? (() => keyClick(Qt.Key_Return));
+            leave();
             compare(level(5, 5), 1);
             tryVerify(() => Rig.value("/input/6/send/3/level") === 1);
+            if (data.leave)
+                click(5, 5); // back to it, which turns it off
+            Mixer.setCell(0, 5, 5, 1);
             // With nothing typed, there is nothing to set
             keyClick(Qt.Key_F2);
             Rig.set("/input/6/send/3/level", 0.5);
             tryVerify(() => level(5, 5) === 0.5);
-            keyClick(Qt.Key_Return);
+            leave();
             verify(!cells.editing);
             wait(50);
             compare(Rig.value("/input/6/send/3/level"), 0.5);

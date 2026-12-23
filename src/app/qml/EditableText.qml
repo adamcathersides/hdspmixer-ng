@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Templates as T
 
 // A text that turns into a field on edit(). Enter, or going to something else in
-// the window, commits what was typed, if it is new; Enter also if it is not.
+// the window, commits what was typed, also if it is what was there before.
 // Escape does not, nor does anything that takes the field away. While another
 // window has the focus, the field waits.
 T.Control {
@@ -63,7 +63,7 @@ T.Control {
         if (keepFocus)
             home.forceActiveFocus(Qt.TabFocusReason);
         // The same text on purpose counts too: the real one may be another by now.
-        if (typed !== initial || keepFocus && touched)
+        if (touched)
             committed(typed);
     }
 
