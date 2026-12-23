@@ -165,22 +165,23 @@ void measure(QQuickWindow &window, int seconds, const char *what, const char *ac
 }
 
 // The matrix with a level in every cell.
-void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
+void benchMatrix(QQuickWindow &window, MixerClient &client, int seconds)
 {
-    MixerClient &client = rig.client();
     auto *const view = findItem(window.contentItem(), QStringLiteral("matrix"));
     auto *const matrix = view ? view->findChild<MatrixItem *>() : nullptr;
     if (!matrix)
         qFatal("There is no matrix.");
-    // Everything changes at once when the client takes a new state from the card.
-    const int sources = matrix->rows(), outs = matrix->columns();
-    const auto fill = [&](int level) {
+    // Everything changes at once when a snapshot is recalled.
+    const int sources = matrix->rows(), outs = matrix->columns(), inputs = matrix->inputRows();
+    for (const int slot : { 0, 1 }) {
         for (int source = 0; source < sources; ++source)
             for (int out = 0; out < outs; ++out)
-                rig.card().writeGain(source, out, level + 40 * source + 7 * out);
-        client.readFromCard();
-    };
-    fill(6000);
+                client.setCell(source < inputs ? 0 : 1, source < inputs ? source : source - inputs, out,
+                               (6000.0 * (slot + 1) + 40 * source + 7 * out) / 32768);
+        client.storeSnapshot(slot);
+    }
+    while (!client.snapshots()->data(client.snapshots()->index(1), SnapshotModel::FilledRole).toBool())
+        wait(20);
     wait(300);
     const int before = matrix->writtenCells();
     int fills = 0;
@@ -194,7 +195,7 @@ void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
     });
     std::printf("%d x %d cells\n", sources, outs);
     measure(window, seconds, "Matrix, all levels new every 100 ms:", "  asking for them", 100,
-            [&](double) { fill(++fills % 2 ? 12000 : 6000); });
+            [&](double) { client.recallSnapshot(fills++ % 2); });
     QObject::disconnect(timing);
     report("  preparing the cells", polish);
     std::printf("  cells written in %d updates: %d\n", fills, matrix->writtenCells() - before);
@@ -309,7 +310,6 @@ int main(int argc, char *argv[])
     parser.addOption({ "starting", "While the service is being started." });
     parser.addOption({ "failed", "After it could not be started." });
     parser.addOption({ "warning", "With the warning about the old hdspmixer." });
-    parser.addOption({ "read", "Click \"Read from card\"." });
     parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
@@ -351,13 +351,6 @@ int main(int argc, char *argv[])
         for (const char *link : { "/output/1/link", "/input/3/link", "/playback/3/link" })
             client.set(QString::fromLatin1(link), 1);
     wait(noService ? 400 : 1500);
-    if (parser.isSet("read")) {
-        QQuickItem *const button = findItem(window.contentItem(), QStringLiteral("readCard"));
-        const QPointF at = button->mapToScene({ button->width() / 2, button->height() / 2 });
-        mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
-        mouse(window, QEvent::MouseButtonRelease, at);
-        wait(200);
-    }
     if (parser.isSet("limited")) {
         client.setCell(0, 3, 0, 1.6);
         client.setCell(0, 3, 1, 0);
@@ -372,7 +365,7 @@ int main(int argc, char *argv[])
     std::printf("%d x %d, graphics API %d, device pixel ratio %g\n", window.width(), window.height(),
                 int(api), window.effectiveDevicePixelRatio());
     if (parser.isSet("bench") && parser.isSet("matrix"))
-        benchMatrix(window, rig, parser.value("bench").toInt());
+        benchMatrix(window, client, parser.value("bench").toInt());
     else if (parser.isSet("bench"))
         bench(window, client, parser.value("bench").toInt());
     for (const QString &file : parser.positionalArguments())

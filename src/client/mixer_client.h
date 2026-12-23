@@ -22,6 +22,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -138,9 +139,11 @@ public:
 
     Q_INVOKABLE void set(const QString &path, double v);
     // In between, others' changes of this control are held back, so that it does
-    // not move under the user's hand. Losing the connection ends every edit. All
-    // that is set in one edit is undone together, and so is a cell of a send whose
-    // level is being edited. Talkback is never held back.
+    // not move under the user's hand. All that is set in one edit is undone together,
+    // and so is a cell of a send whose level is being edited. Talkback is never held
+    // back. A lost connection and a new layout end every edit: until endEdit or a new
+    // beginEdit, what is set on those controls is ignored. So it is after a beginEdit
+    // while the control cannot be edited.
     Q_INVOKABLE void beginEdit(const QString &path);
     Q_INVOKABLE void endEdit(const QString &path);
     // The gain from a strip to one output; see Mixer::setCell.
@@ -160,8 +163,6 @@ public:
     // both originals.
     Q_INVOKABLE void renamePair(int row, int ch, const QString &name);
     Q_INVOKABLE void clearSolos();
-    // Replaces the mix with what the card plays.
-    Q_INVOKABLE void readFromCard();
 
     // What these do shows once the service has done it. Pairs, channels, groups and
     // slots count from 0; what does not exist is ignored.
@@ -242,6 +243,7 @@ private:
     bool canEdit() const;
     std::optional<ParamId> control(const QString &path) const;
     void set(const ParamId &, double, qint64 edit);
+    void interruptEdits();
     qint64 editOf(const ParamId &) const; // 0 if it is not held
     void act(int slot, SnapshotAction::Do, const QString &name = {});
     void edited(qint64 n, const std::vector<ParamId> &own, const std::vector<Change> &);
@@ -298,6 +300,9 @@ private:
     std::map<ParamId, qint64> moved_;
     // Between beginEdit and endEdit, with the edit's number
     std::map<ParamId, qint64> held_;
+    // Held when the connection or the layout was lost, or pressed when it could not be
+    // edited, and not let go since
+    std::set<ParamId> interrupted_;
     std::map<NameKey, qint64> nameEdits_;
 
     std::deque<Pending> pending_;

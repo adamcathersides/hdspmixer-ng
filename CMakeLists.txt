@@ -89,12 +89,6 @@ foreach(weight IN ITEMS Medium SemiBold)
     set_source_files_properties(${font} PROPERTIES QT_RESOURCE_ALIAS fonts/${weight}.ttf)
 endforeach()
 qt_add_library(ui STATIC)
-option(HDSPMIXER_ANY_QT "Run with later versions of Qt than this one, for packages" OFF)
-if(HDSPMIXER_ANY_QT)
-    # Machine code made from QML uses private functions of Qt. Bytecode does not,
-    # and another Qt makes its own.
-    set_target_properties(ui PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
-endif()
 qt_add_qml_module(ui
     URI Hdspmixer
     VERSION 1.0
@@ -156,6 +150,11 @@ hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
 # Has its own versions of some ALSA functions, so that it needs no card.
 hdsp_add_test(tst_compat service ALSA::ALSA)
+add_test(NAME tst_compat_symbols COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
+    -DPROGRAM=$<TARGET_FILE:tst_compat> -P ${CMAKE_SOURCE_DIR}/tests/check_alsa_symbols.cmake)
+# Without that, tst_compat does not run.
+set_tests_properties(tst_compat_symbols PROPERTIES FIXTURES_SETUP alsa_stand_in)
+set_tests_properties(tst_compat PROPERTIES FIXTURES_REQUIRED alsa_stand_in)
 hdsp_add_test(tst_engine service)
 hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")

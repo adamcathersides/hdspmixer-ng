@@ -190,7 +190,6 @@ Window {
         StatusBar {
             Layout.fillWidth: true
             ready: root.ready
-            accent: mixer.accent
             readout: root.matrixShown ? matrix.readout : ""
             notice: matrix.canDraw ? "" : qsTr("No meters and no matrix: they need a graphics driver with OpenGL or Vulkan.")
             hints: root.matrixShown ? [
