@@ -111,6 +111,32 @@ private slots:
         QCOMPARE(repeats.turn(0.9, 10), Result::Wait);
     }
 
+    // The control goes elsewhere while the hand turns, and the device returns that.
+    void returnedValuesAreNoHand()
+    {
+        for (const bool byHand : { true, false }) {
+            Hand hand;
+            hand.turn(0.505);
+            QCOMPARE(hand.turn(0.52, 20), Result::Follow);
+            hand.control = 0.2;
+            QCOMPARE(hand.takeover.move(0.2, kStep, 0.2, 0.2, hand.now += 20, byHand), Result::Same);
+            QCOMPARE(hand.turn(0.45, 20), Result::Wait);
+            QCOMPARE(hand.control, 0.2);
+        }
+        // Nor do several of them make a turn
+        Hand hand;
+        hand.control = 0.2;
+        QCOMPARE(hand.takeover.move(0.2, kStep, 0.2, 0.2, hand.now += 20, false), Result::Same);
+        QCOMPARE(hand.takeover.move(0.25, kStep, 0.2, 0.2, hand.now += 20, false), Result::Follow);
+        QCOMPARE(hand.turn(0.45, 20), Result::Wait);
+        // But a hand that turns can pass one.
+        Hand turns;
+        turns.turn(0.505);
+        QCOMPARE(turns.turn(0.52, 20), Result::Follow);
+        QCOMPARE(turns.takeover.move(0.52, kStep, 0.52, 0.52, turns.now += 20, false), Result::Same);
+        QCOMPARE(turns.turn(0.7, 20), Result::Follow);
+    }
+
     void oneWrongValue()
     {
         Hand hand;

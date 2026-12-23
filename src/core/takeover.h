@@ -20,7 +20,10 @@ public:
     };
     // The hand's knob is at position now, and its steps are of this size. The mixer
     // has value for the control, which is at present.
-    Result move(double position, double step, double value, double present, int64_t nowMs);
+    // What a device may only be returning is not known to be byHand: it does not start a
+    // turn, but one that goes on may pass it.
+    Result move(double position, double step, double value, double present, int64_t nowMs,
+                bool byHand = true);
     void follow(double value); // the mixer has this now, because of the hand
     void release();            // wait again
     void forget();             // the same, and where the knob is is no longer known

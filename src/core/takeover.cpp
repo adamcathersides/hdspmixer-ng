@@ -22,7 +22,7 @@ constexpr double kRounding = 1e-9;
 } // namespace
 
 Takeover::Result Takeover::move(double position, double step, double value, double present,
-                                int64_t nowMs)
+                                int64_t nowMs, bool byHand)
 {
     if (!std::isfinite(position) || !std::isfinite(present))
         return Result::Wait;
@@ -36,6 +36,10 @@ Takeover::Result Takeover::move(double position, double step, double value, doub
     }
 
     if (std::abs(position - present) <= step / 2 + kRounding) {
+        // If something else has brought the control here, the hand has not moved it yet. The
+        // device may only be returning what it was sent.
+        if (given_ != value)
+            turning_ = false;
         given_ = value;
         return Result::Same;
     }
@@ -43,7 +47,7 @@ Takeover::Result Takeover::move(double position, double step, double value, doub
         // One of several targets can be away from the knob, moved by its group.
         const bool there = std::abs(position - present) <= kMaxStep + kNear;
         if (quickly || (inOneStep && there)) {
-            turning_ = true;
+            turning_ |= byHand;
             return Result::Follow;
         }
     }
@@ -53,7 +57,7 @@ Takeover::Result Takeover::move(double position, double step, double value, doub
     const bool atEnd = inOneStep && position != *last
         && (std::max(position, present) <= kEnd || std::min(position, present) >= 1.0 - kEnd);
     if (passed || atEnd || std::abs(position - present) <= kNear + kRounding) {
-        turning_ = true;
+        turning_ = byHand;
         return Result::TakeOver;
     }
     return Result::Wait;

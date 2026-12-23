@@ -424,7 +424,8 @@ void MidiControl::turn(const MidiSource &from, Source &source, int value, int st
         }
         const double position = midiPosition(*id, value, steps);
         const Takeover::Result result =
-            binding.takeover.move(position, 1.0 / steps, *has, positionOf(*id, *has), atMs);
+            binding.takeover.move(position, 1.0 / steps, *has, positionOf(*id, *has), atMs,
+                                  hearing != Hearing::Echo);
         // Not if the device only repeats where the knob is, or tells it for the first time.
         const bool moved = binding.knob && *binding.knob != position;
         binding.knob = position;
