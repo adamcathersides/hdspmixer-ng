@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -29,6 +30,18 @@ bool isObjectOf(const QJsonValue &value, Test test)
     return std::all_of(object.begin(), object.end(), test);
 }
 
+// The same for an array.
+template<typename Test>
+bool isArrayOf(const QJsonValue &value, Test test)
+{
+    if (value.isUndefined())
+        return true;
+    if (!value.isArray())
+        return false;
+    const QJsonArray array = value.toArray();
+    return std::all_of(array.begin(), array.end(), test);
+}
+
 bool isText(const QJsonValue &value)
 {
     return value.isString();
@@ -39,6 +52,23 @@ bool isLevel(const QJsonValue &value)
     return value.isDouble() && std::isfinite(value.toDouble());
 }
 
+bool isMixes(const QJsonValue &speeds)
+{
+    return isObjectOf(speeds, [](const QJsonValue &speed) { return isObjectOf(speed, isLevel); });
+}
+
+bool isGroups(const QJsonValue &groups)
+{
+    return isArrayOf(groups, [](const QJsonValue &group) { return isArrayOf(group, isText); });
+}
+
+bool isSnapshot(const QJsonValue &snapshot)
+{
+    const QJsonValue name = snapshot[QLatin1String("name")];
+    return snapshot.isObject() && (name.isUndefined() || isText(name))
+        && isMixes(snapshot[QLatin1String("speeds")]);
+}
+
 // Only the types: which paths and values make sense is the mixer's business.
 bool isGood(const QJsonObject &state)
 {
@@ -47,9 +77,9 @@ bool isGood(const QJsonObject &state)
         && isObjectOf(state[QLatin1String("names")], isText)
         && isObjectOf(state[QLatin1String("roles")], isText)
         && isObjectOf(state[QLatin1String("monitor")], isLevel)
-        && isObjectOf(state[QLatin1String("speeds")], [](const QJsonValue &speed) {
-               return speed.isObject() && isObjectOf(speed, isLevel);
-           });
+        && isObjectOf(state[QLatin1String("groups")], isGroups)
+        && isArrayOf(state[QLatin1String("snapshots")], isSnapshot)
+        && isMixes(state[QLatin1String("speeds")]);
 }
 
 std::optional<QByteArray> readFile(const QString &path)

@@ -4,6 +4,7 @@
 #include "ipc/messages.h"
 
 #include <QFile>
+#include <QJsonArray>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -24,6 +25,7 @@ namespace {
 constexpr int kSaveDelayMs = 500;
 constexpr int kMaxSaveDelayMs = 5000; // if there is always another change
 constexpr int kRetryMs = 1000;
+constexpr size_t kMaxGestures = 64; // far more than go on at once
 
 QString speedKey(Speed speed)
 {
@@ -33,14 +35,6 @@ QString speedKey(Speed speed)
     case Speed::Quad: break;
     }
     return QStringLiteral("quad");
-}
-
-QString nameKey(Row row, const Channel &channel)
-{
-    const QLatin1String rowName(row == Row::Input      ? "input"
-                                : row == Row::Playback ? "playback"
-                                                       : "output");
-    return rowName + QLatin1Char('/') + QString::fromStdString(channel.id);
 }
 
 constexpr const char *kRoleNames[] = { "", "main", "speakerB", "phones1", "phones2",
@@ -145,6 +139,7 @@ Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixer
     : card_(card), store_(store), otherMixerRunning_(std::move(otherMixerRunning)),
       writer_(card), mixer_(Layout{})
 {
+    clock_.start();
     for (QTimer *timer : { &flushTimer_, &retryTimer_, &saveTimer_ })
         timer->setSingleShot(true);
     connect(&flushTimer_, &QTimer::timeout, this, &Engine::flush);
@@ -191,6 +186,8 @@ void Engine::start()
     if (saved) {
         speeds_ = (*saved)[QLatin1String("speeds")].toObject();
         roles_ = (*saved)[QLatin1String("roles")].toObject();
+        groups_.load((*saved)[QLatin1String("groups")].toObject());
+        snapshots_.load((*saved)[QLatin1String("snapshots")].toArray());
         // enterSpeed passes these on.
         const QJsonObject monitor = (*saved)[QLatin1String("monitor")].toObject();
         for (auto it = monitor.begin(); it != monitor.end(); ++it)
@@ -273,22 +270,163 @@ void Engine::showChangedLevels()
                    : QString());
 }
 
-void Engine::set(const ParamId &id, double value, int origin)
+void Engine::set(const ParamId &id, double value, int origin, qint64 edit)
 {
     // Without strips the master switches would still exist.
-    if (!mixer_.layout().pairs.empty())
-        report(mixer_.set(id, value), origin);
+    if (mixer_.layout().pairs.empty() || !mixer_.get(id))
+        return;
+    std::vector<Change> followers; // worked out before the control moves
+    if (mayMoveGroups(id, origin, edit))
+        followers = balance_.followers(mixer_, groupsHere_, id, value);
+    std::vector<Change> changes = mixer_.set(id, value);
+    rememberGesture(id, origin, edit);
+    if (changes.empty())
+        return; // e.g. "not muted" again, which is not to open the others
+    for (const Change &follower : followers) {
+        const std::vector<Change> more = mixer_.set(follower.id, follower.value);
+        changes.insert(changes.end(), more.begin(), more.end());
+    }
+    reportEdit(changes, origin, edit);
 }
 
-void Engine::setCell(Row row, int ch, int outCh, double gain, int origin)
+void Engine::setCell(Row row, int ch, int outCh, double gain, int origin, qint64 edit)
 {
-    report(mixer_.setCell(row, ch, outCh, gain), origin);
+    reportEdit(mixer_.setCell(row, ch, outCh, gain), origin, edit);
 }
 
-void Engine::restoreSend(Row row, int ch, int pair, const SendState &state, int origin)
+void Engine::restoreSend(Row row, int ch, int pair, const SendState &state, int origin, qint64 edit)
 {
     if (const auto changes = mixer_.restore(row, ch, pair, state))
-        report(*changes, origin);
+        reportEdit(*changes, origin, edit);
+}
+
+void Engine::reportEdit(const std::vector<Change> &changes, int origin, qint64 edit)
+{
+    if (changes.empty())
+        return;
+    history_.add(changes, origin, edit, clock_.elapsed());
+    report(changes, origin);
+    showHistory();
+}
+
+// Not if the gesture has moved the control before, and it is no longer there.
+bool Engine::mayMoveGroups(const ParamId &id, int origin, qint64 edit) const
+{
+    return std::none_of(gestures_.begin(), gestures_.end(), [&](const Gesture &g) {
+        return edit != 0 && g.origin == origin && g.edit == edit && g.id == id
+            && mixer_.get(id) != g.value;
+    });
+}
+
+// Nothing else forgets a gesture, not even adoption or a new layout: the hand may
+// still be on the control, and that has moved.
+void Engine::rememberGesture(const ParamId &id, int origin, qint64 edit)
+{
+    if (edit == 0)
+        return;
+    std::erase_if(gestures_, [&](const Gesture &g) { return g.origin == origin; });
+    if (gestures_.size() == kMaxGestures)
+        gestures_.erase(gestures_.begin());
+    gestures_.push_back({ origin, edit, id, *mixer_.get(id) });
+}
+
+void Engine::showHistory()
+{
+    const std::pair now(canUndo(), canRedo());
+    if (std::exchange(shownHistory_, now) != now)
+        emit historyChanged();
+}
+
+void Engine::forgetHistory()
+{
+    history_.clear();
+    shownHistory_ = {};
+    balance_.clear();
+}
+
+std::vector<Change> Engine::store(std::vector<Change> values)
+{
+    // All are compared first, because the two strips of a link share its value.
+    std::erase_if(values, [&](Change &change) {
+        change.before = mixer_.get(change.id).value_or(change.value);
+        return change.before == change.value;
+    });
+    for (const Change &change : values)
+        mixer_.store(change.id, change.value);
+    return values;
+}
+
+void Engine::undo()
+{
+    report(store(history_.undo()), 0);
+    showHistory();
+}
+
+void Engine::redo()
+{
+    report(store(history_.redo()), 0);
+    showHistory();
+}
+
+void Engine::setGroupMember(GroupKind kind, int group, Row row, int ch, bool member)
+{
+    const Channel *strip = channel(row, ch);
+    if (group < 0 || group >= kGroups || !strip || (row == Row::Output && kind != GroupKind::Fader))
+        return;
+    bool changed = groups_.set(kind, group, channelKey(row, *strip), member);
+    if (mixer_.get({ Kind::Link, row, ch }) == 1.0)
+        changed |= groups_.set(kind, group, channelKey(row, *channel(row, ch ^ 1)), member);
+    if (!changed)
+        return;
+    groupsHere_ = groups_.in(mixer_.layout());
+    scheduleSave();
+    emit groupsChanged();
+}
+
+std::array<SnapshotInfo, Snapshots::kSlots> Engine::snapshots() const
+{
+    return snapshots_.infos(speedKey(speed_));
+}
+
+void Engine::storeSnapshot(int slot)
+{
+    if (!haveMix_ || !snapshots_.store(slot, speedKey(speed_), toJson(mixer_, isMixControl)))
+        return;
+    scheduleSave();
+    emit snapshotsChanged();
+}
+
+void Engine::recallSnapshot(int slot)
+{
+    const std::optional<QJsonObject> mix = snapshots_.mix(slot, speedKey(speed_));
+    if (!haveMix_ || !mix)
+        return;
+    Mixer wanted(mixer_.layout());
+    restore(wanted, *mix);
+    std::vector<Change> values = wanted.all();
+    std::erase_if(values, [](const Change &change) { return !isMixControl(change.id.kind); });
+
+    snapshots_.setActive(-1); // else it would count as modified
+    // The number is its own, so that it does not join the step of another recall.
+    reportEdit(store(std::move(values)), 0, --recalls_);
+    snapshots_.setActive(slot);
+    emit snapshotsChanged();
+}
+
+void Engine::renameSnapshot(int slot, const QString &name)
+{
+    if (!snapshots_.rename(slot, name))
+        return;
+    scheduleSave();
+    emit snapshotsChanged();
+}
+
+void Engine::clearSnapshot(int slot)
+{
+    if (!snapshots_.clear(slot))
+        return;
+    scheduleSave();
+    emit snapshotsChanged();
 }
 
 void Engine::report(const std::vector<Change> &changes, int origin)
@@ -296,8 +434,10 @@ void Engine::report(const std::vector<Change> &changes, int origin)
     if (changes.empty())
         return;
     flushTimer_.start(0);
-    if (std::any_of(changes.begin(), changes.end(),
-                    [](const Change &change) { return isMixControl(change.id.kind); }))
+    const bool mixChanged =
+        std::any_of(changes.begin(), changes.end(),
+                    [](const Change &change) { return isMixControl(change.id.kind); });
+    if (mixChanged)
         onlySilence_ = keepsSavedMix_ = false;
     if (std::any_of(changes.begin(), changes.end(),
                     [](const Change &change) { return isSwitch(change.id.kind); }))
@@ -329,6 +469,8 @@ void Engine::report(const std::vector<Change> &changes, int origin)
     if (save)
         scheduleSave();
     emit changed(changes, origin);
+    if (mixChanged && snapshots_.setModified())
+        emit snapshotsChanged();
 }
 
 Roles Engine::rolesHere() const
@@ -336,7 +478,7 @@ Roles Engine::rolesHere() const
     const Layout &layout = mixer_.layout();
     const auto pairOf = [&](const QString &role) {
         for (size_t pair = 0; pair < layout.pairs.size(); ++pair)
-            if (roles_[role].toString() == nameKey(Row::Output, layout.outputs[2 * pair]))
+            if (roles_[role].toString() == channelKey(Row::Output, layout.outputs[2 * pair]))
                 return int(pair);
         return -1;
     };
@@ -346,7 +488,7 @@ Roles Engine::rolesHere() const
     for (size_t i = 0; i < roles.phones.size(); ++i)
         roles.phones[i] = pairOf(QLatin1String(kRoleNames[size_t(Role::Phones1) + i]));
     for (size_t ch = 0; ch < layout.inputs.size(); ++ch)
-        if (roles_[kTalkInput].toString() == nameKey(Row::Input, layout.inputs[ch]))
+        if (roles_[kTalkInput].toString() == channelKey(Row::Input, layout.inputs[ch]))
             roles.talkInput = int(ch);
     return roles;
 }
@@ -363,7 +505,7 @@ void Engine::setRole(int pair, Role role)
     if (role == present)
         return;
 
-    const QString key = nameKey(Row::Output, *channel(Row::Output, 2 * pair));
+    const QString key = channelKey(Row::Output, *channel(Row::Output, 2 * pair));
     QJsonObject roles = roles_;
     for (const char *name : kRoleNames)
         if (roles.value(QLatin1String(name)).toString() == key)
@@ -380,7 +522,7 @@ void Engine::setTalkInput(int input)
         return;
     QJsonObject roles = roles_;
     if (strip)
-        roles[kTalkInput] = nameKey(Row::Input, *strip);
+        roles[kTalkInput] = channelKey(Row::Input, *strip);
     else
         roles.remove(kTalkInput);
     changeRoles(roles, false);
@@ -420,7 +562,7 @@ QString Engine::name(Row row, int ch) const
     const Channel *strip = channel(row, ch);
     if (!strip)
         return {};
-    return names_[nameKey(row, *strip)].toString(QString::fromStdString(strip->name));
+    return names_[channelKey(row, *strip)].toString(QString::fromStdString(strip->name));
 }
 
 void Engine::setName(Row row, int ch, const QString &name, int origin)
@@ -428,7 +570,7 @@ void Engine::setName(Row row, int ch, const QString &name, int origin)
     const Channel *strip = channel(row, ch);
     if (!strip)
         return;
-    const QString key = nameKey(row, *strip);
+    const QString key = channelKey(row, *strip);
     const QString cleaned = cleanName(name);
     if (cleaned == names_.value(key).toString()) // empty if it has none
         return;
@@ -596,6 +738,9 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches)
         noSpeakerB_ = mix[kNoSpeakerB].toDouble() != 0.0;
     }
     mixer_.setRoles(rolesHere());
+    groupsHere_ = groups_.in(mixer_.layout());
+    forgetHistory();
+    snapshots_.setActive(-1); // the new mix does not come from it
     if (keepSwitches) {
         const std::vector<Channel> &before = previous.layout().outputs, &now = mixer_.layout().outputs;
         for (int pair : { previous.roles().main, previous.roles().speakerB })
@@ -685,6 +830,8 @@ bool Engine::syncWithCard()
     if (adopt) {
         noSpeakerB_ |= card->mixer.roles().speakerB != mixer_.roles().speakerB;
         mixer_ = std::move(card->mixer);
+        forgetHistory();
+        snapshots_.setModified();
         // After a reboot the card is silent, so this must be in the file by then.
         // But silence is no mix worth keeping, and a saved one is replaced only
         // if the user asked for that.
@@ -747,6 +894,10 @@ void Engine::save()
         state[QLatin1String("roles")] = roles_;
     if (const QJsonObject monitor = toJson(mixer_, isShared); !monitor.isEmpty())
         state[QLatin1String("monitor")] = monitor;
+    if (const QJsonObject groups = groups_.toJson(); !groups.isEmpty())
+        state[QLatin1String("groups")] = groups;
+    if (const QJsonArray snapshots = snapshots_.toJson(); !snapshots.isEmpty())
+        state[QLatin1String("snapshots")] = snapshots;
     const bool saved = !keepPrevious_ && store_.save(identity, state);
     dirty_ = !saved;
     setWarning(Warning::Save, saved ? QString() : QStringLiteral("The mix could not be saved."));

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Owns the mixer's state: sends changed gains to the card, and saves and
-// restores the mix of each speed, the channel names and roles, and the monitor's
-// levels.
+// restores the mix of each speed, the channel names, roles and groups, the
+// monitor's levels, and the snapshots. Keeps the undo history.
 #pragma once
 
 #include "card/backend.h"
 #include "card/gain_writer.h"
+#include "core/groups.h"
+#include "core/history.h"
 #include "core/mixer.h"
+#include "service/channel_groups.h"
+#include "service/snapshots.h"
 #include "service/store.h"
 
 #include <QElapsedTimer>
@@ -15,10 +19,12 @@
 #include <QStringList>
 #include <QTimer>
 
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace hdsp {
@@ -76,9 +82,39 @@ public:
     // origin is passed on to the signal. Edits that change nothing, and those
     // of unknown controls, are ignored. Dim, mono and the Speaker B switch go to the
     // saved mixes of the other speeds as well.
-    void set(const ParamId &, double value, int origin);
-    void setCell(Row, int ch, int outCh, double gain, int origin);
-    void restoreSend(Row, int ch, int pair, const SendState &, int origin);
+    // Edits of one gesture have the same number, not 0, and are undone together.
+    // Only set moves the groups, and only if it changes the control itself. If
+    // something else has moved the control during the gesture, the next set moves it
+    // alone: the others are not to make the jump back to the hand.
+    void set(const ParamId &, double value, int origin, qint64 edit = 0);
+    void setCell(Row, int ch, int outCh, double gain, int origin, qint64 edit = 0);
+    void restoreSend(Row, int ch, int pair, const SendState &, int origin, qint64 edit = 0);
+
+    // Give the mix controls exactly their earlier or later values. The origin of
+    // changed is 0, so that whoever asked is told, too.
+    void undo();
+    void redo();
+    bool canUndo() const { return history_.canUndo(); }
+    bool canRedo() const { return history_.canRedo(); }
+
+    // A linked partner goes along. Outputs can only be in fader groups.
+    void setGroupMember(GroupKind, int group, Row, int ch, bool member);
+    const Groups &groups() const { return groupsHere_; } // of the present layout
+
+    // A snapshot holds the mix controls of one or more speeds.
+    std::array<SnapshotInfo, Snapshots::kSlots> snapshots() const;
+    // Last stored or recalled in this layout, -1 for none
+    int activeSnapshot() const { return snapshots_.active(); }
+    // Whether a mix control has changed since
+    bool snapshotModified() const { return snapshots_.modified(); }
+    // For the present speed; those of the others stay. Ignored without a mix.
+    void storeSnapshot(int slot);
+    // Ignored if there is none for the present speed, or no mix yet that it could
+    // replace. One step for undo. The origin of changed is 0.
+    void recallSnapshot(int slot);
+    void renameSnapshot(int slot, const QString &); // empty restores the default name
+    void clearSnapshot(int slot); // for all speeds, and the name
+
     void setName(Row, int ch, const QString &, int origin); // empty restores the original
     QString name(Row, int ch) const; // empty if there is no such strip
 
@@ -99,7 +135,12 @@ signals:
     void changed(const std::vector<Change> &, int origin);
     void nameChanged(Row, int ch, const QString &name, int origin);
     void rolesChanged(); // by setRole or setTalkInput; mixer().roles() has them
-    void reset(); // layout or whole state replaced, roles included
+    void historyChanged(); // canUndo or canRedo
+    void groupsChanged();
+    void snapshotsChanged(); // or the active one, or whether it is modified
+    // Layout or whole state replaced: roles, groups, snapshots and history may have
+    // changed as well, without a signal of their own.
+    void reset();
     void statusChanged();
 
 private:
@@ -139,6 +180,14 @@ private:
     bool syncWithCard(); // true if it adopted the card's gains
     void flush();
 
+    // What the user has changed: adds it to the history as well.
+    void reportEdit(const std::vector<Change> &, int origin, qint64 edit);
+    bool mayMoveGroups(const ParamId &, int origin, qint64 edit) const;
+    void rememberGesture(const ParamId &, int origin, qint64 edit);
+    void showHistory(); // emits historyChanged if it has
+    void forgetHistory(); // and the balance of the groups
+    // Sets each control by itself. Returns what has changed.
+    std::vector<Change> store(std::vector<Change> values);
     void report(const std::vector<Change> &, int origin);
     void scheduleSave();
     void save();
@@ -175,6 +224,24 @@ private:
     QJsonObject speeds_; // as saved; out of date for the current speed
     QJsonObject names_;  // by "<row>/<channel id>"
     QJsonObject roles_;  // "<row>/<channel id>" by role, a pair's left channel
+    ChannelGroups groups_;
+    Groups groupsHere_; // those of groups_ that the mixer's layout has
+    Snapshots snapshots_;
+
+    History history_;
+    std::pair<bool, bool> shownHistory_{}; // canUndo and canRedo as last told
+    QElapsedTimer clock_;                  // for the history
+    qint64 recalls_ = 0;
+    GroupBalance balance_;
+    // The last gesture of an origin, and the value it gave its control.
+    struct Gesture {
+        int origin;
+        qint64 edit;
+        ParamId id;
+        double value;
+    };
+    std::vector<Gesture> gestures_; // the latest at the back
+
     bool noSpeakerB_ = false; // adoption has taken the role away at this speed
     bool otherMixerRuns_ = false; // when we last looked
     bool unchecked_ = false; // it has run since the gains were last compared or read

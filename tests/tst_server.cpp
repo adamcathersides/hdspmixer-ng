@@ -498,6 +498,19 @@ private slots:
                  changed("[['/input/1/send/1/level',0.5],['/input/2/send/1/level',0.5]]"));
     }
 
+    void groupedChangeReachesSenderForTheOthers()
+    {
+        Rig rig;
+        TestClient a(rig.path), b(rig.path);
+        a.hello();
+        b.hello();
+        for (int ch : { 0, 2 })
+            rig.engine.setGroupMember(GroupKind::Mute, 0, Row::Input, ch, true);
+        a.send("{'t':'set','p':'/input/1/mute','v':1}");
+        QCOMPARE(a.pending(), { changed("[['/input/3/mute',1]]") });
+        QCOMPARE(b.pending(), { changed("[['/input/1/mute',1],['/input/3/mute',1]]") });
+    }
+
     void cell()
     {
         Rig rig;

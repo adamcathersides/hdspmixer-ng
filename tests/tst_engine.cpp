@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "card/sim_card.h"
+#include "core/gain.h"
 #include "service/engine.h"
 #include "service/store.h"
 
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -537,6 +539,17 @@ private slots:
         QTest::newRow("monitor type") << quoted("{'version':1,'monitor':1}");
         QTest::newRow("monitor value type")
             << quoted("{'version':1,'monitor':{'/master/dimLevel':true}}");
+        QTest::newRow("groups type") << quoted("{'version':1,'groups':[]}");
+        QTest::newRow("group kind type") << quoted("{'version':1,'groups':{'fader':{}}}");
+        QTest::newRow("group type") << quoted("{'version':1,'groups':{'fader':['input/adat1.1']}}");
+        QTest::newRow("group member type") << quoted("{'version':1,'groups':{'fader':[[1]]}}");
+        QTest::newRow("snapshots type") << quoted("{'version':1,'snapshots':{}}");
+        QTest::newRow("snapshot type") << quoted("{'version':1,'snapshots':[1]}");
+        QTest::newRow("snapshot name type") << quoted("{'version':1,'snapshots':[{'name':1}]}");
+        QTest::newRow("snapshot speeds type") << quoted("{'version':1,'snapshots':[{'speeds':[]}]}");
+        QTest::newRow("snapshot speed type") << quoted("{'version':1,'snapshots':[{'speeds':{'single':1}}]}");
+        QTest::newRow("snapshot value type")
+            << quoted("{'version':1,'snapshots':[{'speeds':{'single':{'/input/1/mute':'1'}}}]}");
     }
 
     void badFileIsKeptAside()
@@ -2704,6 +2717,538 @@ private slots:
         QCOMPARE(again.name(Row::Input, 6), QStringLiteral("Only at 48k"));
         rig.stop();
         QCOMPARE(rig.json()["names"].toObject().size(), 2);
+    }
+
+    // --- Undo
+
+    void undoAndRedo()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        QVERIFY(!e.canUndo() && !e.canRedo());
+        std::vector<int> origins;
+        connect(&e, &Engine::changed, this,
+                [&](const std::vector<Change> &, int origin) { origins.push_back(origin); });
+        QSignalSpy history(&e, &Engine::historyChanged);
+        e.undo();
+        e.redo();
+        e.set({ Kind::Dim }, 1, 1); // not a mix control
+        e.set(level(0), 0.0, 1);    // what it is already
+        QVERIFY(!e.canUndo());
+        QCOMPARE(history.count(), 0);
+        origins.clear();
+
+        e.set(level(0), 0.3, 1, 1);
+        QCOMPARE(history.count(), 1);
+        e.set(level(0), 0.7, 1, 1); // the same gesture
+        e.set(level(1), 0.1, 2, 1);
+        QCOMPARE(history.count(), 1); // there is still something to undo
+        e.undo();
+        QCOMPARE(e.mixer().get(level(1)), std::optional(0.0));
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.7));
+        QVERIFY(e.canUndo() && e.canRedo());
+        e.undo();
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.0));
+        QVERIFY(!e.canUndo());
+        QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(1.0));
+        e.redo();
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.7));
+        QCOMPARE(origins, (std::vector<int>{ 1, 1, 2, 0, 0, 0 }));
+        rig.settle();
+        QCOMPARE(rig.card.gain(0, 0), int(std::lround(0.7 * kUnity)));
+        e.set(level(0), 0.2, 1, 2);
+        QVERIFY(!e.canRedo());
+        rig.stop();
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.2);
+    }
+
+    void undoOfCellsSendsAndLinks()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.3, 1);
+        e.set(level(1), 0.8, 1);
+        const Mixer start = e.mixer();
+        const SendState before = *start.send(Row::Input, 0, 0);
+        e.setCell(Row::Input, 0, 1, 0.5, 1, 1);
+        e.setCell(Row::Input, 0, 1, 0.6, 1, 1);
+        e.undo();
+        QVERIFY(sameState(e.mixer(), start));
+        e.redo();
+        e.restoreSend(Row::Input, 0, 0, before, 1, 1);
+        QVERIFY(sameState(e.mixer(), start));
+        e.undo(); // of the restoring, because redo ends a step
+        QCOMPARE(e.mixer().cell(Row::Input, 0, 1), 0.6);
+        e.undo();
+
+        e.set({ Kind::Link, Row::Input, 0 }, 1, 1);
+        QCOMPARE(e.mixer().get(level(1)), std::optional(0.3));
+        std::set<ParamId> told;
+        connect(&e, &Engine::changed, this, [&](const std::vector<Change> &changes, int) {
+            for (const Change &change : changes)
+                told.insert(change.id);
+        });
+        e.undo();
+        QVERIFY(sameState(e.mixer(), start));
+        QCOMPARE(told, (std::set<ParamId>{ { Kind::Link, Row::Input, 0 }, { Kind::Link, Row::Input, 1 }, level(1) }));
+    }
+
+    void whatClearsTheHistory()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.5, 1);
+        e.set(level(1), 0.5, 1);
+        e.undo();
+        rig.card.setPresent(false); // it comes back with the mix we have
+        rig.card.setPresent(true);
+        QVERIFY(e.canUndo() && e.canRedo());
+        e.readFromCard();
+        QVERIFY(!e.canUndo() && !e.canRedo());
+        QSignalSpy history(&e, &Engine::historyChanged);
+        e.set(level(0), 0.6, 1);
+        QCOMPARE(history.count(), 1);
+        rig.card.setSpeed(Speed::Double);
+        QVERIFY(!e.canUndo() && !e.canRedo());
+        const Mixer before = e.mixer();
+        e.undo();
+        QVERIFY(sameState(e.mixer(), before));
+    }
+
+    // --- Groups
+
+    void groupDragThroughOffAndBack()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        const std::map<ParamId, double> levels{ { level(0), 1.0 }, { level(4), 0.25 },
+                                                { level(5, 0, Row::Playback), 0.1 } };
+        for (const auto &[id, value] : levels) {
+            e.set(id, value, 1);
+            e.setGroupMember(GroupKind::Fader, 1, id.row, id.ch, true);
+        }
+        const Mixer start = e.mixer();
+        std::vector<std::vector<Change>> seen;
+        connect(&e, &Engine::changed, this, [&](const std::vector<Change> &changes, int origin) {
+            QCOMPARE(origin, 7);
+            seen.push_back(changes);
+        });
+        e.set(level(0), 0.5, 7, 9);
+        QCOMPARE(seen.size(), size_t(1)); // the followers in the same signal, the user's first
+        QCOMPARE(seen[0].size(), size_t(3));
+        QCOMPARE(seen[0][0].id, level(0));
+        e.set(level(0), 0.0, 7, 9);
+        for (const auto &[id, value] : levels)
+            QCOMPARE(e.mixer().get(id), std::optional(0.0));
+        e.set(level(0), 0.5, 7, 9);
+        QVERIFY(*e.mixer().get(level(4)) > 0.0);
+        const Mixer half = e.mixer();
+        rig.settle();
+        QVERIFY(rig.showsTheCard());
+        e.disconnect(this);
+
+        e.undo(); // all at once
+        QVERIFY(sameState(e.mixer(), start));
+        e.redo();
+        QVERIFY(sameState(e.mixer(), half));
+        e.set(level(0), 0.0, 7, 10);
+        e.set(level(0), 1.0, 7, 10);
+        for (const auto &[id, value] : levels)
+            QVERIFY(std::abs(*e.mixer().get(id) - value) < 1e-9);
+    }
+
+    void groupMembers()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        QSignalSpy spy(&e, &Engine::groupsChanged);
+        const auto members = [&](GroupKind kind, int group) { return e.groups().members[size_t(kind)][size_t(group)]; };
+        e.setGroupMember(GroupKind::Mute, 3, Row::Input, 2, true);
+        QCOMPARE(members(GroupKind::Mute, 3), (std::set<Strip>{ { Row::Input, 2 } }));
+        QCOMPARE(spy.count(), 1);
+        e.setGroupMember(GroupKind::Mute, 3, Row::Input, 2, true);
+        e.setGroupMember(GroupKind::Mute, 3, Row::Input, 5, false);
+        e.setGroupMember(GroupKind::Mute, 4, Row::Input, 2, true);
+        e.setGroupMember(GroupKind::Mute, -1, Row::Input, 2, true);
+        e.setGroupMember(GroupKind::Fader, 0, Row::Input, 26, true);
+        e.setGroupMember(GroupKind::Fader, 0, Row::Input, -1, true);
+        e.setGroupMember(GroupKind::Solo, 0, Row::Output, 0, true); // has no solo
+        QCOMPARE(spy.count(), 1);
+
+        e.set({ Kind::Link, Row::Input, 2 }, 1, 0);
+        e.setGroupMember(GroupKind::Mute, 3, Row::Input, 3, true);
+        QCOMPARE(members(GroupKind::Mute, 3), (std::set<Strip>{ { Row::Input, 2 }, { Row::Input, 3 } }));
+        e.setGroupMember(GroupKind::Mute, 3, Row::Input, 3, false);
+        QVERIFY(members(GroupKind::Mute, 3).empty());
+        QCOMPARE(spy.count(), 3);
+        e.setGroupMember(GroupKind::Fader, 0, Row::Output, 4, true);
+        QCOMPARE(members(GroupKind::Fader, 0), (std::set<Strip>{ { Row::Output, 4 } }));
+        QVERIFY(rig.card.writes.empty());
+    }
+
+    void onlyAChangeOfTheControlItselfMovesTheGroup()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        const ParamId second{ Kind::Mute, Row::Input, 1 };
+        e.set(second, 1, 1);
+        e.set(level(0), 0.5, 1);
+        e.set(level(1), 0.5, 1);
+        for (int ch : { 0, 1 })
+            for (GroupKind kind : { GroupKind::Fader, GroupKind::Mute })
+                e.setGroupMember(kind, 0, Row::Input, ch, true);
+        const Mixer before = e.mixer();
+        e.set({ Kind::Mute }, 0, 1); // as it is: nothing may open
+        e.set(level(0), 0.5, 1);
+        e.set(level(0), std::numeric_limits<double>::quiet_NaN(), 1);
+        QVERIFY(sameState(e.mixer(), before));
+
+        const SendState send = *e.mixer().send(Row::Input, 0, 0);
+        e.setCell(Row::Input, 0, 0, 0.1, 1);
+        QCOMPARE(e.mixer().get(level(1)), std::optional(0.5));
+        e.restoreSend(Row::Input, 0, 0, send, 1);
+        QCOMPARE(e.mixer().get(level(1)), std::optional(0.5));
+        e.set({ Kind::Mute }, 1, 1);
+        e.set({ Kind::Mute }, 0, 1);
+        QCOMPARE(e.mixer().get(second), std::optional(0.0));
+    }
+
+    // The way from where that puts the fader back to the hand is not the hand's: the
+    // others are not to make it.
+    void movedDuringAGroupDrag_data()
+    {
+        QTest::addColumn<QString>("by");
+        for (const char *by : { "recall", "undo", "redo", "other fader", "other cell", "other member", "read" })
+            QTest::newRow(by) << QString(by);
+    }
+    void movedDuringAGroupDrag()
+    {
+        QFETCH(QString, by);
+        Rig rig;
+        Engine &e = rig.start();
+        const ParamId held = level(0), other = level(1), linked = level(2);
+        e.set({ Kind::Link, Row::Input, 2 }, 1, 1);
+        for (int ch : { 0, 1, 2 })
+            e.setGroupMember(GroupKind::Fader, 0, Row::Input, ch, true);
+        // Snapshot, first and last step: the held one is far down, the others not.
+        e.set({ Kind::FaderGroup }, 0, 1);
+        e.set(other, 0.1, 1);
+        e.set(linked, 0.2, 1);
+        e.storeSnapshot(0);
+        e.set(held, 1.0, 1);
+        if (by == "read") // what is read is less than what the hand has
+            e.set({ Kind::OutputLevel, Row::Output, 0 }, 0.01, 1);
+        if (by == "redo") {
+            e.set(held, 0.001, 1, 1);
+            e.undo();
+        }
+        e.set({ Kind::FaderGroup }, 1, 1);
+
+        const auto travel = [&](const ParamId &id) { return levelToPos(*e.mixer().get(id)); };
+        double hand = levelToPos(1.0);
+        const auto drag = [&](double by) {
+            hand += by;
+            e.set(held, posToLevel(hand), 1, 5);
+        };
+        if (by == "redo") {
+            e.set(held, 1.0, 1, 5); // starts, but has not moved: that would end redo
+        } else {
+            drag(-0.01);
+            drag(-0.01);
+        }
+        if (by == "recall") {
+            e.recallSnapshot(0);
+        } else if (by == "undo") {
+            e.undo();
+            e.undo(); // the held one's first level as well
+        } else if (by == "redo") {
+            e.redo();
+        } else if (by == "other fader") {
+            e.set(held, 0.5, 2, 5);
+        } else if (by == "other cell") {
+            e.setCell(Row::Input, 0, 0, 0.0, 2);
+        } else if (by == "other member") {
+            e.set(other, 0.0, 2, 5);
+        } else {
+            rig.settle();
+            e.readFromCard();
+        }
+        QVERIFY(std::abs(travel(held) - hand) > 0.05);
+
+        for (double step : { -0.01, -0.01, 0.02, 0.005, -0.03 }) {
+            std::map<ParamId, double> before;
+            for (const ParamId &id : { other, linked, level(3) })
+                before[id] = travel(id);
+            drag(step);
+            QVERIFY(std::abs(travel(held) - hand) < 1e-9);
+            for (const auto &[id, position] : before)
+                QVERIFY2(std::abs(travel(id) - position) <= std::abs(step) + 1e-9,
+                         qPrintable(QString("strip %1 from %2 to %3").arg(id.ch + 1).arg(position).arg(travel(id))));
+        }
+        // They take part again, unless they were at off.
+        const double first = travel(other), second = travel(linked);
+        drag(0.05);
+        QVERIFY(std::abs(std::max(travel(other) - first, travel(linked) - second) - 0.05) < 1e-9);
+    }
+
+    // --- Snapshots
+
+    void recallGivesExactlyWhatWasStored()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set({ Kind::Link, Row::Input, 0 }, 1, 1);
+        e.set(level(0), 1.0 / 3, 1);
+        e.set(pan(0), 0.3, 1);
+        e.set({ Kind::Solo, Row::Input, 0 }, 1, 1);
+        e.set({ Kind::Solo, Row::Input, 5 }, 1, 1);
+        e.set({ Kind::Mute, Row::Playback, 4 }, 1, 1);
+        e.set({ Kind::Link, Row::Output, 2 }, 1, 1);
+        e.set({ Kind::OutputLevel, Row::Output, 2 }, 0.4, 1);
+        e.set({ Kind::SoloMaster }, 0, 1);
+        e.storeSnapshot(2);
+        const Mixer stored = e.mixer();
+
+        for (int ch : { 0, 1, 6 }) // must not act on the recall
+            for (GroupKind kind : { GroupKind::Fader, GroupKind::Solo })
+                e.setGroupMember(kind, 0, Row::Input, ch, true);
+        e.set({ Kind::Link, Row::Input, 0 }, 0, 1, 1);
+        e.set(level(1), 0.9, 1, 2);
+        e.set(pan(1), 0.1, 1, 3);
+        e.set({ Kind::Solo, Row::Input, 1 }, 0, 1, 4);
+        e.set({ Kind::Link, Row::Input, 6 }, 1, 1, 5);
+        e.set(level(6, 3), 0.9, 1, 6);
+        e.set({ Kind::OutputLevel, Row::Output, 3 }, 0.8, 1, 7);
+        const Mixer edited = e.mixer();
+        rig.settle();
+        const std::vector<int> before = rig.allGains();
+        rig.card.writes.clear();
+        QSignalSpy spy(&e, &Engine::changed);
+        e.recallSnapshot(2);
+        QVERIFY(sameState(e.mixer(), stored));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy[0][1].toInt(), 0);
+        rig.settle();
+        QVERIFY(rig.showsTheCard());
+        QVERIFY(!rig.card.writes.empty());
+        for (const GainWrite &g : rig.card.writes)
+            QVERIFY(before[size_t(g.src * 26 + g.dst)] != g.value);
+
+        e.undo();
+        QVERIFY(sameState(e.mixer(), edited));
+        e.undo(); // the edit before it
+        QCOMPARE(e.mixer().get({ Kind::OutputLevel, Row::Output, 3 }), std::optional(0.4));
+        e.redo();
+        e.redo();
+        QVERIFY(sameState(e.mixer(), stored));
+        spy.clear();
+        e.recallSnapshot(2);
+        QCOMPARE(spy.count(), 0); // nothing to change
+        e.undo();
+        QVERIFY(sameState(e.mixer(), edited)); // nor to undo
+    }
+
+    void eachRecallIsAStepOfItsOwn()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        for (int slot : { 0, 1, 2 }) {
+            e.set(level(0), 0.1 * (slot + 1), 0);
+            e.storeSnapshot(slot);
+        }
+        e.recallSnapshot(0);
+        e.recallSnapshot(1);
+        e.undo();
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.1));
+        e.undo();
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.1 * 3));
+    }
+
+    void recallLeavesTheRestAlone()
+    {
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        e.storeSnapshot(0);
+        e.set({ Kind::Dim }, 1, 0);
+        e.set({ Kind::Mono }, 1, 0);
+        e.set({ Kind::DimLevel }, 0.2, 0);
+        e.set({ Kind::MuteGroup, {}, 1 }, 0, 0);
+        e.setName(Row::Input, 0, "Vox", 0);
+        e.setRole(4, Role::Phones1);
+        e.setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
+        rig.settle();
+        const std::vector<int> dimmed = rig.allGains();
+        const Roles roles = e.mixer().roles();
+        e.set(level(3, 0, Row::Playback), 0.5, 0);
+        e.recallSnapshot(0);
+        rig.settle();
+        QCOMPARE(rig.allGains(), dimmed);
+        QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(1.0));
+        QCOMPARE(e.mixer().get({ Kind::Mono }), std::optional(1.0));
+        QCOMPARE(e.mixer().get({ Kind::DimLevel }), std::optional(0.2));
+        QCOMPARE(e.mixer().get({ Kind::MuteGroup, {}, 1 }), std::optional(0.0));
+        QVERIFY(e.mixer().roles() == roles);
+        QCOMPARE(e.name(Row::Input, 0), QStringLiteral("Vox"));
+        QCOMPARE(e.groups().members[0][0].size(), size_t(1));
+        // Nor does it hold them.
+        e.storeSnapshot(1);
+        rig.stop();
+        const QJsonObject mix = rig.json()["snapshots"][1]["speeds"]["single"].toObject();
+        QVERIFY(!mix.isEmpty());
+        for (const QString &path : mix.keys())
+            QVERIFY2(isMixControl(fromPath(path.toStdString()).value().kind), qPrintable(path));
+    }
+
+    void snapshotSlots()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        QSignalSpy spy(&e, &Engine::snapshotsChanged);
+        QCOMPARE(e.activeSnapshot(), -1);
+        QVERIFY(!e.snapshotModified());
+        QCOMPARE(e.snapshots()[7], (SnapshotInfo{ "Snapshot 8", false }));
+        for (int slot : { -1, 8 }) {
+            e.storeSnapshot(slot);
+            e.recallSnapshot(slot);
+            e.renameSnapshot(slot, "x");
+            e.clearSnapshot(slot);
+        }
+        e.recallSnapshot(0); // empty
+        e.clearSnapshot(0);
+        e.renameSnapshot(0, "Snapshot 1");
+        e.set(level(0), 0.5, 0);
+        QCOMPARE(spy.count(), 0);
+        QVERIFY(!e.snapshotModified()); // there is none
+
+        e.renameSnapshot(0, " Tra\ncking ");
+        QCOMPARE(e.snapshots()[0], (SnapshotInfo{ "Tracking", false }));
+        e.storeSnapshot(0);
+        QCOMPARE(e.snapshots()[0], (SnapshotInfo{ "Tracking", true }));
+        QCOMPARE(e.activeSnapshot(), 0);
+        QCOMPARE(spy.count(), 2);
+        e.set({ Kind::Dim }, 1, 0);
+        e.set({ Kind::FaderGroup }, 0, 0);
+        QVERIFY(!e.snapshotModified());
+        e.set(level(0), 0.6, 0);
+        QVERIFY(e.snapshotModified());
+        e.set(level(0), 0.7, 0);
+        QCOMPARE(spy.count(), 3); // once is enough
+        e.recallSnapshot(0);
+        QVERIFY(!e.snapshotModified());
+        e.undo();
+        QVERIFY(e.snapshotModified());
+        e.storeSnapshot(1);
+        QCOMPARE(e.activeSnapshot(), 1);
+        QVERIFY(!e.snapshotModified());
+        e.readFromCard();
+        QCOMPARE(e.activeSnapshot(), 1);
+        QVERIFY(e.snapshotModified());
+        e.renameSnapshot(1, "");
+        QCOMPARE(e.snapshots()[1].name, QStringLiteral("Snapshot 2"));
+
+        e.clearSnapshot(0);
+        QCOMPARE(e.snapshots()[0], (SnapshotInfo{ "Snapshot 1", false }));
+        QCOMPARE(e.activeSnapshot(), 1);
+        e.clearSnapshot(1);
+        QCOMPARE(e.activeSnapshot(), -1);
+        QVERIFY(!e.snapshotModified());
+    }
+
+    void groupsAndSnapshotsInTheFile()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        e.set(level(0), 0.5, 0);
+        QVERIFY(e.savePending());
+        QVERIFY(!rig.json().contains("groups"));
+        QVERIFY(!rig.json().contains("snapshots"));
+        e.storeSnapshot(1);
+        e.renameSnapshot(1, "Tracking");
+        e.setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
+        e.setGroupMember(GroupKind::Fader, 0, Row::Input, 6, true); // not at the other rate
+        e.setGroupMember(GroupKind::Solo, 3, Row::Playback, 8, true);
+        const Mixer stored = e.mixer();
+        Engine &again = rig.start();
+        const QJsonArray none, snapshots = rig.json()["snapshots"].toArray();
+        QCOMPARE(rig.json()["groups"].toObject(),
+                 (QJsonObject{ { "fader", QJsonArray{ QJsonArray{ "input/adat1.1", "input/adat1.7" }, none, none, none } },
+                               { "mute", QJsonArray{ none, none, none, none } },
+                               { "solo", QJsonArray{ none, none, none, QJsonArray{ "playback/adat2.1" } } } }));
+        QCOMPARE(snapshots.size(), 8);
+        QCOMPARE(snapshots[0].toObject(), QJsonObject());
+        QCOMPARE(snapshots[1]["name"].toString(), QStringLiteral("Tracking"));
+        QCOMPARE(snapshots[1]["speeds"].toObject().keys(), QStringList("single"));
+        QCOMPARE(snapshots[1]["speeds"]["single"]["/input/1/send/1/level"].toDouble(), 0.5);
+
+        QCOMPARE(again.activeSnapshot(), -1);
+        rig.card.setSpeed(Speed::Double);
+        QCOMPARE(again.groups().members[0][0], (std::set<Strip>{ { Row::Input, 0 } }));
+        QCOMPARE(again.groups().members[2][3], (std::set<Strip>{ { Row::Playback, 4 } }));
+        again.setGroupMember(GroupKind::Fader, 0, Row::Input, 1, true);
+        QCOMPARE(again.snapshots()[1], (SnapshotInfo{ "Tracking", false }));
+        const Mixer before = again.mixer();
+        again.recallSnapshot(1);
+        QVERIFY(sameState(again.mixer(), before));
+        again.set(level(0), 0.9, 0);
+        again.storeSnapshot(1);
+        QCOMPARE(again.activeSnapshot(), 1);
+        rig.card.setSpeed(Speed::Single);
+        QCOMPARE(again.activeSnapshot(), -1);
+        QCOMPARE(again.groups().members[0][0], (std::set<Strip>{ { Row::Input, 0 }, { Row::Input, 1 }, { Row::Input, 6 } }));
+        again.set(level(0), 0.1, 0);
+        again.recallSnapshot(1);
+        QVERIFY(sameState(again.mixer(), stored));
+        rig.stop();
+        QCOMPARE(rig.json()["snapshots"][1]["speeds"].toObject().keys(), (QStringList{ "double", "single" }));
+    }
+
+    // Groups, names and snapshots go to the file, but not the mix that is not to.
+    void savedWithoutTheMix()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.stop();
+        const QJsonObject speeds = rig.json()["speeds"].toObject();
+        rig.card.poke(0, 0, 77);
+        rig.otherMixer = true;
+        Engine &e = rig.start();
+        e.setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
+        e.renameSnapshot(1, "x");
+        e.storeSnapshot(0);
+        rig.stop();
+        QCOMPARE(rig.json()["speeds"].toObject(), speeds);
+        QCOMPARE(rig.json()["snapshots"][0]["speeds"]["single"]["/input/1/send/1/level"].toDouble(), 77.0 / kUnity);
+        QVERIFY(rig.json().contains("groups"));
+
+        rig.start().set(level(1), 0.5, 0);
+        rig.engine->recallSnapshot(0); // an edit like any other
+        rig.stop();
+        QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 77.0 / kUnity);
+
+        Rig silent;
+        silent.reboot();
+        silent.start().storeSnapshot(0);
+        QVERIFY(silent.engine->snapshots()[0].filled);
+        silent.stop();
+        QCOMPARE(silent.json()["speeds"].toObject(), QJsonObject());
+        QVERIFY(silent.start().snapshots()[0].filled);
+    }
+
+    void noSnapshotsWithoutAMix()
+    {
+        Rig rig;
+        rig.write(quoted("{'version':1,'snapshots':[{'speeds':{'single':{'/input/1/send/1/level':1}}}]}"));
+        rig.card.failReads = true;
+        Engine &e = rig.start();
+        e.storeSnapshot(1);
+        e.recallSnapshot(0);
+        QVERIFY(!e.snapshots()[1].filled);
+        QCOMPARE(e.mixer().get(level(0)), std::optional(0.0));
+        rig.card.failReads = false;
+        e.readFromCard();
+        e.recallSnapshot(0);
+        QCOMPARE(e.mixer().get(level(0)), std::optional(1.0));
     }
 };
 

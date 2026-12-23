@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Measures the time from a client's write to its socket until the card gets the
 // gain: 10,000 changes at 1 kHz, with meters on. Fails if the 99th percentile
-// is not under 5 ms.
+// is not under 5 ms. The fader that moves is in two groups with every other strip.
 #include "card/sim_card.h"
 #include "core/gain.h"
 #include "ipc/frame.h"
@@ -121,6 +121,19 @@ int main(int argc, char *argv[])
     }
     engine.start();
     server.setEngine(engine, card);
+    const Layout &layout = engine.mixer().layout();
+    for (Row row : { Row::Input, Row::Playback, Row::Output }) {
+        const auto &strips = row == Row::Input ? layout.inputs
+            : row == Row::Playback             ? layout.playbacks
+                                               : layout.outputs;
+        for (int ch = 0; ch < int(strips.size()); ++ch) {
+            // Strips that are off would stay there.
+            if (row != Row::Output && !(row == Row::Input && ch == 0))
+                engine.set({ Kind::SendLevel, row, ch, 0 }, 0.1, 0);
+            for (int group : { 0, 1 })
+                engine.setGroupMember(GroupKind::Fader, group, row, ch, true);
+        }
+    }
 
     int meters = -1;
     std::thread client([&, file = QFile::encodeName(path)] {

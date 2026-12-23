@@ -46,10 +46,12 @@ target_link_libraries(ipc PUBLIC core Qt6::Core)
 
 # The background service's state and logic.
 add_library(service STATIC
+    src/service/channel_groups.cpp
     src/service/engine.cpp
     src/service/log_file.cpp
     src/service/server.cpp
     src/service/service.cpp
+    src/service/snapshots.cpp
     src/service/stop.cpp
     src/service/store.cpp
 )
