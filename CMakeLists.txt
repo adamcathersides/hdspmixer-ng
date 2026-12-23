@@ -42,6 +42,7 @@ target_link_libraries(ipc PUBLIC core Qt6::Core)
 add_library(service STATIC
     src/service/engine.cpp
     src/service/server.cpp
+    src/service/service.cpp
     src/service/store.cpp
 )
 target_link_libraries(service PUBLIC core card ipc Qt6::Core Qt6::Network)

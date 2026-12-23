@@ -22,6 +22,8 @@
 namespace hdsp {
 
 inline constexpr int kProtocolVersion = 1;
+// Up to here every integer is exact in JSON.
+inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 
 QString defaultSocketPath(); // $XDG_RUNTIME_DIR/hdspmixer-ng.sock
 
@@ -61,14 +63,22 @@ struct ReadCard { };
 
 using Request = std::variant<Hello, SetParam, SetCell, ChannelName, SubscribeMeters, ReadCard>;
 
-QByteArray buildRequest(const Request &); // values must be finite
-std::optional<Request> parseRequest(const QByteArray &json, QString *error);
+// A client may number the requests that change something (set, cell, name,
+// readCard), counting up from 1. The service's changed, name and state messages
+// carry an "ack": the highest number it has processed from that client, or 0.
+// So a value for a control that the client has set in a request with a higher
+// number is out of date, and to be ignored.
+
+// n is 0 for no number. Values must be finite.
+QByteArray buildRequest(const Request &, qint64 n = 0);
+// Sets n even if the rest of the message is wrong, to 0 if it has no number.
+std::optional<Request> parseRequest(const QByteArray &json, qint64 *n, QString *error);
 
 // --- From the service
 
 struct CardInfo {
-    CardType type;
-    Speed speed; // the layout's
+    std::optional<CardType> type; // none until a card was found
+    Speed speed; // the layout's; this and the expansion need a type
     Expansion expansion;
     QString name;
     bool present;
@@ -87,7 +97,7 @@ struct Changed {
 };
 struct Status {
     bool cardPresent;
-    Speed speed; // may arrive just before the state with that speed's layout
+    std::optional<Speed> speed; // may arrive just before the state with that speed's layout
     QStringList warnings;
 };
 struct Error {
@@ -96,9 +106,10 @@ struct Error {
 
 using Event = std::variant<State, Changed, ChannelName, Status, Error>;
 
-QByteArray buildEvent(const Event &);
+QByteArray buildEvent(const Event &, qint64 ack = 0);
 // Fails also for a state whose channels are not those of our own layout.
-std::optional<Event> parseEvent(const QByteArray &json);
+// ack is set to 0 for events that carry none.
+std::optional<Event> parseEvent(const QByteArray &json, qint64 *ack = nullptr);
 
 // --- Meters, one entry per channel: inputs, playbacks, outputs
 

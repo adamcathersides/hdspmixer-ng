@@ -1,10 +1,13 @@
 [Unit]
 Description=Mixer service for RME HDSP sound cards
+# Never give up.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/hdspmixerd
 Restart=on-failure
+RestartSec=2
 # Another instance is running already.
 RestartPreventExitStatus=3
 

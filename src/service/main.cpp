@@ -3,8 +3,8 @@
 #include "card/alsa_card.h"
 #include "card/sim_card.h"
 #include "ipc/messages.h"
-#include "service/engine.h"
 #include "service/server.h"
+#include "service/service.h"
 #include "service/store.h"
 
 #include <QCommandLineParser>
@@ -93,26 +93,31 @@ int main(int argc, char *argv[])
     case SocketClaim::Failed: return fail(error);
     }
 
-    std::unique_ptr<CardBackend> card;
-    if (cardKind == QLatin1String("sim"))
-        card = std::make_unique<SimCard>();
-    else
-        card = AlsaCard::openFirst(&error, AlsaCard::Access::ReadWrite);
-    if (!card)
+    const bool simulated = cardKind == QLatin1String("sim");
+    const QString configDir = parser.value(configOption);
+    Service service(
+        [simulated](QString *reason) -> std::unique_ptr<CardBackend> {
+            if (simulated)
+                return std::make_unique<SimCard>();
+            return AlsaCard::openFirst(reason, AlsaCard::Access::ReadWrite);
+        },
+        configDir);
+    if (!service.listen(socketPath, &error))
         return fail(error);
-
-    Store store(parser.value(configOption));
-    Engine engine(*card, store); // saves when it goes out of scope
-    Server server(engine, *card);
-    if (!server.listen(socketPath, &error))
-        return fail(error);
-    engine.start();
 
     QSocketNotifier stop(signalFd, QSocketNotifier::Read);
     QObject::connect(&stop, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
+    QObject::connect(&service, &Service::cardOpened, &app,
+                     [](const QString &name) { log(QStringLiteral("using %1").arg(name)); });
+    QObject::connect(&service, &Service::noCard, &app, [](const QString &reason) {
+        log(QStringLiteral("waiting for a card: %1").arg(reason));
+    });
 
-    log(QStringLiteral("started, %1 on %2").arg(card->displayName(), socketPath));
+    log(QStringLiteral("started on %1").arg(socketPath));
+    service.start();
     const int result = app.exec();
+    if (!service.savePending())
+        log(QStringLiteral("The mix could not be saved in %1.").arg(configDir));
     log(QStringLiteral("stopped"));
     return result;
 }

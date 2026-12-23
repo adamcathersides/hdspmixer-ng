@@ -95,6 +95,7 @@ struct Server::Client {
     const int id;
     QLocalSocket *const socket; // owned by the QLocalServer
     FrameReader reader;
+    qint64 ack = 0; // the highest number of its requests
     bool greeted = false;
     bool meters = false;
     bool refused = false; // nothing it says counts any more
@@ -107,18 +108,11 @@ struct Server::Client {
     }
 };
 
-Server::Server(Engine &engine, CardBackend &card)
-    : engine_(engine), card_(card), server_(this)
+Server::Server()
+    : server_(this)
 {
     server_.setSocketOptions(QLocalServer::UserAccessOption);
     connect(&server_, &QLocalServer::newConnection, this, &Server::onConnection);
-    connect(&engine_, &Engine::changed, this, &Server::onChanged);
-    connect(&engine_, &Engine::nameChanged, this, &Server::onNameChanged);
-    connect(&engine_, &Engine::statusChanged, this, &Server::onStatusChanged);
-    connect(&engine_, &Engine::reset, this, [this] {
-        broadcast(state());
-        updateMeterTimer();
-    });
     meterTimer_.setInterval(kMeterMs);
     meterTimer_.setTimerType(Qt::PreciseTimer);
     connect(&meterTimer_, &QTimer::timeout, this, &Server::sendMeters);
@@ -129,6 +123,29 @@ Server::~Server()
     // Closing the sockets must not call back into a half destroyed server.
     for (const auto &[id, client] : clients_)
         client->socket->disconnect(this);
+}
+
+void Server::setNoCardReason(const QString &reason)
+{
+    if (engine_ || reason == noCardReason_)
+        return;
+    noCardReason_ = reason;
+    broadcast(Status{ false, std::nullopt, { reason } });
+}
+
+void Server::setEngine(Engine &engine, CardBackend &card)
+{
+    engine_ = &engine;
+    card_ = &card;
+    const auto sendState = [this] {
+        broadcast(state());
+        updateMeterTimer();
+    };
+    connect(engine_, &Engine::changed, this, &Server::onChanged);
+    connect(engine_, &Engine::nameChanged, this, &Server::onNameChanged);
+    connect(engine_, &Engine::statusChanged, this, &Server::onStatusChanged);
+    connect(engine_, &Engine::reset, this, sendState);
+    sendState();
 }
 
 bool Server::listen(const QString &path, QString *error)
@@ -209,19 +226,23 @@ bool Server::processNext(Client &client)
 
     QString error;
     std::optional<Request> request;
+    qint64 n = 0;
     if (frame->type == quint8(FrameType::Json))
-        request = parseRequest(frame->payload, &error);
+        request = parseRequest(frame->payload, &n, &error);
     else
         error = QStringLiteral("Unknown frame type %1.").arg(frame->type);
 
+    // Before the changes it makes are sent. A refused request is processed too.
+    if (client.greeted)
+        client.ack = std::max(client.ack, n);
     if (request)
-        handle(client, *request);
+        handle(client, *request, n);
     else
         send(client, Error{ error });
     return true;
 }
 
-void Server::handle(Client &client, const Request &request)
+void Server::handle(Client &client, const Request &request, qint64 n)
 {
     if (const Hello *hello = std::get_if<Hello>(&request)) {
         if (hello->version != kProtocolVersion) {
@@ -238,6 +259,15 @@ void Server::handle(Client &client, const Request &request)
         send(client, Error{ QStringLiteral("Say hello first.") });
         return;
     }
+    if (const SubscribeMeters *meters = std::get_if<SubscribeMeters>(&request)) {
+        client.meters = meters->on;
+        updateMeterTimer();
+        return;
+    }
+    if (!engine_) {
+        send(client, Error{ noCardReason_ });
+        return;
+    }
 
     std::visit(
         [&](const auto &message) {
@@ -245,15 +275,12 @@ void Server::handle(Client &client, const Request &request)
             if constexpr (std::is_same_v<T, SetParam>) {
                 set(client, message);
             } else if constexpr (std::is_same_v<T, SetCell>) {
-                setCell(client, message);
+                setCell(client, message, n > 0);
             } else if constexpr (std::is_same_v<T, ChannelName>) {
                 setName(client, message);
-            } else if constexpr (std::is_same_v<T, SubscribeMeters>) {
-                client.meters = message.on;
-                updateMeterTimer();
             } else if constexpr (std::is_same_v<T, ReadCard>) {
-                if (engine_.cardPresent())
-                    engine_.readFromCard();
+                if (engine_->cardPresent())
+                    engine_->readFromCard();
                 else
                     send(client, Error{ QStringLiteral("The card is not connected.") });
             }
@@ -266,8 +293,8 @@ void Server::handle(Client &client, const Request &request)
 void Server::set(Client &client, const SetParam &message)
 {
     ownChanges_.clear();
-    engine_.set(message.id, message.value, client.id);
-    const std::optional<double> stored = engine_.mixer().get(message.id);
+    engine_->set(message.id, message.value, client.id);
+    const std::optional<double> stored = engine_->mixer().get(message.id);
     if (!stored) {
         send(client, Error{ QStringLiteral("There is no control %1.")
                                 .arg(QString::fromStdString(toPath(message.id))) });
@@ -285,12 +312,14 @@ void Server::set(Client &client, const SetParam &message)
 
 // The sender works out level and pan of the send like the engine does. If the
 // cell did not get the gain it asked for it is told both, and a linked strip's
-// values always.
-void Server::setCell(Client &client, const SetCell &message)
+// values always. But another client may have changed the send meanwhile, and then
+// the sender's result is not ours. So if the request has a number, which lets the
+// sender recognise an outdated answer, it is always told both.
+void Server::setCell(Client &client, const SetCell &message, bool numbered)
 {
     ownChanges_.clear();
-    engine_.setCell(message.row, message.ch, message.outCh, message.gain, client.id);
-    const Mixer &mixer = engine_.mixer();
+    engine_->setCell(message.row, message.ch, message.outCh, message.gain, client.id);
+    const Mixer &mixer = engine_->mixer();
     const ParamId level{ Kind::SendLevel, message.row, message.ch, message.outCh / 2 };
     const ParamId pan{ Kind::SendPan, message.row, message.ch, message.outCh / 2 };
     if (!mixer.get(level)) {
@@ -300,7 +329,7 @@ void Server::setCell(Client &client, const SetCell &message)
 
     std::vector<Change> news;
     const double stored = mixer.cell(message.row, message.ch, message.outCh);
-    if (std::abs(stored - message.gain) > kSameGain)
+    if (numbered || std::abs(stored - message.gain) > kSameGain)
         news = { { level, *mixer.get(level) }, { pan, *mixer.get(pan) } };
     std::copy_if(ownChanges_.begin(), ownChanges_.end(), std::back_inserter(news),
                  [&](const Change &change) { return change.id != level && change.id != pan; });
@@ -310,8 +339,8 @@ void Server::setCell(Client &client, const SetCell &message)
 
 void Server::setName(Client &client, const ChannelName &message)
 {
-    engine_.setName(message.row, message.ch, message.name, client.id);
-    const QString stored = engine_.name(message.row, message.ch);
+    engine_->setName(message.row, message.ch, message.name, client.id);
+    const QString stored = engine_->name(message.row, message.ch);
     if (stored.isEmpty())
         send(client, Error{ QStringLiteral("There is no such channel.") });
     else if (stored != message.name)
@@ -332,13 +361,14 @@ void Server::onNameChanged(Row row, int ch, const QString &name, int origin)
 
 void Server::onStatusChanged()
 {
-    broadcast(Status{ engine_.cardPresent(), engine_.speed(), engine_.warnings() });
+    broadcast(Status{ engine_->cardPresent(), engine_->speed(), engine_->warnings() });
     updateMeterTimer();
 }
 
 void Server::updateMeterTimer()
 {
-    const bool wanted = engine_.cardPresent() && !engine_.mixer().layout().pairs.empty()
+    const bool wanted = engine_ && engine_->cardPresent()
+        && !engine_->mixer().layout().pairs.empty()
         && std::any_of(clients_.begin(), clients_.end(), [](const auto &entry) {
                return entry.second->meters && entry.second->listens();
            });
@@ -350,7 +380,7 @@ void Server::updateMeterTimer()
 
 void Server::sendMeters()
 {
-    if (!card_.readMeters(engine_.mixer().layout(), meters_))
+    if (!card_->readMeters(engine_->mixer().layout(), meters_))
         return;
     const QByteArray frame =
         encodeFrame(FrameType::Meters, encodeMeters(meters_.peak, meters_.rms, meters_.over));
@@ -362,7 +392,7 @@ void Server::sendMeters()
 
 void Server::send(Client &client, const Event &event)
 {
-    sendFrame(client, encodeFrame(FrameType::Json, buildEvent(event)));
+    sendFrame(client, encodeFrame(FrameType::Json, buildEvent(event, client.ack)));
 }
 
 void Server::sendFrame(Client &client, const QByteArray &frame)
@@ -380,11 +410,14 @@ void Server::sendFrame(Client &client, const QByteArray &frame)
 void Server::broadcast(const Event &event, int except)
 {
     QByteArray frame; // made only if somebody listens
+    qint64 ack = 0; // in the frame
     for (const auto &[id, client] : clients_) {
         if (id == except || !client->listens())
             continue;
-        if (frame.isEmpty())
-            frame = encodeFrame(FrameType::Json, buildEvent(event));
+        if (frame.isEmpty() || ack != client->ack) {
+            ack = client->ack;
+            frame = encodeFrame(FrameType::Json, buildEvent(event, ack));
+        }
         sendFrame(*client, frame);
     }
 }
@@ -400,13 +433,16 @@ void Server::refuse(Client &client, const QString &reason)
 
 State Server::state() const
 {
-    const Layout &layout = engine_.mixer().layout();
-    State state{ { card_.type(), engine_.speed(), engine_.expansion(), card_.displayName(),
-                   engine_.cardPresent() },
-                 layout, {}, engine_.mixer().all(), engine_.warnings() };
+    if (!engine_)
+        return { { std::nullopt, {}, {}, {}, false }, {}, {}, {}, { noCardReason_ } };
+
+    const Layout &layout = engine_->mixer().layout();
+    State state{ { card_->type(), engine_->speed(), engine_->expansion(), card_->displayName(),
+                   engine_->cardPresent() },
+                 layout, {}, engine_->mixer().all(), engine_->warnings() };
     const auto addNames = [&](Row row, const std::vector<Channel> &channels) {
         for (int ch = 0; ch < int(channels.size()); ++ch)
-            if (const QString name = engine_.name(row, ch);
+            if (const QString name = engine_->name(row, ch);
                 name != QString::fromStdString(channels[size_t(ch)].name))
                 state.names.push_back({ row, ch, name });
     };

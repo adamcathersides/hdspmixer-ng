@@ -84,6 +84,17 @@ std::optional<int> toInt(const QJsonValue &value)
     return int(*number);
 }
 
+// A request's number or an ack; 0 if it is missing.
+std::optional<qint64> toCounter(const QJsonValue &value)
+{
+    if (value.isUndefined())
+        return 0;
+    const std::optional<double> number = toNumber(value);
+    if (!number || *number < 0 || *number > double(kMaxNumber) || *number != std::trunc(*number))
+        return std::nullopt;
+    return qint64(*number);
+}
+
 // From 1-based to 0-based.
 std::optional<int> toIndex(const QJsonValue &value)
 {
@@ -163,15 +174,17 @@ QJsonObject toJson(const State &state)
     for (const auto &[path, value] : sorted)
         values.insert(path, value);
 
+    QJsonObject cardJson{ { "name", card.name }, { "present", card.present } };
+    if (card.type) {
+        cardJson["type"] = cardTypeName(*card.type);
+        cardJson["speed"] = speedName(card.speed);
+        cardJson["expansion"] =
+            QJsonObject{ { "in", card.expansion.in }, { "out", card.expansion.out } };
+    }
+
     return { { "t", "state" },
              { "v", kProtocolVersion },
-             { "card",
-               QJsonObject{ { "type", cardTypeName(card.type) },
-                            { "speed", speedName(card.speed) },
-                            { "expansion", QJsonObject{ { "in", card.expansion.in },
-                                                        { "out", card.expansion.out } } },
-                            { "name", card.name },
-                            { "present", card.present } } },
+             { "card", cardJson },
              { "layout", layout },
              { "names", names },
              { "values", values },
@@ -190,24 +203,30 @@ bool sameChannels(const QJsonValue &json, const std::vector<Channel> &channels)
 
 std::optional<State> toState(const QJsonObject &json)
 {
-    const QJsonValue card = json["card"], expansion = card["expansion"];
-    const auto type = cardTypeFromName(card["type"].toString());
-    const auto speed = speedFromName(card["speed"].toString());
+    const QJsonValue card = json["card"];
     const auto warnings = toStrings(json["warnings"]);
-    if (toInt(json["v"]) != kProtocolVersion || !type || !speed || !warnings
-        || !expansion["in"].isBool() || !expansion["out"].isBool() || !card["name"].isString()
+    if (toInt(json["v"]) != kProtocolVersion || !warnings || !card["name"].isString()
         || !card["present"].isBool() || !json["names"].isObject() || !json["values"].isObject())
         return std::nullopt;
 
-    State state;
-    state.card = { *type,
-                   *speed,
-                   { expansion["in"].toBool(), expansion["out"].toBool() },
-                   card["name"].toString(),
-                   card["present"].toBool() };
+    State state{};
+    state.card.name = card["name"].toString();
+    state.card.present = card["present"].toBool();
     state.warnings = *warnings;
 
-    state.layout = layoutFor(*type, *speed, state.card.expansion).value_or(Layout{});
+    if (!card["type"].isUndefined()) {
+        const QJsonValue expansion = card["expansion"];
+        const auto type = cardTypeFromName(card["type"].toString());
+        const auto speed = speedFromName(card["speed"].toString());
+        if (!type || !speed || !expansion["in"].isBool() || !expansion["out"].isBool())
+            return std::nullopt;
+        state.card.type = type;
+        state.card.speed = *speed;
+        state.card.expansion = { expansion["in"].toBool(), expansion["out"].toBool() };
+        state.layout = layoutFor(*type, *speed, state.card.expansion).value_or(Layout{});
+    } else if (state.card.present) {
+        return std::nullopt;
+    }
     for (const auto &[key, list] : kStripLists)
         if (!sameChannels(json["layout"][QLatin1String(key)], state.layout.*list))
             return std::nullopt;
@@ -254,9 +273,9 @@ std::optional<Status> toStatus(const QJsonObject &json)
 {
     const auto speed = speedFromName(json["speed"].toString());
     const auto warnings = toStrings(json["warnings"]);
-    if (!json["present"].isBool() || !speed || !warnings)
+    if (!json["present"].isBool() || (!speed && !json["speed"].isUndefined()) || !warnings)
         return std::nullopt;
-    return Status{ json["present"].toBool(), *speed, *warnings };
+    return Status{ json["present"].toBool(), speed, *warnings };
 }
 
 } // namespace
@@ -272,9 +291,9 @@ QString speedName(Speed speed) { return nameOf(kSpeeds, speed); }
 std::optional<CardType> cardTypeFromName(QStringView name) { return valueOf(kCardTypes, name); }
 std::optional<Speed> speedFromName(QStringView name) { return valueOf(kSpeeds, name); }
 
-QByteArray buildRequest(const Request &request)
+QByteArray buildRequest(const Request &request, qint64 n)
 {
-    return compact(std::visit(
+    QJsonObject json = std::visit(
         Overloaded{
             [](const Hello &m) { return QJsonObject{ { "t", "hello" }, { "v", m.version } }; },
             [](const SetParam &m) {
@@ -295,11 +314,15 @@ QByteArray buildRequest(const Request &request)
             },
             [](const ReadCard &) { return QJsonObject{ { "t", "readCard" } }; },
         },
-        request));
+        request);
+    if (n > 0)
+        json["n"] = n;
+    return compact(json);
 }
 
-std::optional<Request> parseRequest(const QByteArray &data, QString *error)
+std::optional<Request> parseRequest(const QByteArray &data, qint64 *n, QString *error)
 {
+    *n = 0;
     const auto fail = [&](const QString &text) {
         *error = text;
         return std::nullopt;
@@ -311,6 +334,10 @@ std::optional<Request> parseRequest(const QByteArray &data, QString *error)
         return fail(QStringLiteral("Not valid JSON: ") + parseError.errorString());
     const QJsonObject json = document.object(); // empty for an array
     const QString type = json["t"].toString();
+    const std::optional<qint64> counter = toCounter(json["n"]);
+    if (!counter)
+        return fail(QStringLiteral("The message's \"n\" is not a whole number from 0 up."));
+    *n = *counter;
 
     if (type == QLatin1String("hello")) {
         if (const auto version = toInt(json["v"]))
@@ -338,9 +365,9 @@ std::optional<Request> parseRequest(const QByteArray &data, QString *error)
     return fail(QStringLiteral("Something is missing or wrong in this \"%1\" message.").arg(type));
 }
 
-QByteArray buildEvent(const Event &event)
+QByteArray buildEvent(const Event &event, qint64 ack)
 {
-    return compact(std::visit(
+    QJsonObject json = std::visit(
         Overloaded{
             [](const State &m) { return toJson(m); },
             [](const Changed &m) {
@@ -352,20 +379,31 @@ QByteArray buildEvent(const Event &event)
             },
             [](const ChannelName &m) { return toJson(m); },
             [](const Status &m) {
-                return QJsonObject{ { "t", "status" },
+                QJsonObject status{ { "t", "status" },
                                     { "present", m.cardPresent },
-                                    { "speed", speedName(m.speed) },
                                     { "warnings", QJsonArray::fromStringList(m.warnings) } };
+                if (m.speed)
+                    status["speed"] = speedName(*m.speed);
+                return status;
             },
             [](const Error &m) { return QJsonObject{ { "t", "error" }, { "m", m.text } }; },
         },
-        event));
+        event);
+    if (!std::holds_alternative<Status>(event) && !std::holds_alternative<Error>(event))
+        json["ack"] = ack;
+    return compact(json);
 }
 
-std::optional<Event> parseEvent(const QByteArray &data)
+std::optional<Event> parseEvent(const QByteArray &data, qint64 *ack)
 {
     const QJsonObject json = QJsonDocument::fromJson(data).object();
     const QString type = json["t"].toString();
+    const std::optional<qint64> counter = toCounter(json["ack"]);
+    if (!counter)
+        return std::nullopt;
+    if (ack)
+        *ack = *counter;
+
     // The parsers return different types, so each result is converted.
     const auto event = [](const auto &message) {
         return message ? std::optional<Event>(*message) : std::nullopt;

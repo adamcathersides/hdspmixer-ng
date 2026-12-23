@@ -104,13 +104,14 @@ int main(int argc, char *argv[])
     TimedCard card;
     Store store(dir.path());
     Engine engine(card, store, [] { return false; });
-    Server server(engine, card);
+    Server server;
     QString error;
     if (!server.listen(path, &error)) {
         std::fprintf(stderr, "%s\n", qPrintable(error));
         return 1;
     }
     engine.start();
+    server.setEngine(engine, card);
 
     int meters = -1;
     std::thread client([&, file = QFile::encodeName(path)] {

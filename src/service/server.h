@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Lets clients see and change the engine's state through a Unix socket.
+// Lets clients see and change the engine's state through a Unix socket. Until
+// there is an engine they are told why.
 #pragma once
 
 #include "card/backend.h"
@@ -34,9 +35,13 @@ private:
 class Server : public QObject {
     Q_OBJECT
 public:
-    // Both must outlive the server.
-    Server(Engine &, CardBackend &);
+    Server();
     ~Server() override;
+
+    // Why there is no engine yet.
+    void setNoCardReason(const QString &);
+    // Once, with an engine that was started. Both must outlive the server.
+    void setEngine(Engine &, CardBackend &);
 
     // Only this user can connect. The path must be free; see SocketClaim.
     bool listen(const QString &path, QString *error);
@@ -52,9 +57,9 @@ private:
 
     void process(int id);
     bool processNext(Client &); // false if there is no complete frame
-    void handle(Client &, const Request &);
+    void handle(Client &, const Request &, qint64 n);
     void set(Client &, const SetParam &);
-    void setCell(Client &, const SetCell &);
+    void setCell(Client &, const SetCell &, bool numbered);
     void setName(Client &, const ChannelName &);
 
     void send(Client &, const Event &);
@@ -64,8 +69,9 @@ private:
     void updateMeterTimer();
     State state() const;
 
-    Engine &engine_;
-    CardBackend &card_;
+    Engine *engine_ = nullptr; // both are null until there is a card
+    CardBackend *card_ = nullptr;
+    QString noCardReason_;
     QLocalServer server_;
     std::map<int, std::unique_ptr<Client>> clients_; // by origin id
     int lastId_ = 0; // 0 is the engine itself

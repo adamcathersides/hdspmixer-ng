@@ -30,6 +30,9 @@ public:
            std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); });
     ~Engine() override; // saves what is pending
 
+    // Saves at once what is pending. False if that failed.
+    bool savePending();
+
     // Restores the saved mix, or adopts the card's gains if there is none or
     // another mixer is running. Until then there are no controls.
     void start();

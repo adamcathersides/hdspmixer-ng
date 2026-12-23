@@ -105,8 +105,14 @@ Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixer
 Engine::~Engine()
 {
     const QSignalBlocker quiet(this); // nobody should look at us any more
+    savePending();
+}
+
+bool Engine::savePending()
+{
     if (dirty_)
         save();
+    return !dirty_;
 }
 
 void Engine::start()

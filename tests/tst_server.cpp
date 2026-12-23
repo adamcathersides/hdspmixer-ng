@@ -4,6 +4,7 @@
 #include "ipc/messages.h"
 #include "service/engine.h"
 #include "service/server.h"
+#include "service/service.h"
 #include "service/store.h"
 
 #include <QFile>
@@ -123,7 +124,7 @@ struct Rig {
     TestCard card;
     Store store{ dir.path() };
     Engine engine{ card, store, [] { return false; } };
-    Server server{ engine, card };
+    Server server;
     QString path = dir.filePath("test.sock");
 
     Rig()
@@ -131,6 +132,7 @@ struct Rig {
         QString error;
         QVERIFY2(server.listen(path, &error), qPrintable(error));
         engine.start();
+        server.setEngine(engine, card);
     }
     std::optional<double> value(const char *path) const
     {
@@ -140,9 +142,11 @@ struct Rig {
     QLocalSocket *newestSocket() const { return server.findChildren<QLocalSocket *>().last(); }
 };
 
-QJsonObject changed(const QByteArray &changes)
+QJsonObject changed(const QByteArray &changes, int ack = 0)
 {
-    return QJsonDocument::fromJson(quoted("{'t':'changed','c':" + changes + "}")).object();
+    return QJsonDocument::fromJson(quoted("{'t':'changed','ack':" + QByteArray::number(ack)
+                                          + ",'c':" + changes + "}"))
+        .object();
 }
 
 // Leaves a socket file that nobody listens on.
@@ -158,15 +162,15 @@ void makeDeadSocket(const QString &path)
 }
 
 // Runs the real program, on the simulated card only.
-struct Service {
+struct Daemon {
     QProcess process;
     QString socketPath, configDir;
 
-    explicit Service(const QTemporaryDir &dir)
+    explicit Daemon(const QTemporaryDir &dir)
         : socketPath(dir.filePath("s.sock")), configDir(dir.filePath("config"))
     {
     }
-    ~Service()
+    ~Daemon()
     {
         if (process.state() != QProcess::NotRunning) {
             process.kill();
@@ -251,12 +255,17 @@ private slots:
             "{'ch':3,'row':'output','t':'name','v':'Vox'}",
             "{'on':true,'t':'meters'}",
             "{'t':'readCard'}",
+            "{'n':7,'p':'/input/1/mute','t':'set','v':1}",
+            "{'ch':1,'n':9007199254740991,'out':26,'row':'input','t':'cell','v':2}",
+            "{'ch':3,'n':1,'row':'output','t':'name','v':'Vox'}",
+            "{'n':2,'t':'readCard'}",
         };
         for (const QByteArray &json : requests) {
             QString error;
-            const auto request = parseRequest(quoted(json), &error);
+            qint64 n = -1;
+            const auto request = parseRequest(quoted(json), &n, &error);
             QVERIFY2(request, qPrintable(error));
-            QCOMPARE(buildRequest(*request), quoted(json));
+            QCOMPARE(buildRequest(*request, n), quoted(json));
         }
     }
 
@@ -281,28 +290,36 @@ private slots:
         QTest::newRow("huge channel") << QByteArray("{'t':'cell','row':'input','ch':1e30,'out':1,'v':1}");
         QTest::newRow("bad row") << QByteArray("{'t':'name','row':'bus','ch':1,'v':'x'}");
         QTest::newRow("name is a number") << QByteArray("{'t':'name','row':'input','ch':1,'v':1}");
+        QTest::newRow("n is text") << QByteArray("{'t':'readCard','n':'1'}");
+        QTest::newRow("n is null") << QByteArray("{'t':'readCard','n':null}");
+        QTest::newRow("n is negative") << QByteArray("{'t':'readCard','n':-1}");
+        QTest::newRow("n is a fraction") << QByteArray("{'t':'readCard','n':1.5}");
+        QTest::newRow("n is huge") << QByteArray("{'t':'readCard','n':1e300}");
         QTest::newRow("on is a number") << QByteArray("{'t':'meters','on':1}");
     }
     void badRequests()
     {
         QFETCH(QByteArray, json);
         QString error;
-        QVERIFY(!parseRequest(quoted(json), &error));
+        qint64 n = 0;
+        QVERIFY(!parseRequest(quoted(json), &n, &error));
         QVERIFY(!error.isEmpty());
     }
 
     void eventsRoundTrip()
     {
         const QList<QByteArray> events = {
-            "{'c':[['/input/1/send/1/level',0.30000000000000004],['/master/mute',0]],'t':'changed'}",
-            "{'ch':1,'row':'playback','t':'name','v':'Click'}",
+            "{'ack':3,'c':[['/input/1/send/1/level',0.30000000000000004],['/master/mute',0]],'t':'changed'}",
+            "{'ack':0,'ch':1,'row':'playback','t':'name','v':'Click'}",
             "{'present':false,'speed':'double','t':'status','warnings':['a','b']}",
+            "{'present':false,'t':'status','warnings':['No card']}",
             "{'m':'No','t':'error'}",
         };
         for (const QByteArray &json : events) {
-            const auto event = parseEvent(quoted(json));
+            qint64 ack = -1;
+            const auto event = parseEvent(quoted(json), &ack);
             QVERIFY2(event, json.constData());
-            QCOMPARE(buildEvent(*event), quoted(json));
+            QCOMPARE(buildEvent(*event, ack), quoted(json));
         }
         for (const char *bad : { "", "{'t':'changed','c':[['/input/1/mute']]}",
                                  "{'t':'changed','c':[['/nowhere',1]]}", "{'t':'state','v':1}" })
@@ -345,6 +362,23 @@ private slots:
             for (const Change &value : state.values)
                 QCOMPARE(copy.get(value.id).value(), value.value); // to the last bit
         }
+    }
+
+    void stateWithoutCard()
+    {
+        State state;
+        state.card = { std::nullopt, {}, {}, "", false };
+        state.warnings = { "No card" };
+        const QByteArray json = buildEvent(state);
+        QCOMPARE(json, quoted("{'ack':0,'card':{'name':'','present':false},'layout':{'inputs':[],"
+                              "'outputs':[],'playbacks':[]},'names':{},'t':'state','v':1,"
+                              "'values':{},'warnings':['No card']}"));
+        const auto event = parseEvent(json);
+        QVERIFY(event);
+        QVERIFY(!std::get<State>(*event).card.type);
+        QVERIFY(std::get<State>(*event).layout.inputs.empty());
+        // Only an absent card may be unknown.
+        QVERIFY(!parseEvent(QByteArray(json).replace("false", "true")));
     }
 
     void metersRoundTrip()
@@ -466,6 +500,60 @@ private slots:
         QCOMPARE(a.pending().value(0)["t"].toString(), QString("error"));
     }
 
+    void ackIsTheLastNumberProcessed()
+    {
+        Rig rig;
+        TestClient a(rig.path), b(rig.path);
+        QCOMPARE(a.hello()["ack"], QJsonValue(0));
+        b.hello();
+        const QByteArray level = "/input/1/send/1/level";
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':0.5,'n':5}");
+        QCOMPARE(a.pending(), {});
+        QCOMPARE(b.pending(), { changed("[['" + level + "',0.5]]", 0) }); // B sent no number
+        b.send("{'t':'set','p':'/input/1/send/1/level','v':0.6}");
+        b.pending();
+        // This is processed after B's change, so A gets that with an older ack.
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':0.7,'n':6}");
+        QCOMPARE(a.pending(), { changed("[['" + level + "',0.6]]", 5) });
+        QCOMPARE(b.pending(), { changed("[['" + level + "',0.7]]", 0) });
+        // A correction counts as an answer to its message.
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':5,'n':7}");
+        QCOMPARE(a.pending(), { changed("[['" + level + "',2]]", 7) });
+        // Backwards, or none: the highest stays.
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':5,'n':3}");
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':5}");
+        const QJsonObject again = changed("[['" + level + "',2]]", 7);
+        QCOMPARE(a.pending(), QList<QJsonObject>({ again, again }));
+
+        a.send("{'t':'name','row':'input','ch':1,'v':' x ','n':8}");
+        QCOMPARE(a.pending().value(0)["ack"].toInt(), 8);
+        a.send("{'t':'readCard','n':9}");
+        QCOMPARE(a.pending().value(0)["ack"].toInt(), 9);
+        QCOMPARE(b.pending().last()["ack"], QJsonValue(0));
+        // Refused, but answered.
+        a.send("{'t':'set','p':'/input/99/mute','v':1,'n':10}");
+        a.send("{'t':'set','p':'/nonsense','v':1,'n':11}");
+        QCOMPARE(a.pending().size(), 2);
+        rig.engine.set({ Kind::Mute, Row::Input, 0 }, 1.0, 0);
+        QCOMPARE(a.pending(), { changed("[['/input/1/mute',1]]", 11) });
+        a.send("{'t':'set','p':'/input/1/mute','v':0,'n':-1}");
+        QCOMPARE(a.pending().value(0)["t"].toString(), QString("error"));
+        QCOMPARE(rig.value("/input/1/mute"), 1.0);
+    }
+
+    // The sender may have worked out its level and pan from values that another
+    // client has changed meanwhile. With a number, telling it is always safe.
+    void numberedCellIsAlwaysAnswered()
+    {
+        Rig rig;
+        TestClient a(rig.path);
+        a.hello();
+        a.send("{'t':'cell','row':'input','ch':1,'out':2,'v':0.5,'n':1}");
+        const QList<QJsonObject> answer{ changed(
+            "[['/input/1/send/1/level',0.5],['/input/1/send/1/pan',1]]", 1) };
+        QCOMPARE(a.pending(), answer);
+    }
+
     void names()
     {
         Rig rig;
@@ -473,7 +561,8 @@ private slots:
         a.hello();
         b.hello();
         const auto named = [](const QString &name) {
-            return QJsonObject{ { "t", "name" }, { "row", "input" }, { "ch", 1 }, { "v", name } };
+            return QJsonObject{ { "t", "name" }, { "row", "input" }, { "ch", 1 }, { "v", name },
+                                { "ack", 0 } };
         };
         const QString original =
             QString::fromStdString(rig.engine.mixer().layout().inputs[0].name);
@@ -749,6 +838,72 @@ private slots:
         QCOMPARE(a.pending().last()["present"].toBool(), true);
     }
 
+    // --- No card
+
+    void cardAppearsLater()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("test.sock");
+        int attempts = 0;
+        bool available = false;
+        QString reason = "No card";
+        SimCard *card = nullptr;
+        Service service(
+            [&](QString *error) -> std::unique_ptr<CardBackend> {
+                ++attempts;
+                if (!available) {
+                    *error = reason;
+                    return nullptr;
+                }
+                auto sim = std::make_unique<SimCard>();
+                card = sim.get();
+                return sim;
+            },
+            dir.path(), 50);
+        QString error;
+        QVERIFY(service.listen(path, &error));
+        service.start();
+        QCOMPARE(attempts, 1);
+
+        TestClient a(path);
+        QCOMPARE(a.hello(),
+                 QJsonDocument::fromJson(
+                     quoted("{'t':'state','v':1,'ack':0,'card':{'present':false,'name':''},"
+                            "'layout':{'inputs':[],'playbacks':[],'outputs':[]},'names':{},"
+                            "'values':{},'warnings':['No card']}"))
+                     .object());
+        for (const char *change : { "{'t':'set','p':'/input/1/mute','v':1,'n':1}",
+                                    "{'t':'cell','row':'input','ch':1,'out':1,'v':1,'n':2}",
+                                    "{'t':'name','row':'input','ch':1,'v':'Vox','n':3}",
+                                    "{'t':'readCard','n':4}" }) {
+            a.send(change);
+            QCOMPARE(a.next()["t"].toString(), QString("error"));
+        }
+        a.send("{'t':'meters','on':true}"); // for when there is one
+
+        // Only a new reason is news.
+        reason = "No permission";
+        QCOMPARE(a.next(), QJsonDocument::fromJson(
+                               quoted("{'t':'status','present':false,'warnings':['No permission']}"))
+                               .object());
+        const int before = attempts;
+        QTRY_VERIFY(attempts >= before + 2);
+        QCOMPARE(a.pending(), {});
+
+        available = true;
+        const QJsonObject state = a.next();
+        QCOMPARE(state["t"].toString(), QString("state"));
+        QCOMPARE(state["ack"].toInt(), 4);
+        QCOMPARE(state["card"]["present"].toBool(), true);
+        QCOMPARE(state["layout"]["inputs"].toArray().size(), 26);
+        QTRY_VERIFY(a.meterFrames > 0);
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':1}");
+        QTRY_COMPARE(card->readGain(0, 0), std::optional(32768));
+        const int opened = attempts;
+        QTest::qWait(120);
+        QCOMPARE(attempts, opened); // no more looking
+    }
+
     // --- Socket file
 
     void socketIsPrivate()
@@ -795,7 +950,7 @@ private slots:
     void replacesDeadSocketAndRefusesSecondService()
     {
         QTemporaryDir dir;
-        Service first(dir);
+        Daemon first(dir);
         makeDeadSocket(first.socketPath);
         first.start();
         TestClient a(first.socketPath);
@@ -807,7 +962,7 @@ private slots:
         const QJsonObject state = a.hello();
         QCOMPARE(state["layout"]["inputs"].toArray().size(), 26);
 
-        Service second(dir);
+        Daemon second(dir);
         second.start();
         QVERIFY(second.finished());
         QCOMPARE(second.process.exitStatus(), QProcess::NormalExit);
@@ -826,7 +981,7 @@ private slots:
     {
         QFETCH(int, signal);
         QTemporaryDir dir;
-        Service service(dir);
+        Daemon service(dir);
         service.start();
         QTRY_VERIFY(QFile::exists(service.socketPath));
         TestClient a(service.socketPath);
@@ -837,12 +992,30 @@ private slots:
         QVERIFY(service.finished());
         QCOMPARE(service.process.exitStatus(), QProcess::NormalExit);
         QCOMPARE(service.process.exitCode(), 0);
-        QCOMPARE(service.process.readAllStandardError().trimmed().split('\n').size(), 2);
+        QCOMPARE(service.process.readAllStandardError().trimmed().split('\n').size(), 3);
         QVERIFY(!QFile::exists(service.socketPath));
 
         QFile saved(Store(service.configDir).path("sim-9652"));
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QVERIFY(saved.readAll().contains("Vox"));
+    }
+
+    void failedSaveIsLogged()
+    {
+        QTemporaryDir dir;
+        Daemon service(dir);
+        QFile file(service.configDir); // where the directory should be
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        service.start();
+        QTRY_VERIFY(QFile::exists(service.socketPath));
+        TestClient a(service.socketPath);
+        a.hello();
+        a.send("{'t':'name','row':'input','ch':1,'v':'Vox'}");
+        a.pending();
+        service.process.terminate();
+        QVERIFY(service.finished());
+        QCOMPARE(service.process.exitCode(), 0);
+        QVERIFY(service.process.readAllStandardError().contains("could not be saved"));
     }
 
     void badOptionsExit()
