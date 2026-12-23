@@ -19,6 +19,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QObject>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QWindow>
 
@@ -41,12 +42,15 @@ public:
     {
         MixerForeign::instance = &client_;
         LauncherForeign::instance = &launcher_;
+        // Tests wait for the end of one, so it is shorter than usual. But a busy
+        // machine must manage two clicks in this time.
+        QGuiApplication::styleHints()->setMouseDoubleClickInterval(200);
     }
 
     MixerClient &client() { return client_; }
     CardBackend &card() { return *card_; }
 
-    // With a new card and nothing saved. The client connects by itself.
+    // With a new card and nothing saved. The client connects at once.
     Q_INVOKABLE void start()
     {
         auto sim = std::make_unique<SimCard>();
@@ -157,6 +161,7 @@ private:
         QString error;
         if (!server_->listen(dir_.filePath(QStringLiteral("ui.sock")), &error))
             qFatal("%s", qPrintable(error));
+        client_.tryNow(); // instead of at its next attempt
     }
 
     QTemporaryDir dir_;

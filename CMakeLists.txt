@@ -157,12 +157,20 @@ add_dependencies(tst_app_launch hdspmixerd hdspmixer-ng)
 add_executable(tst_qml tests/tst_qml.cpp tests/ui_rig.h)
 target_link_libraries(tst_qml PRIVATE ui uiplugin service Qt6::QuickTest)
 target_compile_definitions(tst_qml PRIVATE QUICK_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}/tests/qml")
-add_test(NAME tst_qml COMMAND tst_qml)
+# One test per file, so that they can run at the same time.
+file(GLOB qml_tests CONFIGURE_DEPENDS tests/qml/tst_*.qml)
+foreach(file IN LISTS qml_tests)
+    cmake_path(GET file STEM name)
+    string(REPLACE tst_ tst_qml_ name ${name})
+    add_test(NAME ${name} COMMAND tst_qml -input ${file})
+    list(APPEND ui_tests ${name})
+endforeach()
+list(APPEND ui_tests tst_app tst_app_launch tst_matrix_item)
 # None of them may open windows on somebody's desktop.
-set_tests_properties(tst_app tst_app_launch tst_matrix_item tst_qml PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+set_tests_properties(${ui_tests} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # Warnings while a file is loaded belong to no test function.
-set_tests_properties(tst_app tst_app_launch tst_matrix_item tst_qml PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
+set_tests_properties(${ui_tests} PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
 
 # Pictures and frame times of the user interface with a simulated card.
 add_executable(screenshot tools/screenshot.cpp tests/ui_rig.h)

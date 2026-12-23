@@ -47,7 +47,9 @@ Item {
             Tips.hideAny();
             mouseMove(elsewhere, 1, 1);
             elsewhere.forceActiveFocus();
-            wait(400); // no scroll goes on, and no double-click
+            cells.letGo();
+            tryVerify(() => !cells.scroll.wheeling);
+            wait(Application.styleHints.mouseDoubleClickInterval + 50); // no double-click goes on
         }
         function cleanup() {
             mouseRelease(elsewhere);
