@@ -71,6 +71,8 @@ FocusScope {
         contentHeight: cells.matrix.height
     }
 
+    onVisibleChanged: if (visible) scroll.hold()
+
     // Under everything: gets the wheel wherever it turns.
     MouseArea {
         id: ground

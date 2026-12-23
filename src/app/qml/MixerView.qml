@@ -242,6 +242,7 @@ FocusScope {
         menu.close();
         checkFocus();
     }
+    onVisibleChanged: if (visible) scroll.hold()
     onWidthChanged: menu.close()
     onHeightChanged: menu.close()
     onEnabledChanged: if (!enabled) menu.close()

@@ -21,6 +21,10 @@ QtObject {
 
     readonly property Timer pause: Timer { interval: 350 }
 
+    // The wheel may still be turning for another view.
+    function hold() {
+        pause.restart();
+    }
     function wheel(event: WheelEvent) {
         const smooth = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0;
         const right = smooth ? event.pixelDelta.x : event.angleDelta.x * 0.7;

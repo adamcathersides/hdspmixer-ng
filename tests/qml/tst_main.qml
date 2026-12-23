@@ -303,6 +303,29 @@ Item {
             compare(Mixer.cell(0, 5, 5), level);
         }
 
+        // A wheel that still turns when the view changes is not about what is there now.
+        function test_changingViewsWhileTheWheelTurns() {
+            start();
+            Mixer.setCell(1, 0, 0, 0.5);
+            const fader = findChild(mixer().rows[1].list.itemAtIndex(0), "fader");
+            const cells = matrix().cells;
+            for (let i = 0; i < 2; ++i) {
+                keyClick("x");
+                const level = Mixer.cell(1, 0, 0);
+                if (matrix().visible) {
+                    matrix().scrollY = 300;
+                    const p = cells.mapFromItem(cells.matrix, 10, cells.matrix.rowY(26) + 10);
+                    mouseWheel(cells, p.x, p.y, 0, 120);
+                } else {
+                    mouseWheel(fader, 10, 50, 0, 120);
+                }
+                compare(Mixer.cell(1, 0, 0), level);
+            }
+            wait(400);
+            mouseWheel(fader, 10, 50, 0, 120);
+            verify(Mixer.cell(1, 0, 0) > 0.5);
+        }
+
         function test_leavingTheMatrixWhileTyping() {
             start();
             keyClick("x");
