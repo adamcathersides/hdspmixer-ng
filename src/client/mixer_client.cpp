@@ -1,0 +1,636 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "client/mixer_client.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <type_traits>
+
+namespace hdsp {
+namespace {
+
+constexpr int kReconnectMs = 500;
+constexpr std::array kRows{ Row::Input, Row::Playback, Row::Output };
+
+// Both strips' links are one control.
+ParamId keyOf(ParamId id)
+{
+    if (id.kind == Kind::Link)
+        id.ch &= ~1;
+    return id;
+}
+
+bool isSend(Kind kind)
+{
+    return kind == Kind::SendLevel || kind == Kind::SendPan;
+}
+
+// --- Requests
+
+// Whether the later of two requests makes up for the earlier one.
+bool sameTarget(const Request &a, const Request &b)
+{
+    if (a.index() != b.index())
+        return false;
+    if (const auto *x = std::get_if<SetParam>(&a))
+        return x->id == std::get<SetParam>(b).id;
+    if (const auto *x = std::get_if<SetCell>(&a)) {
+        const SetCell &y = std::get<SetCell>(b);
+        return x->row == y.row && x->ch == y.ch && x->outCh == y.outCh;
+    }
+    if (const auto *x = std::get_if<ChannelName>(&a)) {
+        const ChannelName &y = std::get<ChannelName>(b);
+        return x->row == y.row && x->ch == y.ch;
+    }
+    return true;
+}
+
+// Linking changes the partner's levels, and unlinking does not undo that.
+bool canReplace(const Request &request)
+{
+    const auto *set = std::get_if<SetParam>(&request);
+    return !set || set->id.kind != Kind::Link;
+}
+
+// The strip and pair that a request is about; for a cell, its send.
+std::optional<ParamId> stripControl(const Request &request)
+{
+    if (const auto *cell = std::get_if<SetCell>(&request))
+        return ParamId{ Kind::SendLevel, cell->row, cell->ch, cell->outCh / 2 };
+    const auto *set = std::get_if<SetParam>(&request);
+    if (!set || set->id.kind == Kind::MuteMaster || set->id.kind == Kind::SoloMaster)
+        return std::nullopt;
+    return set->id;
+}
+
+// --- Names of pairs
+
+// The name without the given last word, if it ends in that.
+std::optional<QStringView> withoutSuffix(QStringView name, QLatin1String suffix)
+{
+    if (!name.endsWith(suffix, Qt::CaseInsensitive))
+        return std::nullopt;
+    const QStringView stem = name.chopped(suffix.size());
+    if (stem.isEmpty())
+        return std::nullopt;
+    // "MainL" ends in a word of its own, "Hall" does not.
+    const QChar before = stem.back(), first = name[stem.size()];
+    if (before.isLetter() && !(before.isLower() && first.isUpper()))
+        return std::nullopt;
+    return stem;
+}
+
+QStringView withoutNumber(QStringView name)
+{
+    while (!name.isEmpty() && name.back().isDigit())
+        name.chop(1);
+    return name;
+}
+
+QString commonName(const QString &a, const QString &b)
+{
+    if (a == b)
+        return a;
+    for (const auto &[left, right] : { std::pair(QLatin1String("left"), QLatin1String("right")),
+                                       std::pair(QLatin1String("l"), QLatin1String("r")) }) {
+        QStringView stem = withoutSuffix(a, left).value_or(QStringView());
+        if (stem != withoutSuffix(b, right).value_or(QStringView()))
+            continue;
+        while (!stem.isEmpty() && (stem.back().isSpace() || stem.back() == u'-' || stem.back() == u'_'))
+            stem.chop(1);
+        if (!stem.isEmpty())
+            return stem.trimmed().toString();
+    }
+    const QStringView stem = withoutNumber(a);
+    if (stem == withoutNumber(b) && stem.size() < a.size() && stem.size() < b.size())
+        return a + u'+' + b.mid(stem.size());
+    return a + QLatin1String(" / ") + b;
+}
+
+} // namespace
+
+// --- Connection
+
+MixerClient::MixerClient(const QString &socketPath, QObject *parent)
+    : QObject(parent), socketPath_(socketPath)
+{
+    connect(&socket_, &QLocalSocket::connected, this, &MixerClient::onConnected);
+    connect(&socket_, &QLocalSocket::disconnected, this, &MixerClient::onDisconnected);
+    connect(&socket_, &QLocalSocket::readyRead, this, &MixerClient::onReadyRead);
+    reconnectTimer_.setInterval(kReconnectMs);
+    connect(&reconnectTimer_, &QTimer::timeout, this, &MixerClient::tryToConnect);
+    // A timer, unlike a queued call, fires only once per event loop pass.
+    sendTimer_.setSingleShot(true);
+    connect(&sendTimer_, &QTimer::timeout, this, &MixerClient::sendPending);
+    reconnectTimer_.start();
+    tryToConnect();
+}
+
+MixerClient::~MixerClient()
+{
+    socket_.disconnect(this); // it disconnects while we are half destroyed
+}
+
+void MixerClient::tryToConnect()
+{
+    socket_.abort(); // it may still be waiting for a busy service
+    socket_.connectToServer(socketPath_); // does not block
+}
+
+void MixerClient::onConnected()
+{
+    reconnectTimer_.stop();
+    send(Hello{});
+}
+
+void MixerClient::onDisconnected()
+{
+    reader_ = {};
+    sendTimer_.stop();
+    pending_.clear(); // must not be sent to the next service
+    lastNumber_ = 0;
+    edits_.clear();
+    moved_.clear();
+    held_.clear();
+    nameEdits_.clear();
+    reconnectTimer_.start();
+    meters_.clear();
+    if (std::exchange(connected_, false))
+        emit connectedChanged();
+}
+
+void MixerClient::onReadyRead()
+{
+    reader_.append(socket_.readAll());
+    bool ok = true;
+    while (ok) {
+        const std::optional<Frame> frame = reader_.next();
+        if (!frame)
+            break;
+        ok = handle(*frame);
+    }
+    if (ok && !reader_.failed())
+        return;
+    // Going on could mean to show something wrong.
+    qWarning("A message from the mixer service cannot be understood. Connecting again.");
+    socket_.abort();
+}
+
+bool MixerClient::handle(const Frame &frame)
+{
+    if (frame.type == quint8(FrameType::Meters)) {
+        meters_.acceptFrame(frame.payload);
+        return true;
+    }
+    if (frame.type != quint8(FrameType::Json))
+        return false;
+    qint64 ack = 0;
+    const std::optional<Event> event = parseEvent(frame.payload, &ack);
+    if (!event)
+        return false;
+    std::visit(
+        [&](const auto &message) {
+            using T = std::decay_t<decltype(message)>;
+            if constexpr (std::is_same_v<T, Status> || std::is_same_v<T, Error>)
+                apply(message);
+            else
+                apply(message, ack);
+        },
+        *event);
+    return true;
+}
+
+// --- What the service says
+
+void MixerClient::apply(const State &state, qint64 ack)
+{
+    const CardInfo &card = state.card;
+    const bool sameLayout = card_ && card_->type == card.type && card_->speed == card.speed
+        && card_->expansion.in == card.expansion.in && card_->expansion.out == card.expansion.out;
+    card_ = card;
+    if (!sameLayout) {
+        // The same path may be another channel now. So forget what was not sent
+        // yet; what was sent, the service applies to the new layout.
+        if (!pending_.empty()) {
+            const qint64 firstUnsent = pending_.front().n;
+            const auto unsent = [=](const auto &entry) { return entry.second >= firstUnsent; };
+            std::erase_if(edits_, unsent);
+            std::erase_if(nameEdits_, unsent);
+            pending_.clear();
+            // One that was sent before may set the same control, and we no longer
+            // know to what. This returns the state once that has been processed.
+            send(Hello{});
+        }
+        held_.clear();
+    }
+
+    Mixer confirmed(state.layout);
+    for (const Change &value : state.values)
+        confirmed.store(value.id, value.value);
+    std::erase_if(edits_, [&](const auto &edit) {
+        const std::optional<double> ours = confirmed_.get(edit.first);
+        if (edit.second <= ack || !ours || !confirmed.get(edit.first))
+            return true;
+        confirmed.store(edit.first, *ours);
+        return false;
+    });
+    moved_.clear();
+    const Mixer shown = std::exchange(mixer_, confirmed);
+    confirmed_ = std::move(confirmed);
+    for (const ParamId &id : held_)
+        mixer_.store(id, *shown.get(id));
+
+    std::array<std::vector<QString>, kRows.size()> names;
+    for (const auto &[row, channels] : { std::pair(Row::Input, &state.layout.inputs),
+                                         std::pair(Row::Playback, &state.layout.playbacks),
+                                         std::pair(Row::Output, &state.layout.outputs) })
+        for (const Channel &channel : *channels)
+            names[size_t(row)].push_back(QString::fromStdString(channel.name));
+    const auto setName = [&](Row row, int ch, const QString &name) {
+        const bool exists = size_t(ch) < names[size_t(row)].size();
+        if (exists)
+            names[size_t(row)][size_t(ch)] = name;
+        return exists;
+    };
+    for (const ChannelName &name : state.names)
+        setName(name.row, name.ch, name.name);
+    std::erase_if(nameEdits_, [&](const auto &edit) {
+        const auto [row, ch] = edit.first;
+        return edit.second <= ack || !setName(row, ch, model(int(row))->name(ch));
+    });
+
+    const int pairs = int(state.layout.pairs.size());
+    // Without pairs it is kept, for when the card is back.
+    const int pair = pairs > 0 ? std::min(selectedPair_, pairs - 1) : selectedPair_;
+    const bool pairChanged = std::exchange(selectedPair_, pair) != pair;
+
+    for (Row row : kRows) {
+        StripModel *const strips = model(int(row));
+        const std::vector<QString> &rowNames = names[size_t(row)];
+        if (!sameLayout) {
+            strips->reset(mixer_, selectedPair_, rowNames);
+            continue;
+        }
+        strips->refresh(mixer_, selectedPair_);
+        for (int ch = 0; ch < int(rowNames.size()); ++ch)
+            strips->setName(ch, rowNames[size_t(ch)]);
+    }
+    meters_.setCount(inputs_.rowCount() + playbacks_.rowCount() + outputs_.rowCount());
+    if (pairChanged)
+        emit selectedPairChanged();
+    updatePairNames();
+    emit cellsChanged();
+
+    if (std::exchange(cardName_, card.name) != card.name)
+        emit cardNameChanged();
+    apply(Status{ card.present, card.type ? std::optional(card.speed) : std::nullopt,
+                  state.warnings });
+
+    if (!std::exchange(connected_, true)) {
+        lastError_.clear();
+        if (metersWanted_)
+            send(SubscribeMeters{ true });
+        emit connectedChanged();
+    }
+}
+
+void MixerClient::apply(const Changed &changed, qint64 ack)
+{
+    bool cells = false;
+    std::vector<ParamId> links;
+    for (const Change &change : changed.changes) {
+        const ParamId id = keyOf(change.id);
+        if (id.kind == Kind::Link)
+            links.push_back(id);
+        const auto edit = edits_.find(id);
+        if (edit != edits_.end()) {
+            if (edit->second > ack)
+                continue;
+            edits_.erase(edit);
+        }
+        confirmed_.store(id, change.value);
+        cells |= settle(id);
+    }
+
+    cells |= settleMoved(ack, links);
+    refresh(cells);
+}
+
+void MixerClient::apply(const ChannelName &name, qint64 ack)
+{
+    const auto edit = nameEdits_.find({ name.row, name.ch });
+    if (edit != nameEdits_.end()) {
+        if (edit->second > ack)
+            return;
+        nameEdits_.erase(edit);
+    }
+    model(int(name.row))->setName(name.ch, name.name);
+    updatePairNames();
+}
+
+void MixerClient::apply(const Status &status)
+{
+    const QString speed = status.speed ? speedName(*status.speed) : QString();
+    if (std::exchange(sampleSpeed_, speed) != speed)
+        emit sampleSpeedChanged();
+    if (std::exchange(warnings_, status.warnings) != status.warnings)
+        emit warningsChanged();
+    if (std::exchange(cardPresent_, status.cardPresent) != status.cardPresent) {
+        if (!cardPresent_)
+            meters_.clear(); // no more will come
+        emit cardPresentChanged();
+    }
+}
+
+// Whatever was refused, the service has not changed anything, or has sent a new
+// state. A service of another version refuses at every attempt.
+void MixerClient::apply(const Error &error)
+{
+    if (std::exchange(lastError_, error.text) != error.text)
+        qWarning("The mixer service says: %s", qUtf8Printable(error.text));
+}
+
+// Shows a control as confirmed, unless it is held. True if that changed a cell.
+bool MixerClient::settle(const ParamId &id)
+{
+    moved_.erase(id);
+    const std::optional<double> value = confirmed_.get(id);
+    return value && !held_.contains(id) && mixer_.store(id, *value) && isSend(id.kind);
+}
+
+// What moved along with a linked strip is right only if the service moved it too,
+// and it tells us if it did. So we are free to go back to what is confirmed at any
+// time, and have to where no answer may come:
+// - once the service has processed the request that moved it;
+// - if somebody else changed the strips' link first, even if we have changed it
+//   since. Unlinked, our edit moves nothing; linked, our linking copies nothing.
+bool MixerClient::settleMoved(qint64 ack, const std::vector<ParamId> &links)
+{
+    std::vector<ParamId> decided;
+    for (const auto &[id, n] : moved_) {
+        const ParamId link = keyOf({ Kind::Link, id.row, id.ch });
+        if (n <= ack || std::find(links.begin(), links.end(), link) != links.end())
+            decided.push_back(id);
+    }
+    bool cells = false;
+    for (const ParamId &id : decided)
+        cells |= settle(id);
+    return cells;
+}
+
+void MixerClient::refresh(bool cells)
+{
+    for (Row row : kRows)
+        model(int(row))->refresh(mixer_, selectedPair_);
+    if (cells)
+        emit cellsChanged();
+}
+
+void MixerClient::updatePairNames()
+{
+    QStringList names;
+    for (int ch = 0; ch + 1 < outputs_.rowCount(); ch += 2)
+        names.append(pairName(int(Row::Output), ch));
+    if (names == pairNames_)
+        return;
+    pairNames_ = names;
+    emit pairNamesChanged();
+}
+
+// --- What the user does
+
+void MixerClient::setSelectedPair(int pair)
+{
+    const int pairs = int(mixer_.layout().pairs.size());
+    if (pairs == 0)
+        return;
+    pair = std::clamp(pair, 0, pairs - 1);
+    if (std::exchange(selectedPair_, pair) == pair)
+        return;
+    for (Row row : kRows)
+        model(int(row))->refresh(mixer_, selectedPair_, StripModel::Report::AsOne);
+    emit selectedPairChanged();
+}
+
+void MixerClient::setMetersWanted(bool wanted)
+{
+    if (std::exchange(metersWanted_, wanted) == wanted)
+        return;
+    if (connected_)
+        send(SubscribeMeters{ wanted });
+    emit metersWantedChanged();
+}
+
+// Without strips the mixer still has its master switches, but the service
+// ignores them.
+bool MixerClient::canEdit() const
+{
+    return connected_ && !mixer_.layout().pairs.empty();
+}
+
+std::optional<ParamId> MixerClient::control(const QString &path) const
+{
+    const std::optional<ParamId> id = fromPath(path.toStdString());
+    return id && canEdit() && mixer_.get(*id) ? id : std::nullopt;
+}
+
+void MixerClient::set(const QString &path, double v)
+{
+    const std::optional<ParamId> id = control(path);
+    if (!id || !std::isfinite(v))
+        return;
+    const bool wasKnown = mixer_.get(*id) == confirmed_.get(*id);
+    const std::vector<Change> changes = mixer_.set(*id, v);
+    // A held link that is this way in the service already.
+    const bool changesNothing =
+        id->kind == Kind::Link && !wasKnown && mixer_.get(*id) == confirmed_.get(*id);
+    // Sent even if nothing changed here: something else may be on its way to us.
+    edited(enqueue(SetParam{ *id, *mixer_.get(*id) }), { keyOf(*id) }, changes);
+    if (changesNothing)
+        refresh(settleMoved(0, { keyOf(*id) }));
+}
+
+void MixerClient::setCell(int row, int ch, int outCh, double gain)
+{
+    if (!canEdit() || !model(row) || outCh < 0 || !std::isfinite(gain))
+        return;
+    const ParamId level{ Kind::SendLevel, Row(row), ch, outCh / 2 };
+    const ParamId pan{ Kind::SendPan, Row(row), ch, outCh / 2 };
+    if (!mixer_.get(level))
+        return;
+    const std::vector<Change> changes = mixer_.setCell(Row(row), ch, outCh, gain);
+    edited(enqueue(SetCell{ Row(row), ch, outCh, gain }), { level, pan }, changes);
+}
+
+// own are the controls that request n is about; the changes include them.
+void MixerClient::edited(qint64 n, const std::vector<ParamId> &own,
+                         const std::vector<Change> &changes)
+{
+    bool cells = false;
+    for (const Change &change : changes) {
+        cells |= isSend(change.id.kind);
+        moved_[keyOf(change.id)] = n;
+    }
+    for (const ParamId &id : own) {
+        moved_.erase(id);
+        edits_[id] = n;
+        confirmed_.store(id, *mixer_.get(id));
+    }
+    refresh(cells);
+}
+
+void MixerClient::beginEdit(const QString &path)
+{
+    if (const std::optional<ParamId> id = control(path))
+        held_.insert(keyOf(*id));
+}
+
+void MixerClient::endEdit(const QString &path)
+{
+    const std::optional<ParamId> id = fromPath(path.toStdString());
+    if (!id || held_.erase(keyOf(*id)) == 0)
+        return;
+    const ParamId key = keyOf(*id);
+    if (moved_.contains(key))
+        return; // the service has yet to decide
+    // Our own edits are confirmed values as well, so this is the newer of both.
+    const std::optional<double> shown = mixer_.get(key);
+    bool cells = settle(key);
+    if (key.kind == Kind::Link && mixer_.get(key) != shown)
+        cells |= settleMoved(0, { key });
+    refresh(cells);
+}
+
+double MixerClient::cell(int row, int ch, int outCh) const
+{
+    return model(row) ? mixer_.cell(Row(row), ch, outCh) : 0.0;
+}
+
+void MixerClient::rename(int row, int ch, const QString &name)
+{
+    StripModel *const strips = model(row);
+    if (!canEdit() || !strips || ch < 0 || ch >= strips->rowCount())
+        return;
+    const QString cleaned = cleanName(name);
+    nameEdits_[{ Row(row), ch }] = enqueue(ChannelName{ Row(row), ch, cleaned });
+    strips->setName(ch, cleaned.isEmpty() ? strips->originalName(ch) : cleaned);
+    updatePairNames();
+}
+
+QString MixerClient::pairName(int row, int ch) const
+{
+    const StripModel *const strips = model(row);
+    if (!strips || ch < 0 || ch >= strips->rowCount())
+        return {};
+    const int first = ch & ~1;
+    if (first + 1 >= strips->rowCount()) // it has no partner
+        return strips->name(ch);
+    return commonName(strips->name(first), strips->name(first + 1));
+}
+
+void MixerClient::renamePair(int row, int ch, const QString &name)
+{
+    const StripModel *const strips = model(row);
+    if (!strips || ch < 0 || ch >= strips->rowCount())
+        return;
+    const QString base = cleanName(name, kMaxNameLength - 2);
+    if (base == pairName(row, ch))
+        return;
+    const int first = ch & ~1;
+    if (first + 1 >= strips->rowCount()) {
+        rename(row, ch, name);
+        return;
+    }
+    rename(row, first, base.isEmpty() ? base : base + QLatin1String(" L"));
+    rename(row, first + 1, base.isEmpty() ? base : base + QLatin1String(" R"));
+}
+
+void MixerClient::readFromCard()
+{
+    if (canEdit())
+        enqueue(ReadCard{});
+}
+
+// --- Sending
+
+// Returns the number it gets, or shares with one that it replaces.
+qint64 MixerClient::enqueue(Request request)
+{
+    for (auto it = pending_.rbegin(); it != pending_.rend(); ++it) {
+        if (sameTarget(it->request, request)) {
+            if (!canReplace(request))
+                break;
+            it->request = std::move(request);
+            return it->n;
+        }
+        if (orderMatters(it->request, request))
+            break;
+    }
+    pending_.push_back({ std::move(request), ++lastNumber_ });
+    if (!sendTimer_.isActive())
+        sendTimer_.start(0);
+    return lastNumber_;
+}
+
+// Whether two requests with different targets could end otherwise, or be heard
+// otherwise on the way, if they changed places.
+bool MixerClient::orderMatters(const Request &a, const Request &b) const
+{
+    if (std::holds_alternative<ReadCard>(a) || std::holds_alternative<ReadCard>(b))
+        return true;
+    const std::optional<ParamId> x = stripControl(a), y = stripControl(b);
+    if (!x || !y || x->row != y->row || x->ch / 2 != y->ch / 2)
+        return false;
+    if (x->kind == Kind::Link || y->kind == Kind::Link)
+        return true;
+    // No link request lies between them, so they are linked now as they were.
+    if (x->ch != y->ch && mixer_.get({ Kind::Link, x->row, x->ch }) != 1.0)
+        return false;
+    const auto isSwitch = [](Kind kind) { return kind == Kind::Mute || kind == Kind::Solo; };
+    if (isSwitch(x->kind) || isSwitch(y->kind))
+        return true;
+    if (x->pair != y->pair)
+        return false;
+    return x->kind == y->kind || std::holds_alternative<SetCell>(a)
+        || std::holds_alternative<SetCell>(b);
+}
+
+// Sends each target at most once. The second request for one, which there is
+// only if the order mattered, waits for the next pass, as does all after it.
+void MixerClient::sendPending()
+{
+    size_t count = 0;
+    const auto isSecond = [&](const Request &request) {
+        return std::any_of(pending_.begin(), pending_.begin() + qsizetype(count),
+                           [&](const Pending &sent) { return sameTarget(sent.request, request); });
+    };
+    for (; count < pending_.size() && !isSecond(pending_[count].request); ++count)
+        send(pending_[count].request, pending_[count].n);
+    pending_.erase(pending_.begin(), pending_.begin() + qsizetype(count));
+    if (!pending_.empty())
+        sendTimer_.start(0);
+    socket_.flush(); // last, because it may find the connection lost
+}
+
+void MixerClient::send(const Request &request, qint64 n)
+{
+    socket_.write(encodeFrame(FrameType::Json, buildRequest(request, n)));
+}
+
+// Null for a row that does not exist.
+const StripModel *MixerClient::model(int row) const
+{
+    switch (row) {
+    case int(Row::Input): return &inputs_;
+    case int(Row::Playback): return &playbacks_;
+    case int(Row::Output): return &outputs_;
+    }
+    return nullptr;
+}
+
+StripModel *MixerClient::model(int row)
+{
+    return const_cast<StripModel *>(std::as_const(*this).model(row));
+}
+
+} // namespace hdsp

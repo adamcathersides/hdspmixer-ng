@@ -398,6 +398,24 @@ private slots:
                 == (Changes{ { "/output/5/level", 0.25 }, { "/output/6/level", 0.25 } }));
     }
 
+    void storeMovesNothingElse()
+    {
+        Mixer m = mixer();
+        m.set({ SendLevel, Input, 0 }, 0.5);
+        m.set({ Link, Input, 0 }, 1);
+        QVERIFY(m.store({ SendLevel, Input, 1 }, 0.25));
+        QVERIFY(!m.store({ SendLevel, Input, 1 }, 0.25));
+        QCOMPARE(value(m, { SendLevel, Input, 0 }), 0.5);
+        QCOMPARE(value(m, { SendLevel, Input, 1 }), 0.25);
+        QVERIFY(m.store({ Link, Input, 1 }, 0));
+        QVERIFY(m.store({ Link, Input, 0 }, 1));
+        QCOMPARE(value(m, { SendLevel, Input, 1 }), 0.25);
+        QVERIFY(m.store({ SendLevel, Input, 0 }, 9)); // clamped like any other
+        QCOMPARE(value(m, { SendLevel, Input, 0 }), 2.0);
+        QVERIFY(!m.store({ SendLevel, Input, 0 }, kNan));
+        QVERIFY(!m.store({ SendLevel, Input, 99 }, 1));
+    }
+
     void stripWithoutPartner()
     {
         Mixer m = mixer(CardType::Rpm);

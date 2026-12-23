@@ -38,6 +38,10 @@ public:
     // infinities are ignored.
     std::vector<Change> set(const ParamId &, double value);
 
+    // Sets one control like set, but moves nothing along with it. For a copy of
+    // another mixer, which is told every change of that. True if it changed.
+    bool store(const ParamId &, double value);
+
     // Matrix edit: sets the gain from a strip to one output channel and leaves
     // the pair's other side alone, by moving the send's level and pan.
     std::vector<Change> setCell(Row, int ch, int outCh, double gain);

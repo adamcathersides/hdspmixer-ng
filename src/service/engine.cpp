@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service/engine.h"
 
+#include "ipc/messages.h"
+
 #include <QDir>
 #include <QFile>
 
@@ -14,7 +16,6 @@ namespace {
 
 constexpr int kSaveDelayMs = 500;
 constexpr int kRetryMs = 1000;
-constexpr int kMaxNameLength = 64;
 
 QString speedKey(Speed speed)
 {
@@ -32,19 +33,6 @@ QString nameKey(Row row, const Channel &channel)
                                 : row == Row::Playback ? "playback"
                                                        : "output");
     return rowName + QLatin1Char('/') + QString::fromStdString(channel.id);
-}
-
-QString cleanName(QString name)
-{
-    name.removeIf([](QChar c) {
-        return c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line
-            || c.category() == QChar::Separator_Paragraph;
-    });
-    // Counted in code points, so that a surrogate pair is never split.
-    const QList<uint> characters = name.trimmed().toUcs4().mid(0, kMaxNameLength);
-    return QString::fromUcs4(reinterpret_cast<const char32_t *>(characters.constData()),
-                             characters.size())
-        .trimmed();
 }
 
 // The controls that are not at their default.

@@ -47,6 +47,14 @@ add_library(service STATIC
 )
 target_link_libraries(service PUBLIC core card ipc Qt6::Core Qt6::Network)
 
+# What the user interface binds to. Needs no display.
+add_library(client STATIC
+    src/client/meter_store.cpp
+    src/client/mixer_client.cpp
+    src/client/strip_model.cpp
+)
+target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)
+
 add_executable(hdspmixerd src/service/main.cpp)
 target_link_libraries(hdspmixerd PRIVATE service)
 target_compile_definitions(hdspmixerd PRIVATE HDSPMIXER_VERSION="${PROJECT_VERSION}")
@@ -79,6 +87,7 @@ hdsp_add_test(tst_engine service)
 hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")
 add_dependencies(tst_server hdspmixerd)
+hdsp_add_test(tst_client client service)
 
 # Not a test: timing depends on what else the machine does.
 add_executable(bench_latency tests/bench_latency.cpp)

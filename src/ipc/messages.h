@@ -42,6 +42,11 @@ struct ChannelName {
     QString name;
 };
 
+// In characters, not UTF-16 units.
+inline constexpr int kMaxNameLength = 64;
+// The name as the service stores it: on one line, trimmed, and not too long.
+QString cleanName(QString, int maxLength = kMaxNameLength);
+
 // --- From a client
 
 struct Hello {

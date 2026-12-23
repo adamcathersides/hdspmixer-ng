@@ -166,6 +166,12 @@ std::vector<Change> Mixer::set(const ParamId &id, double value)
     return changes;
 }
 
+bool Mixer::store(const ParamId &id, double value)
+{
+    std::vector<Change> changes;
+    return find(id) && std::isfinite(value) && assign(id, limited(id.kind, value), changes);
+}
+
 double Mixer::cell(Row row, int ch, int outCh) const
 {
     if (outCh < 0)

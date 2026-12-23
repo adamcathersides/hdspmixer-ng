@@ -291,6 +291,19 @@ QString speedName(Speed speed) { return nameOf(kSpeeds, speed); }
 std::optional<CardType> cardTypeFromName(QStringView name) { return valueOf(kCardTypes, name); }
 std::optional<Speed> speedFromName(QStringView name) { return valueOf(kSpeeds, name); }
 
+QString cleanName(QString name, int maxLength)
+{
+    name.removeIf([](QChar c) {
+        return c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line
+            || c.category() == QChar::Separator_Paragraph;
+    });
+    // Counted in code points, so that a surrogate pair is never split.
+    const QList<uint> characters = name.trimmed().toUcs4().mid(0, maxLength);
+    return QString::fromUcs4(reinterpret_cast<const char32_t *>(characters.constData()),
+                             characters.size())
+        .trimmed();
+}
+
 QByteArray buildRequest(const Request &request, qint64 n)
 {
     QJsonObject json = std::visit(
