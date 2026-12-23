@@ -73,6 +73,25 @@ T.Control {
         setLevel(row, column, level(row, column) > 0 ? 0 : 1);
     }
 
+    // A cell's knob is that of its send, whose fader is in the mixer.
+    function openMenu(row: int, column: int) {
+        if (row < 0 || column < 0)
+            return;
+        Tips.hideAny();
+        learnt.model = stripRow(row) === 0 ? Mixer.inputs : Mixer.playbacks;
+        learnt.channel = channel(row);
+        const path = ch => (stripRow(row) === 0 ? "/input/" : "/playback/") + (ch + 1) + "/send/" + ((column >> 1) + 1) + "/level";
+        const first = learnt.linked ? learnt.channel & ~1 : learnt.channel;
+        menu.show(matrix, matrix.columnX(column) + matrix.cellSize.width / 2, matrix.rowY(row) + matrix.cellSize.height / 2,
+                  path(first), qsTr("Learn MIDI for the fader"), learnt.linked ? path(first + 1) : "");
+    }
+    StripData { id: learnt }
+    readonly property alias menu: menu
+    LearnMenu {
+        id: menu
+        onUsed: (entry, x, y) => guard.cover(entry.mapToItem(matrix, x, y))
+    }
+
     function showLimit(row: int, column: int, now: real) {
         limitRow = row;
         limitColumn = column;
@@ -98,7 +117,7 @@ T.Control {
     function inView(row: int, column: int): bool {
         const x = matrix.columnX(column) - scroll.x, y = matrix.rowY(row) - scroll.y;
         const w = matrix.cellSize.width, h = matrix.cellSize.height;
-        return Math.min(x + w, width) - Math.max(x, 0) >= w / 2 && Math.min(y + h, height) - Math.max(y, 0) >= h / 2;
+        return Math.min(x + w, width, scroll.seenWidth) - Math.max(x, 0) >= w / 2 && Math.min(y + h, height) - Math.max(y, 0) >= h / 2;
     }
     function reveal(row: int, column: int) {
         scroll.reveal(matrix.columnX(column), matrix.cellSize.width, matrix.rowY(row), matrix.cellSize.height);
@@ -110,8 +129,12 @@ T.Control {
     }
     // Something else is in view, or in another place: what was begun there ends.
     function letGo() {
-        drag.cancel();
+        menu.close();
         field.cancel();
+        endDrag();
+    }
+    function endDrag() {
+        drag.cancel();
         hideLimit();
         endWheelRun();
     }
@@ -123,6 +146,7 @@ T.Control {
         target: root.scroll
         function onXChanged() { root.checkField(); }
         function onYChanged() { root.checkField(); }
+        function onSeenWidthChanged() { root.checkField(); }
     }
     onWidthChanged: checkField()
     onHeightChanged: checkField()
@@ -212,6 +236,14 @@ T.Control {
             }
             return;
         }
+        if (key === Qt.Key_Menu || key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier) {
+            if (matrix.rows > 0) {
+                reveal(focusRow, focusColumn);
+                openMenu(focusRow, focusColumn);
+            }
+            event.accepted = true;
+            return;
+        }
         if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier) || matrix.rows === 0)
             return;
         const down = (key === Qt.Key_Down) - (key === Qt.Key_Up);
@@ -272,6 +304,7 @@ T.Control {
         y: -Math.round(root.scroll.y)
         mixer: Mixer
         hues: Theme.hues
+        colors: Theme.matrix
         font: sample.font
         onLayoutChanged: {
             root.letGo();
@@ -298,14 +331,14 @@ T.Control {
             width: visible ? matrix.columnX(root.shownColumn) : 0
             height: matrix.cellSize.height
             visible: root.shownRow >= 0
-            color: "#0effffff"
+            color: Theme.crosshair
         }
         Rectangle {
             x: visible ? matrix.columnX(root.shownColumn) : 0
             width: matrix.cellSize.width
             height: visible ? matrix.rowY(root.shownRow) : 0
             visible: root.shownRow >= 0
-            color: "#0effffff"
+            color: Theme.crosshair
         }
 
         component Mark: Rectangle {
@@ -403,12 +436,30 @@ T.Control {
             }
         }
 
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            enabled: !drag.busy && !field.editing
+            onPressed: event => {
+                const row = matrix.rowAt(event.y), column = matrix.columnAt(event.x);
+                if (row < 0 || column < 0)
+                    return;
+                root.forceActiveFocus(Qt.MouseFocusReason);
+                matrix.cellPressed(row, column);
+                root.openMenu(row, column);
+            }
+        }
+
         // The click that ends typing does nothing else, nor does the second one of a
         // double-click, in whose place this stays for a moment.
         MouseArea {
             id: guard
             readonly property int reach: Application.styleHints.mouseDoubleClickDistance
             property point at
+            function cover(where: point) {
+                at = where;
+                guarding.restart();
+            }
             x: field.editing ? 0 : at.x - reach
             y: field.editing ? 0 : at.y - reach
             width: field.editing ? parent.width : 2 * reach + 1
@@ -417,8 +468,7 @@ T.Control {
             onPressed: event => {
                 if (!field.editing)
                     return;
-                at = Qt.point(event.x, event.y);
-                guarding.restart();
+                cover(Qt.point(event.x, event.y));
                 root.forceActiveFocus(Qt.MouseFocusReason);
             }
             Timer {
@@ -457,6 +507,6 @@ T.Control {
         id: sample
         visible: false
         font.pixelSize: Theme.fontSize - 1
-        font.weight: Font.DemiBold
+        font.weight: Theme.strongWeight
     }
 }

@@ -7,12 +7,14 @@ import Rig
 
 TestCase {
     required property MixerView mixer
+    property string theme: "dark"
 
     name: "MixerView"
     when: windowShown
 
     function init() {
         failOnWarning(/.?/);
+        Look.theme = theme;
         mixer.width = 1700;
         mixer.height = 1000;
         mixer.scrollX = mixer.scrollY = 0;

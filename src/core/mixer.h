@@ -27,6 +27,9 @@ struct Roles {
     int main = -1, speakerB = -1;
     std::array<int, 4> phones{ -1, -1, -1, -1 };
     int talkInput = -1;
+    // Whether the monitor switches are for this pair. Without Main, Speaker B is a
+    // pair like any other.
+    bool isMonitor(int pair) const { return main >= 0 && (pair == main || pair == speakerB); }
     bool operator==(const Roles &) const = default;
 };
 
@@ -102,11 +105,23 @@ public:
     // that can only be the talk input's to the phones during talkback.
     void adopt(const std::function<int(int src, int dst)> &read);
 
+    // The same, but the output levels stay where sends can make what the card plays
+    // with them. Main's becomes 1, and that of a silent Speaker B is as much lower as
+    // it was, because it plays Main's sends. Those of the phones stay in any case,
+    // because talkback is as loud as they let it: what no send can make then looks
+    // quieter than it is, never louder.
+    void adoptKeepingOutputs(const std::function<int(int src, int dst)> &read);
+
     // The same, but dim, mono, the Speaker B switch, the roles, and the output levels
     // of Main and Speaker B stay as they are: the sends become those that make what
     // the card plays with them. If no sends do, these output levels become 1, and if
     // that is not enough, this is adopt. Talkback goes off in any case.
     void adoptKeepingSwitches(const std::function<int(int src, int dst)> &read);
+
+    // Takes over the sends that are heard at another speed of the same card, by their
+    // hardware numbers. What is adopted next has them where the output is off, or so
+    // low that the card does not tell them.
+    void takeSends(const Mixer &before);
 
     // Every control with its value, those of the mix first.
     std::vector<Change> all() const;
@@ -134,6 +149,8 @@ private:
     };
 
     void resetMix();
+    std::vector<int> adoptAndTell(const std::function<int(int src, int dst)> &read);
+    void fitOutputsTo(const std::vector<int> &card, const Mixer &before);
     bool fitMainTo(const std::vector<int> &card, const std::vector<GainWrite> &plain);
     const std::vector<Channel> &strips(Row) const;
     size_t sourceIndex(Row, int ch) const;

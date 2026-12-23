@@ -16,6 +16,7 @@ T.Control {
     property color accent: Theme.ink
     property alias textSize: label.font.pixelSize
     property int maximumLength: 64
+    property int alignment: Text.AlignHCenter
     property bool editing: false
     property string tip
     property string initial // what it was when the field appeared
@@ -23,6 +24,7 @@ T.Control {
     property string typedFirst // the key that made it appear, instead of that
     property T.Control home: root // gets the focus back from the keyboard
     readonly property alias truncated: label.truncated
+    property real squeeze: 1 // of the letters' width
     // The field is in a focus scope of its own.
     readonly property bool holdsFocus: focus || loader.focus
     signal committed(string text)
@@ -86,11 +88,13 @@ T.Control {
     Label {
         id: label
         property bool isBold: false
-        anchors.fill: parent
-        horizontalAlignment: Text.AlignHCenter
+        width: parent.width / root.squeeze
+        height: parent.height
+        transform: Scale { xScale: root.squeeze }
+        horizontalAlignment: root.alignment
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideMiddle // "Phones 1 L" and "Phones 1 R" differ at the end
-        font.weight: isBold ? Font.DemiBold : Font.Medium
+        font.weight: isBold ? Theme.strongWeight : Font.Medium
         text: root.text
         visible: !root.editing
     }
@@ -129,11 +133,11 @@ T.Control {
             anchors.fill: parent
             anchors.margins: 1
             clip: true
-            horizontalAlignment: TextInput.AlignHCenter
+            horizontalAlignment: root.alignment
             verticalAlignment: TextInput.AlignVCenter
             color: Theme.ink
             selectionColor: root.accent
-            selectedTextColor: Theme.well
+            selectedTextColor: Theme.accentInk
             selectByMouse: true
             maximumLength: root.maximumLength
             font: label.font

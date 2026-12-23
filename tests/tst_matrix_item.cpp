@@ -38,12 +38,20 @@ struct MatrixRig {
     UiRig service;
     QQuickWindow window;
     QQuickItem scrolled{ window.contentItem() }; // as if in a view
+    MatrixColors colors;
     Matrix matrix{ &scrolled };
 
     explicit MatrixRig(bool visible = true, bool madi = false)
     {
         matrix.setVisible(visible);
         window.resize(800, 600);
+        colors.empty = colors.weak = QColor(kEmpty);
+        colors.ink = QColor(0x0f1114);
+        colors.silencedInk = QColor(0xeceae4);
+        colors.hatch = QColor(0, 0, 0, 119);
+        colors.shade = QColor(0, 0, 0, 34);
+        colors.weakest = 0.38;
+        matrix.setColors(&colors);
         matrix.setHues({ QColor(0x7ab8ff), QColor(0xc9a2ff) });
         matrix.setMixer(&service.client());
         madi ? service.startMadi() : service.start();

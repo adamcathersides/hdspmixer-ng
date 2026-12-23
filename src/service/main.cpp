@@ -3,6 +3,7 @@
 #include "card/alsa_card.h"
 #include "card/sim_card.h"
 #include "ipc/messages.h"
+#include "midi/alsa_ports.h"
 #include "service/log_file.h"
 #include "service/server.h"
 #include "service/service.h"
@@ -80,7 +81,13 @@ int main(int argc, char *argv[])
     const QCommandLineOption logOption(
         QStringLiteral("log"), QStringLiteral("File for messages, instead of standard error."),
         QStringLiteral("file"));
-    parser.addOptions({ cardOption, simOption, socketOption, configOption, logOption, stopOption });
+    const QCommandLineOption midiOption(
+        QStringLiteral("midi"),
+        QStringLiteral("MIDI devices of this system (alsa) or none (off). None is the default for "
+                       "the simulated card."),
+        QStringLiteral("alsa|off"));
+    parser.addOptions({ cardOption, simOption, socketOption, configOption, logOption, midiOption,
+                        stopOption });
     parser.process(app);
 
     const auto fail = [](const QString &reason) {
@@ -97,6 +104,10 @@ int main(int argc, char *argv[])
     if (parser.isSet(simOption) && parser.isSet(cardOption) && cardKind != QLatin1String("sim"))
         return fail(QStringLiteral("Either --sim or --card %1.").arg(cardKind));
     const bool simulated = parser.isSet(simOption) || cardKind == QLatin1String("sim");
+    const QString midiKind = parser.isSet(midiOption) ? parser.value(midiOption)
+        : simulated ? QStringLiteral("off") : QStringLiteral("alsa");
+    if (midiKind != QLatin1String("alsa") && midiKind != QLatin1String("off"))
+        return fail(QStringLiteral("Unknown MIDI \"%1\". Use alsa or off.").arg(midiKind));
     const QString socketPath = parser.isSet(socketOption)
         ? QFileInfo(parser.value(socketOption)).absoluteFilePath()
         : defaultSocketPath(simulated);
@@ -127,6 +138,9 @@ int main(int argc, char *argv[])
 
     const QString configDir =
         parser.isSet(configOption) ? parser.value(configOption) : Store::defaultDir(simulated);
+    std::unique_ptr<MidiPorts> midi;
+    if (midiKind == QLatin1String("alsa"))
+        midi = std::make_unique<AlsaPorts>(QStringLiteral("hdspmixer-ng"));
     Service service(
         [simulated](QString *reason) -> std::unique_ptr<CardBackend> {
             if (simulated)
@@ -135,7 +149,8 @@ int main(int argc, char *argv[])
         },
         configDir,
         // Another mixer has nothing to do with a card that does not exist.
-        simulated ? [] { return false; } : [] { return stockMixerRunning(); });
+        simulated ? [] { return false; } : [] { return stockMixerRunning(); },
+        2000, std::move(midi));
     if (!service.listen(socketPath, &error))
         return fail(error);
 

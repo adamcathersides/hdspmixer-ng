@@ -36,6 +36,6 @@ T.AbstractButton {
     contentItem: LinkRings {
         opacity: root.linked || root.hovered || root.visualFocus ? 1 : 0.7
         linked: root.linked
-        color: root.linked ? root.accent : root.hovered || root.visualFocus ? Theme.ink : Theme.faint
+        color: root.linked ? (Theme.plate ? Theme.ink : root.accent) : root.hovered || root.visualFocus ? Theme.ink : Theme.faint
     }
 }

@@ -34,6 +34,7 @@ public:
     CardType type() const override { return type_; }
     Speed speed() const override { return speed_; }
     Expansion expansion() const override { return expansion_; }
+    bool hasOutputRms() const override;
     std::optional<int> readGain(int src, int dst) override;
     bool writeGain(int src, int dst, int value) override;
     bool readMeters(const Layout &, Meters &) override;

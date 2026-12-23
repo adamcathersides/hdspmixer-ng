@@ -3,7 +3,10 @@
 #pragma once
 
 #include "card/backend.h"
+#include "midi/ports.h"
 #include "service/engine.h"
+#include "service/mapping_file.h"
+#include "service/midi_control.h"
 #include "service/server.h"
 #include "service/store.h"
 
@@ -13,6 +16,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace hdsp {
 
@@ -22,9 +26,10 @@ public:
     // Returns null with the reason in error if there is no card to use.
     using CardOpener = std::function<std::unique_ptr<CardBackend>(QString *error)>;
 
+    // Without ports MIDI is switched off.
     Service(CardOpener, const QString &configDir,
             std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); },
-            int retryMs = 2000);
+            int retryMs = 2000, std::unique_ptr<MidiPorts> = nullptr);
 
     // See Server::listen. Works before a card is there.
     bool listen(const QString &path, QString *error);
@@ -39,6 +44,7 @@ signals:
 
 private:
     void openCard();
+    void startMidi();
 
     const CardOpener opener_;
     const std::function<bool()> otherMixerRunning_;
@@ -48,6 +54,9 @@ private:
     Store store_;
     std::unique_ptr<CardBackend> card_;
     std::unique_ptr<Engine> engine_;
+    const std::unique_ptr<MidiPorts> ports_;
+    std::optional<MappingFile> mappings_;
+    std::unique_ptr<MidiControl> midi_;
     Server server_;
 };
 
