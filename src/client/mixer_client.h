@@ -4,11 +4,14 @@
 #pragma once
 
 #include "client/meter_store.h"
+#include "client/snapshot_model.h"
 #include "client/strip_model.h"
+#include "core/groups.h"
 #include "core/mixer.h"
 #include "ipc/frame.h"
 #include "ipc/messages.h"
 
+#include <QList>
 #include <QLocalSocket>
 #include <QObject>
 #include <QString>
@@ -19,7 +22,6 @@
 #include <deque>
 #include <map>
 #include <optional>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -56,6 +58,28 @@ class MixerClient : public QObject {
     // Muted and soloed strips, also while that master is off.
     Q_PROPERTY(int muteCount READ muteCount NOTIFY muteCountChanged)
     Q_PROPERTY(int soloCount READ soloCount NOTIFY soloCountChanged)
+    // The switches "/master/dim", "/master/mono", "/master/speakerB" and
+    // "/talkback/on". Talkback is on only while a client that set it on is connected,
+    // and the service may end it earlier. Then it takes a new press, that is another
+    // set, to have it back.
+    Q_PROPERTY(bool dim READ dim NOTIFY dimChanged)
+    Q_PROPERTY(bool mono READ mono NOTIFY monoChanged)
+    Q_PROPERTY(bool speakerB READ speakerB NOTIFY speakerBChanged)
+    Q_PROPERTY(bool talkback READ talkback NOTIFY talkbackChanged)
+    // "/master/dimLevel" and "/talkback/level": linear, up to 1
+    Q_PROPERTY(double dimLevel READ dimLevel NOTIFY dimLevelChanged)
+    Q_PROPERTY(double talkbackLevel READ talkbackLevel NOTIFY talkbackLevelChanged)
+    // What output pairs and an input are used for, from 0; -1 for none.
+    Q_PROPERTY(int mainPair READ mainPair NOTIFY rolesChanged)
+    Q_PROPERTY(int speakerBPair READ speakerBPair NOTIFY rolesChanged)
+    Q_PROPERTY(QList<int> phonesPairs READ phonesPairs NOTIFY rolesChanged) // always 4
+    Q_PROPERTY(int talkInput READ talkInput NOTIFY rolesChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY canUndoChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY canRedoChanged)
+    // Whether each group works: four for faders, then mutes, then solos.
+    // "/group/fader/1" and so on set them.
+    Q_PROPERTY(QList<bool> groupSwitches READ groupSwitches NOTIFY groupSwitchesChanged)
+    Q_PROPERTY(hdsp::SnapshotModel *snapshots READ snapshots CONSTANT)
     Q_PROPERTY(hdsp::StripModel *inputs READ inputs CONSTANT)
     Q_PROPERTY(hdsp::StripModel *playbacks READ playbacks CONSTANT)
     Q_PROPERTY(hdsp::StripModel *outputs READ outputs CONSTANT)
@@ -89,6 +113,20 @@ public:
     bool soloMaster() const { return soloMaster_; }
     int muteCount() const { return muteCount_; }
     int soloCount() const { return soloCount_; }
+    bool dim() const { return monitor_.dim; }
+    bool mono() const { return monitor_.mono; }
+    bool speakerB() const { return monitor_.speakerB; }
+    bool talkback() const { return monitor_.talkback; }
+    double dimLevel() const { return monitor_.dimLevel; }
+    double talkbackLevel() const { return monitor_.talkbackLevel; }
+    int mainPair() const { return roles_.main; }
+    int speakerBPair() const { return roles_.speakerB; }
+    QList<int> phonesPairs() const { return { roles_.phones.begin(), roles_.phones.end() }; }
+    int talkInput() const { return roles_.talkInput; }
+    bool canUndo() const { return history_.undo; }
+    bool canRedo() const { return history_.redo; }
+    QList<bool> groupSwitches() const { return groupSwitches_; }
+    SnapshotModel *snapshots() { return &snapshots_; }
     StripModel *inputs() { return &inputs_; }
     const StripModel *inputs() const { return &inputs_; }
     StripModel *playbacks() { return &playbacks_; }
@@ -100,7 +138,9 @@ public:
 
     Q_INVOKABLE void set(const QString &path, double v);
     // In between, others' changes of this control are held back, so that it does
-    // not move under the user's hand. Losing the connection ends every edit.
+    // not move under the user's hand. Losing the connection ends every edit. All
+    // that is set in one edit is undone together, and so is a cell of a send whose
+    // level is being edited. Talkback is never held back.
     Q_INVOKABLE void beginEdit(const QString &path);
     Q_INVOKABLE void endEdit(const QString &path);
     // The gain from a strip to one output; see Mixer::setCell.
@@ -123,6 +163,24 @@ public:
     // Replaces the mix with what the card plays.
     Q_INVOKABLE void readFromCard();
 
+    // What these do shows once the service has done it. Pairs, channels, groups and
+    // slots count from 0; what does not exist is ignored.
+
+    // "none", "main", "speakerB", "phones1" to "phones4". Another pair that has the
+    // role loses it.
+    Q_INVOKABLE void setRole(int pair, const QString &role);
+    Q_INVOKABLE void setTalkInput(int ch); // -1 for none
+    // The kind is "fader", "mute" or "solo"; outputs can only be in fader groups. A
+    // linked partner goes along.
+    Q_INVOKABLE void setGroupMember(const QString &kind, int group, int row, int ch, bool member);
+    Q_INVOKABLE void storeSnapshot(int slot);
+    Q_INVOKABLE void recallSnapshot(int slot);
+    Q_INVOKABLE void renameSnapshot(int slot, const QString &name); // empty restores the original
+    Q_INVOKABLE void clearSnapshot(int slot);
+    // Also right after an edit, when canUndo does not know of it yet
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
+
 signals:
     void connectedChanged();
     void cardPresentChanged();
@@ -138,6 +196,16 @@ signals:
     void soloMasterChanged();
     void muteCountChanged();
     void soloCountChanged();
+    void dimChanged();
+    void monoChanged();
+    void speakerBChanged();
+    void talkbackChanged();
+    void dimLevelChanged();
+    void talkbackLevelChanged();
+    void rolesChanged();
+    void canUndoChanged();
+    void canRedoChanged();
+    void groupSwitchesChanged();
     // Any cell, of any pair. Muting and soloing do not change cells.
     void cellsChanged();
 
@@ -146,6 +214,12 @@ private:
     struct Pending {
         Request request;
         qint64 n;
+        qint64 edit; // see Numbers::e
+    };
+    // Copies of what mixer_ says, to tell what is new.
+    struct Monitor {
+        bool dim = false, mono = false, speakerB = false, talkback = false;
+        double dimLevel = 0.1, talkbackLevel = 1.0;
     };
     using NameKey = std::pair<Row, int>;
 
@@ -159,11 +233,17 @@ private:
     void apply(const Changed &, qint64 ack);
     void apply(const ChannelName &, qint64 ack);
     void apply(const Status &);
+    void apply(const RolesEvent &);
+    void apply(const GroupsEvent &);
+    void apply(const HistoryEvent &);
     void apply(const Error &);
     void setLastError(const QString &);
 
     bool canEdit() const;
     std::optional<ParamId> control(const QString &path) const;
+    void set(const ParamId &, double, qint64 edit);
+    qint64 editOf(const ParamId &) const; // 0 if it is not held
+    void act(int slot, SnapshotAction::Do, const QString &name = {});
     void edited(qint64 n, const std::vector<ParamId> &own, const std::vector<Change> &);
     bool settle(const ParamId &);
     bool settleMoved(qint64 ack, const std::vector<ParamId> &links);
@@ -171,8 +251,9 @@ private:
     void updatePairNames();
     void updateSwitches();
 
-    qint64 enqueue(Request);
+    qint64 enqueue(Request, qint64 edit = 0);
     bool orderMatters(const Request &, const Request &) const;
+    bool shareGroup(const ParamId &, const ParamId &) const;
     void sendPending();
     void send(const Request &, Numbers = {});
 
@@ -196,6 +277,12 @@ private:
     bool metersWanted_ = false;
     bool muteMaster_ = true, soloMaster_ = true;
     int muteCount_ = 0, soloCount_ = 0;
+    Monitor monitor_;
+    Roles roles_; // of mixer_, like monitor_
+    QList<bool> groupSwitches_ = QList<bool>(3 * kGroups, true);
+    HistoryEvent history_;
+    Groups groups_;
+    SnapshotModel snapshots_;
 
     // mixer_ is what we show. confirmed_ is what the service last told, or what
     // we have set since and it will not contradict. They differ only in the
@@ -209,11 +296,13 @@ private:
     // Controls of linked strips that moved here along with one we set. Whether
     // they moved in the service too, only the service knows.
     std::map<ParamId, qint64> moved_;
-    std::set<ParamId> held_; // between beginEdit and endEdit
+    // Between beginEdit and endEdit, with the edit's number
+    std::map<ParamId, qint64> held_;
     std::map<NameKey, qint64> nameEdits_;
 
     std::deque<Pending> pending_;
     qint64 lastNumber_ = 0;
+    qint64 lastEdit_ = 0; // goes on after a lost connection
     qint64 g_ = 0; // the layout's number, as the service counts
 
     StripModel inputs_{ Row::Input };

@@ -2,6 +2,7 @@
 #include "client/strip_model.h"
 
 #include "core/gain.h"
+#include "ipc/messages.h"
 
 #include <utility>
 
@@ -11,6 +12,23 @@ namespace {
 constexpr quint32 bit(StripModel::Role role)
 {
     return 1u << (role - StripModel::NameRole);
+}
+
+QString usedAs(const Roles &roles, Row row, int ch)
+{
+    if (row == Row::Input && ch == roles.talkInput)
+        return QStringLiteral("talk");
+    if (row != Row::Output)
+        return {};
+    const int pair = ch / 2;
+    if (pair == roles.main)
+        return roleName(Role::Main);
+    if (pair == roles.speakerB)
+        return roleName(Role::SpeakerB);
+    for (size_t i = 0; i < roles.phones.size(); ++i)
+        if (pair == roles.phones[i])
+            return roleName(Role(size_t(Role::Phones1) + i));
+    return {};
 }
 
 } // namespace
@@ -45,6 +63,10 @@ QVariant StripModel::data(const QModelIndex &index, int role) const
     case AudibleRole: return strip.audible;
     case MeterIndexRole: return strip.meterIndex;
     case PartnerRowRole: return strip.partnerRow;
+    case UsedAsRole: return strip.usedAs;
+    case FaderGroupsRole: return strip.groups[size_t(GroupKind::Fader)];
+    case MuteGroupsRole: return strip.groups[size_t(GroupKind::Mute)];
+    case SoloGroupsRole: return strip.groups[size_t(GroupKind::Solo)];
     }
     return {};
 }
@@ -57,7 +79,11 @@ QHash<int, QByteArray> StripModel::roleNames() const
              { PanRole, "pan" },         { MutedRole, "muted" },
              { SoloedRole, "soloed" },   { LinkedRole, "linked" },
              { AudibleRole, "audible" }, { MeterIndexRole, "meterIndex" },
-             { PartnerRowRole, "partnerRow" } };
+             { PartnerRowRole, "partnerRow" },
+             { UsedAsRole, "role" },
+             { FaderGroupsRole, "faderGroups" },
+             { MuteGroupsRole, "muteGroups" },
+             { SoloGroupsRole, "soloGroups" } };
 }
 
 QString StripModel::name(int ch) const
@@ -111,13 +137,32 @@ void StripModel::setName(int ch, const QString &name)
     report(ch, ch, bit(NameRole));
 }
 
+void StripModel::setGroups(const Groups &groups)
+{
+    std::vector<Roles> changed(strips_.size());
+    for (size_t i = 0; i < strips_.size(); ++i)
+        for (GroupKind kind : { GroupKind::Fader, GroupKind::Mute, GroupKind::Solo }) {
+            int mask = 0;
+            for (int group = 0; group < kGroups; ++group)
+                if (groups.members[size_t(kind)][size_t(group)].contains({ row_, int(i) }))
+                    mask |= 1 << group;
+            if (std::exchange(strips_[i].groups[size_t(kind)], mask) != mask)
+                changed[i] |= bit(Role(FaderGroupsRole + int(kind)));
+        }
+    report(changed, Report::Exact);
+}
+
 void StripModel::refresh(const Mixer &mixer, int pair, Report how)
 {
     std::vector<Roles> changed(strips_.size());
     for (size_t i = 0; i < strips_.size(); ++i)
         changed[i] = update(strips_[i], int(i), mixer, pair);
+    report(changed, how);
+}
 
-    // Only now, so that whoever is told sees every strip up to date.
+// To be called once all strips are up to date, for whoever is told looks at them.
+void StripModel::report(const std::vector<Roles> &changed, Report how)
+{
     int first = -1, last = -1;
     Roles roles = 0;
     for (int i = 0; i < int(changed.size()); ++i) {
@@ -164,13 +209,14 @@ StripModel::Roles StripModel::update(Strip &strip, int ch, const Mixer &mixer, i
         assign(strip.audible, mixer.audible(row_, ch), AudibleRole);
     }
     assign(strip.linked, get(Kind::Link) != 0.0, LinkedRole);
+    assign(strip.usedAs, usedAs(mixer.roles(), row_, ch), UsedAsRole);
     return changed;
 }
 
 void StripModel::report(int first, int last, Roles roles)
 {
     QList<int> list;
-    for (int role = NameRole; role <= PartnerRowRole; ++role)
+    for (int role = NameRole; role <= SoloGroupsRole; ++role)
         if (roles & bit(Role(role)))
             list.append(role);
     emit dataChanged(index(first), index(last), list);

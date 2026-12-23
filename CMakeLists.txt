@@ -61,6 +61,7 @@ target_link_libraries(service PUBLIC core card ipc Qt6::Core Qt6::Network)
 add_library(client STATIC
     src/client/meter_store.cpp
     src/client/mixer_client.cpp
+    src/client/snapshot_model.cpp
     src/client/strip_model.cpp
 )
 target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)

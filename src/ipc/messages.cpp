@@ -457,6 +457,7 @@ QString roleName(Role role) { return nameOf(kRoles, role); }
 std::optional<CardType> cardTypeFromName(QStringView name) { return valueOf(kCardTypes, name); }
 std::optional<Speed> speedFromName(QStringView name) { return valueOf(kSpeeds, name); }
 std::optional<Role> roleFromName(QStringView name) { return valueOf(kRoles, name); }
+std::optional<GroupKind> groupKindFromName(QStringView name) { return valueOf(kGroupKinds, name); }
 
 QString cleanName(QString name, int maxLength)
 {
@@ -619,7 +620,7 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
         if (const auto ch = toIndexOrNone(json["ch"]))
             return SetTalkInput{ *ch };
     } else if (type == QLatin1String("group")) {
-        const auto kind = valueOf(kGroupKinds, json["kind"].toString());
+        const auto kind = groupKindFromName(json["kind"].toString());
         const auto group = toIndex(json["group"], kGroups), ch = toIndex(json["ch"]);
         const auto row = valueOf(kRows, json["row"].toString());
         if (kind && group && row && ch && json["on"].isBool())

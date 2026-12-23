@@ -23,6 +23,12 @@ struct MeterStoreForeign {
     QML_ANONYMOUS
 };
 
+struct SnapshotModelForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::SnapshotModel)
+    QML_ANONYMOUS
+};
+
 // The singleton Mixer. Set instance before loading any QML, and keep it for as
 // long as the engine lives.
 struct MixerForeign {

@@ -37,6 +37,7 @@ QString roleName(Role);
 std::optional<CardType> cardTypeFromName(QStringView);
 std::optional<Speed> speedFromName(QStringView);
 std::optional<Role> roleFromName(QStringView);
+std::optional<GroupKind> groupKindFromName(QStringView); // "fader", "mute", "solo"
 
 // Channels are 0-based here and 1-based in the JSON.
 

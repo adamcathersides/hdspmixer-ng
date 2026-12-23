@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "card/sim_card.h"
 #include "client/mixer_client.h"
+#include "client/snapshot_model.h"
 #include "core/gain.h"
 #include "ipc/frame.h"
 #include "service/engine.h"
@@ -8,6 +9,8 @@
 #include "service/store.h"
 
 #include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QRandomGenerator>
@@ -15,6 +18,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -30,6 +34,8 @@ const QString kLevel5 = QStringLiteral("/input/5/send/1/level");
 const QString kPan1 = QStringLiteral("/input/1/send/1/pan");
 const QString kMute1 = QStringLiteral("/input/1/mute");
 const QString kLink1 = QStringLiteral("/input/1/link");
+const QString kLevel3 = QStringLiteral("/input/3/send/1/level");
+const QString kTalkback = QStringLiteral("/talkback/on");
 
 ParamId id(const QString &path)
 {
@@ -44,6 +50,11 @@ QVariant role(const StripModel *model, int row, StripModel::Role role)
 double level(const MixerClient &client, int ch)
 {
     return role(client.inputs(), ch, StripModel::LevelRole).toDouble();
+}
+
+QVariant snapshot(MixerClient &client, int slot, SnapshotModel::Role role)
+{
+    return client.snapshots()->data(client.snapshots()->index(slot), role);
 }
 
 bool sameValues(const Mixer &a, const Mixer &b, bool quiet = false)
@@ -134,7 +145,7 @@ struct Script {
     State state() const
     {
         return { { CardType::H9652, speed, {}, "Card", true },
-                 mixer.layout(), {}, mixer.all(), {}, g };
+                 mixer.layout(), {}, mixer.all(), {}, g, mixer.roles() };
     }
     void changeSpeed(Speed to)
     {
@@ -230,7 +241,7 @@ private slots:
         QCOMPARE(role(client.outputs(), 0, StripModel::PosRole).toDouble(), 1.0);
         QCOMPARE(role(client.outputs(), 0, StripModel::AudibleRole).toBool(), true);
         QCOMPARE(in->roleNames().value(StripModel::OriginalNameRole), QByteArray("originalName"));
-        QCOMPARE(in->roleNames().size(), 13);
+        QCOMPARE(in->roleNames().size(), 17);
         QVERIFY(!role(in, 26, StripModel::NameRole).isValid());
     }
 
@@ -862,8 +873,8 @@ private slots:
         CONNECT(client);
         client.beginEdit(kLink1);
         script.change(client, { { kLink1, 1 }, { "/input/2/link", 1 } }, 0);
-        client.beginEdit(kLevel1);
-        script.change(client, { { kLevel1, 0.6 }, { kLevel2, 0.6 } }, 0);
+        client.beginEdit(kLevel1); // 1
+        script.change(client, { { kLevel1, 0.6 }, { kLevel2, 0.6 } }, 1);
         client.set(kLink1, 1); // shows the held 0.4, but copies nothing there
         QCOMPARE(level(client, 1), 0.6);
         client.endEdit(kLevel1);
@@ -902,24 +913,24 @@ private slots:
         QCOMPARE(level(client, 0), 0.7);
         QCOMPARE(changed.count(), 1);
 
-        client.beginEdit(kLevel1);
-        script.change(client, { { kLevel1, 0.9 } }, 1);
-        client.set(kLevel1, 0.2); // 2, after it
+        client.beginEdit(kLevel1); // 2, because it tells the service
+        script.change(client, { { kLevel1, 0.9 } }, 2);
+        client.set(kLevel1, 0.2); // 3, after it
         client.endEdit(kLevel1);
         QCOMPARE(level(client, 0), 0.2);
-        QTRY_COMPARE(script.received.size(), 2);
+        QTRY_COMPARE(script.received.size(), 3);
 
         // It arrived later, but the service had not seen our edit yet.
         client.beginEdit(kLevel1);
-        client.set(kLevel1, 0.3); // 3
-        script.change(client, { { kLevel1, 0.9 } }, 2);
+        client.set(kLevel1, 0.3); // 4, for both
+        script.change(client, { { kLevel1, 0.9 } }, 3);
         client.endEdit(kLevel1);
         QCOMPARE(level(client, 0), 0.3);
 
         // A whole state is held back too.
-        client.beginEdit(kLevel1);
+        client.beginEdit(kLevel1); // 5
         script.mixer.set(id(kLevel1), 1.5);
-        script.deliver(client, script.state(), 3);
+        script.deliver(client, script.state(), 5);
         QCOMPARE(level(client, 0), 0.3);
         client.endEdit(kLevel1);
         QCOMPARE(level(client, 0), 1.5);
@@ -1130,15 +1141,26 @@ private slots:
                                    "/input/%1/link",         "/output/%1/level",
                                    "/output/%1/link",        "/input/%1/link" };
         const QString names[] = { "", "A", "B", " c " };
+        const QString kinds[] = { "fader", "mute", "solo" };
+        const QString roles[] = { "none", "main", "speakerB", "phones2" };
+        const QString switches[] = { "/master/dim", "/master/mono", "/master/speakerB" };
         QVariant saved[2]; // by each client
         // The two rates' output levels differ, so one can tell whether an edit has
-        // landed at the other rate. Nothing else than an edit sets them to these.
+        // landed at the other rate. Only an edit sets them to these, except that Main's
+        // and Speaker B's can come along on a first visit. From there on nobody can tell.
         int strays = 0;
+        bool cameAlong = false;
+        const auto isStray = [&](const Change &change) {
+            return change.id.kind == Kind::OutputLevel && change.value != 1.0
+                && (change.value == 0.1) != (rig.engine->speed() == Speed::Double);
+        };
+        connect(rig.engine.get(), &Engine::reset, this, [&] {
+            const std::vector<Change> all = rig.engine->mixer().all();
+            cameAlong |= std::any_of(all.begin(), all.end(), isStray);
+        });
         connect(rig.engine.get(), &Engine::changed, this, [&](const std::vector<Change> &changes) {
-            const bool twice = rig.engine->speed() == Speed::Double;
-            for (const Change &change : changes)
-                if (change.id.kind == Kind::OutputLevel && change.value != 1.0)
-                    strays += (change.value == 0.1) != twice;
+            if (!cameAlong)
+                strays += int(std::count_if(changes.begin(), changes.end(), isStray));
         });
         int speedChanges = 0;
         connect(&rig.card, &CardBackend::speedChanged, this, [&] { ++speedChanges; });
@@ -1148,7 +1170,7 @@ private slots:
             const double value = random.bounded(5) / 4.0;
             const int control = random.bounded(8);
             const QString path = QString(controls[control]).arg(ch + 1);
-            const int action = random.bounded(46);
+            const int action = random.bounded(58);
             if (action < 26 && control == 5)
                 client.set(path, client.inputs()->rowCount() == 14 ? 0.1 : 0.2);
             else if (action < 26)
@@ -1167,8 +1189,32 @@ private slots:
                 rig.card.setSpeed(random.bounded(2) ? Speed::Single : Speed::Double);
             else if (action >= 40 && action < 42)
                 saved[&client == &b] = client.savedSend(kInput, ch, 0);
-            else if (action >= 42)
+            else if (action >= 42 && action < 46)
                 client.restoreSend(saved[&client == &b]);
+            else if (action == 46)
+                client.undo();
+            else if (action == 47)
+                client.redo();
+            else if (action == 48)
+                client.setGroupMember(kinds[random.bounded(3)], random.bounded(2), kInput,
+                                      random.bounded(4), random.bounded(2));
+            else if (action == 49)
+                client.set(QString("/group/%1/1").arg(kinds[random.bounded(3)]),
+                           random.bounded(2));
+            else if (action == 50)
+                client.storeSnapshot(random.bounded(2));
+            else if (action == 51)
+                client.recallSnapshot(random.bounded(2));
+            else if (action == 52)
+                client.setRole(random.bounded(3), roles[random.bounded(4)]);
+            else if (action == 53)
+                client.setTalkInput(random.bounded(3) - 1);
+            else if (action == 54)
+                client.set(kTalkback, random.bounded(2));
+            else if (action == 55)
+                client.set(switches[random.bounded(3)], random.bounded(2));
+            else if (action >= 56) // others of the groups
+                client.set(QString(controls[random.bounded(4)]).arg(3 + random.bounded(2)), value);
             if (random.bounded(3) == 0)
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 0);
         }
@@ -1183,6 +1229,22 @@ private slots:
         QVERIFY(sameValues(b.mixer(), rig.engine->mixer()));
         QCOMPARE(strays, 0);
         QVERIFY(speedChanges > 5);
+        for (MixerClient *client : { &a, &b }) {
+            QCOMPARE(client->canUndo(), rig.engine->canUndo());
+            QCOMPARE(client->canRedo(), rig.engine->canRedo());
+            QVERIFY(client->mixer().roles() == rig.engine->mixer().roles());
+            QCOMPARE(client->mainPair(), rig.engine->mixer().roles().main);
+            for (int slot = 0; slot < 2; ++slot)
+                QCOMPARE(snapshot(*client, slot, SnapshotModel::FilledRole).toBool(),
+                         rig.engine->snapshots()[size_t(slot)].filled);
+            for (int ch = 0; ch < 4; ++ch) {
+                int mask = 0;
+                for (int group = 0; group < kGroups; ++group)
+                    if (rig.engine->groups().members[0][size_t(group)].contains({ Row::Input, ch }))
+                        mask |= 1 << group;
+                QCOMPARE(role(client->inputs(), ch, StripModel::FaderGroupsRole).toInt(), mask);
+            }
+        }
         for (int ch : { 0, 1 }) {
             const QString name = rig.engine->name(Row::Input, ch);
             QCOMPARE(role(a.inputs(), ch, StripModel::NameRole).toString(), name);
@@ -1194,6 +1256,635 @@ private slots:
             QCOMPARE(role(a.inputs(), ch, StripModel::AudibleRole).toBool(),
                      mixer.audible(Row::Input, ch));
         }
+    }
+
+    // --- Control room
+
+    void monitorSwitches()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        QVERIFY(!client.dim() && !client.mono() && !client.speakerB() && !client.talkback());
+        QCOMPARE(client.dimLevel(), 0.1);
+        QCOMPARE(client.talkbackLevel(), 1.0);
+        QSignalSpy dim(&client, &MixerClient::dimChanged);
+        QSignalSpy mono(&client, &MixerClient::monoChanged);
+        QSignalSpy speakerB(&client, &MixerClient::speakerBChanged);
+        QSignalSpy talkback(&client, &MixerClient::talkbackChanged);
+        QSignalSpy dimLevel(&client, &MixerClient::dimLevelChanged);
+        QSignalSpy talkbackLevel(&client, &MixerClient::talkbackLevelChanged);
+        QSignalSpy groupSwitches(&client, &MixerClient::groupSwitchesChanged);
+        client.set("/master/dim", 1);
+        QVERIFY(client.dim()); // at once
+        QCOMPARE(dim.count(), 1);
+        client.set("/master/dim", 1);
+        client.set("/master/mono", 1);
+        client.set("/master/speakerB", 1);
+        client.set("/master/dimLevel", 0.25);
+        client.set(kTalkback, 1);
+        client.set("/talkback/level", 0.5);
+        QVERIFY(client.mono() && client.speakerB() && client.talkback());
+        QCOMPARE(client.dimLevel(), 0.25);
+        QCOMPARE(client.talkbackLevel(), 0.5);
+        QCOMPARE(client.groupSwitches(), QList<bool>(12, true));
+        client.set("/group/mute/2", 0);
+        QList<bool> switches(12, true);
+        switches[5] = false;
+        QCOMPARE(client.groupSwitches(), switches);
+        QTRY_COMPARE(other.groupSwitches(), switches);
+        QVERIFY(other.dim() && other.mono() && other.speakerB() && other.talkback());
+        QCOMPARE(other.dimLevel(), 0.25);
+        QCOMPARE(other.talkbackLevel(), 0.5);
+        client.set(kLevel1, 0.5); // about something else
+        QTRY_COMPARE(level(other, 0), 0.5);
+        for (const QSignalSpy *spy : { &dim, &mono, &speakerB, &talkback, &dimLevel, &talkbackLevel,
+                                       &groupSwitches })
+            QCOMPARE(spy->count(), 1);
+        MixerClient late(rig.path);
+        CONNECT(late);
+        QVERIFY(late.dim() && late.talkback());
+        QCOMPARE(late.groupSwitches(), switches);
+    }
+
+    void roles()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        QCOMPARE(client.phonesPairs(), QList<int>({ -1, -1, -1, -1 }));
+        client.setRole(0, "main"); // not connected
+        CONNECT(client);
+        CONNECT(other);
+        QCOMPARE(client.mainPair(), -1);
+        QCOMPARE(client.speakerBPair(), -1);
+        QCOMPARE(client.talkInput(), -1);
+        QSignalSpy changed(&client, &MixerClient::rolesChanged);
+        QSignalSpy strips(client.outputs(), &StripModel::dataChanged);
+        client.setRole(1, "main");
+        QCOMPARE(client.mainPair(), -1); // the service decides
+        QTRY_COMPARE(client.mainPair(), 1);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(strips.count(), 1); // both strips at once
+        QCOMPARE(strips[0][2].value<QList<int>>(), QList<int>{ StripModel::UsedAsRole });
+        client.setRole(2, "speakerB");
+        client.setRole(12, "phones3");
+        client.setTalkInput(25);
+        QTRY_COMPARE(other.talkInput(), 25);
+        QCOMPARE(other.mainPair(), 1);
+        QCOMPARE(other.speakerBPair(), 2);
+        QCOMPARE(other.phonesPairs(), QList<int>({ -1, -1, 12, -1 }));
+        const auto usedAs = [&](StripModel *model, int ch) {
+            return role(model, ch, StripModel::UsedAsRole).toString();
+        };
+        QCOMPARE(other.outputs()->roleNames().value(StripModel::UsedAsRole), QByteArray("role"));
+        QCOMPARE(usedAs(other.outputs(), 0), QString());
+        QCOMPARE(usedAs(other.outputs(), 2), QString("main"));
+        QCOMPARE(usedAs(other.outputs(), 3), QString("main"));
+        QCOMPARE(usedAs(other.outputs(), 4), QString("speakerB"));
+        QCOMPARE(usedAs(other.outputs(), 25), QString("phones3"));
+        QCOMPARE(usedAs(other.inputs(), 25), QString("talk"));
+        QCOMPARE(usedAs(other.inputs(), 24), QString());
+        QCOMPARE(usedAs(other.playbacks(), 25), QString());
+
+        MixerClient late(rig.path); // from the state
+        CONNECT(late);
+        QCOMPARE(late.mainPair(), 1);
+        QCOMPARE(usedAs(late.outputs(), 2), QString("main"));
+
+        client.setRole(1, "none");
+        client.setTalkInput(-1);
+        QTRY_COMPARE(other.talkInput(), -1);
+        QCOMPARE(other.mainPair(), -1);
+        QCOMPARE(usedAs(other.outputs(), 2), QString());
+        // Nonsense is not even sent.
+        client.setRole(13, "main");
+        client.setRole(-1, "main");
+        client.setRole(0, "talk");
+        client.setTalkInput(26);
+        client.setTalkInput(-2);
+        QTest::qWait(30);
+        QCOMPARE(client.lastError(), QString());
+        QCOMPARE(client.mainPair(), -1);
+
+        // They go to where the channels are at another rate.
+        client.setRole(12, "main");
+        QTRY_COMPARE(client.mainPair(), 12);
+        rig.card.setSpeed(Speed::Double);
+        QTRY_COMPARE(client.outputs()->rowCount(), 14);
+        QCOMPARE(client.mainPair(), rig.engine->mixer().roles().main);
+        QCOMPARE(usedAs(client.outputs(), 13), QString("main"));
+    }
+
+    // Changed by a state, without any event of its own
+    void stateChangesTheControlRoom()
+    {
+        Script script;
+        script.mixer.setRoles({ .main = 0, .speakerB = 1 });
+        script.mixer.set({ Kind::Dim }, 1);
+        MixerClient client(script.path);
+        CONNECT(client);
+        QVERIFY(client.dim());
+        QCOMPARE(client.speakerBPair(), 1);
+        script.mixer.setRoles({ .main = 0 });
+        script.mixer.set({ Kind::Dim }, 0);
+        State state = script.state();
+        state.groups.members[0][3] = { { Row::Input, 1 } };
+        state.history = { true, true };
+        state.snapshots.entries[2] = { "Mix", true };
+        state.snapshots.active = 2;
+        script.deliver(client, state, 0);
+        QVERIFY(!client.dim());
+        QCOMPARE(client.speakerBPair(), -1);
+        QCOMPARE(role(client.outputs(), 2, StripModel::UsedAsRole).toString(), QString());
+        QCOMPARE(role(client.inputs(), 1, StripModel::FaderGroupsRole).toInt(), 8);
+        QVERIFY(client.canUndo() && client.canRedo());
+        QCOMPARE(snapshot(client, 2, SnapshotModel::NameRole).toString(), QString("Mix"));
+        QVERIFY(snapshot(client, 2, SnapshotModel::ActiveRole).toBool());
+    }
+
+    // --- Talkback
+
+    void lostConnectionEndsTalkback()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        client.set(kTalkback, 1);
+        QTRY_COMPARE(rig.value(kTalkback), 1.0);
+        QSignalSpy talkback(&client, &MixerClient::talkbackChanged);
+        rig.stop();
+        QTRY_VERIFY(!client.connected());
+        QVERIFY(!client.talkback());
+        QCOMPARE(talkback.count(), 1);
+        client.set(kTalkback, 1); // nobody hears that
+        QVERIFY(!client.talkback());
+        rig.start();
+        QSignalSpy changed(rig.engine.get(), &Engine::changed);
+        QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 3000);
+        QTest::qWait(50);
+        QVERIFY(!client.talkback());
+        QCOMPARE(rig.value(kTalkback), 0.0);
+        QCOMPARE(changed.count(), 0);
+        client.set(kTalkback, 1); // pressed again
+        QTRY_COMPARE(rig.value(kTalkback), 1.0);
+    }
+
+    void serviceEndsTalkback()
+    {
+        Script script;
+        MixerClient client(script.path);
+        CONNECT(client);
+        client.beginEdit(kTalkback); // holding the button does not hold the value
+        client.set(kTalkback, 1);    // 1
+        QTRY_COMPARE(script.received.size(), 1);
+        script.change(client, { { kTalkback, 0 } }, 0); // from before
+        QVERIFY(client.talkback());
+        script.change(client, { { kTalkback, 0 } }, 1);
+        QVERIFY(!client.talkback());
+        script.deliver(client, script.state(), 1);
+        QTest::qWait(20);
+        QCOMPARE(script.received.size(), 1); // not sent again
+        client.endEdit(kTalkback);
+        client.set(kTalkback, 0);
+        client.set(kTalkback, 1); // a new press
+        QVERIFY(client.talkback());
+        QTRY_COMPARE(script.sets(), QStringList({ kTalkback + "=1", kTalkback + "=1" }));
+    }
+
+    // Letting go must reach the service whatever happens to the layout.
+    void talkbackEndsAcrossLayouts()
+    {
+        Script script;
+        MixerClient client(script.path);
+        CONNECT(client);
+        client.set(kTalkback, 1); // 1
+        QTRY_COMPARE(script.received.size(), 1);
+        script.changeSpeed(Speed::Double);
+        script.mixer.set({ Kind::Talkback }, 1);
+        script.send(script.state(), 1);
+        QVERIFY(script.socket->waitForBytesWritten());
+        // Not sent yet when the state arrives, which happens in the same pass or before
+        client.set(kTalkback, 0); // 2
+        QTRY_COMPARE(client.inputs()->rowCount(), 14);
+        QVERIFY(!client.talkback());
+        QTRY_COMPARE(script.sets(), QStringList({ kTalkback + "=1", kTalkback + "=0" }));
+
+        client.set(kTalkback, 1);
+        QTRY_COMPARE(script.received.size(), 3);
+        // A rate without any strips
+        State none = script.state();
+        none.card.speed = Speed::Quad;
+        none.layout = {};
+        none.values = Mixer(Layout{}).all();
+        for (Change &value : none.values)
+            if (value.id.kind == Kind::Talkback)
+                value.value = 1;
+        none.g = ++script.g;
+        script.deliver(client, none, 3);
+        QCOMPARE(client.inputs()->rowCount(), 0);
+        QVERIFY(client.talkback());
+        client.set(kTalkback, 0);
+        QVERIFY(!client.talkback());
+        QTRY_COMPARE(script.sets().last(), kTalkback + "=0");
+        QCOMPARE(script.received.size(), 4);
+    }
+
+    // --- Gestures, groups and undo
+
+    void editNumbers()
+    {
+        Script script;
+        MixerClient client(script.path);
+        CONNECT(client);
+        const auto edits = [&] {
+            QList<qint64> out;
+            for (const Script::Received &r : script.received)
+                out += r.numbers.e;
+            script.received.clear();
+            return out;
+        };
+        client.beginEdit(kLevel1);
+        QTRY_COMPARE(script.received.size(), 1); // without a move
+        QCOMPARE(script.sets(), QStringList(kLevel1 + "=0"));
+        const qint64 first = edits()[0];
+        QVERIFY(first > 0);
+        client.beginEdit(kLevel5); // a second finger
+        client.set(kLevel1, 0.5);
+        client.set(kLevel5, 0.5);
+        client.set(kMute1, 1); // by a click
+        client.setCell(kInput, 0, 0, 0.25);
+        QTRY_COMPARE(script.received.size(), 4);
+        const qint64 second = script.received[0].numbers.e;
+        QVERIFY(second != 0 && second != first);
+        QCOMPARE(edits(), QList<qint64>({ second, first, 0, first }));
+        client.endEdit(kLevel5);
+        client.endEdit(kLevel1);
+        client.set(kLevel1, 0.75);
+        QTRY_COMPARE(script.received.size(), 1);
+        QCOMPARE(edits(), QList<qint64>{ 0 });
+
+        // Pressed twice before anything is sent: two gestures, two requests
+        client.beginEdit(kLevel1);
+        client.set(kLevel1, 0.1);
+        client.endEdit(kLevel1);
+        client.beginEdit(kLevel1);
+        client.set(kLevel1, 0.2);
+        client.endEdit(kLevel1);
+        QTRY_COMPARE(script.received.size(), 2);
+        QCOMPARE(script.sets(), QStringList({ kLevel1 + "=0.1", kLevel1 + "=0.2" }));
+        const QList<qint64> two = edits();
+        QVERIFY(two[0] > second && two[1] > two[0]);
+
+        // Several at once are one edit.
+        client.set("/input/1/solo", 1);
+        client.set("/playback/4/solo", 1);
+        QTRY_COMPARE(script.received.size(), 2);
+        edits();
+        client.clearSolos();
+        QTRY_COMPARE(script.received.size(), 2);
+        const QList<qint64> solos = edits();
+        QVERIFY(solos[0] > two[1]);
+        QCOMPARE(solos[1], solos[0]);
+
+        // A pan has a gesture, too, but no group: nothing to tell before it moves.
+        client.beginEdit(kPan1);
+        QTest::qWait(20);
+        QCOMPARE(script.received.size(), 0);
+        client.set(kPan1, 0.5);
+        QTRY_COMPARE(script.received.size(), 1);
+        const qint64 pan = edits()[0];
+        QVERIFY(pan > solos[0]);
+
+        // Not used again after a lost connection
+        script.socket->abort();
+        QTRY_VERIFY(!client.connected());
+        CONNECT(client);
+        client.beginEdit(kLevel1);
+        QTRY_COMPARE(script.received.size(), 1);
+        QCOMPARE(script.received[0].numbers.n, 1);
+        QVERIFY(edits()[0] > pan);
+    }
+
+    void groupMembers()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        const auto masks = [&](StripModel *model, int ch) {
+            return QList<int>{ role(model, ch, StripModel::FaderGroupsRole).toInt(),
+                               role(model, ch, StripModel::MuteGroupsRole).toInt(),
+                               role(model, ch, StripModel::SoloGroupsRole).toInt() };
+        };
+        QSignalSpy changed(other.inputs(), &StripModel::dataChanged);
+        client.setGroupMember("fader", 0, kInput, 3, true);
+        QTRY_COMPARE(masks(other.inputs(), 3), QList<int>({ 1, 0, 0 }));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed[0][0].toModelIndex().row(), 3);
+        QCOMPARE(changed[0][2].value<QList<int>>(), QList<int>{ StripModel::FaderGroupsRole });
+        client.setGroupMember("fader", 3, kInput, 3, true);
+        client.setGroupMember("mute", 1, kInput, 3, true);
+        client.setGroupMember("solo", 2, kPlayback, 0, true);
+        client.setGroupMember("fader", 0, kOutput, 4, true);
+        QTRY_COMPARE(masks(other.outputs(), 4), QList<int>({ 1, 0, 0 }));
+        QCOMPARE(masks(other.inputs(), 3), QList<int>({ 9, 2, 0 }));
+        QCOMPARE(masks(other.playbacks(), 0), QList<int>({ 0, 0, 4 }));
+        QCOMPARE(masks(client.inputs(), 3), QList<int>({ 9, 2, 0 }));
+        const QHash<int, QByteArray> names = client.inputs()->roleNames();
+        QCOMPARE(names.value(StripModel::FaderGroupsRole), QByteArray("faderGroups"));
+        QCOMPARE(names.value(StripModel::MuteGroupsRole), QByteArray("muteGroups"));
+        QCOMPARE(names.value(StripModel::SoloGroupsRole), QByteArray("soloGroups"));
+        client.setGroupMember("fader", 0, kInput, 3, false);
+        QTRY_COMPARE(masks(other.inputs(), 3), QList<int>({ 8, 2, 0 }));
+        MixerClient late(rig.path);
+        CONNECT(late);
+        QCOMPARE(masks(late.inputs(), 3), QList<int>({ 8, 2, 0 }));
+        // Nonsense is not even sent.
+        client.setGroupMember("pan", 0, kInput, 0, true);
+        client.setGroupMember("fader", 4, kInput, 0, true);
+        client.setGroupMember("fader", -1, kInput, 0, true);
+        client.setGroupMember("fader", 0, 3, 0, true);
+        client.setGroupMember("fader", 0, kInput, 26, true);
+        client.setGroupMember("fader", 0, kInput, -1, true);
+        client.setGroupMember("mute", 0, kOutput, 0, true);
+        QTest::qWait(30);
+        QCOMPARE(client.lastError(), QString());
+        QCOMPARE(masks(client.inputs(), 0), QList<int>({ 0, 0, 0 }));
+    }
+
+    void groupedDrag()
+    {
+        Rig rig;
+        rig.engine->set(id(kLevel1), 0.5, 0);
+        rig.engine->set(id(kLevel3), 0.25, 0);
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 2, true);
+        rig.stop(); // forgets the history
+        rig.start();
+        MixerClient client(rig.path);
+        CONNECT(client);
+        double shown = level(client, 0);
+        int jumps = 0;
+        connect(client.inputs(), &StripModel::dataChanged, this,
+                [&] { jumps += level(client, 0) != shown; });
+        client.beginEdit(kLevel1);
+        const double start = levelToPos(0.5);
+        for (int i = 1; i <= 200; ++i) {
+            shown = posToLevel(start + 0.1 * i / 200);
+            client.set(kLevel1, shown);
+            QCOMPARE(level(client, 0), shown);
+            QCoreApplication::processEvents();
+        }
+        client.endEdit(kLevel1);
+        QTRY_VERIFY(std::abs(levelToPos(level(client, 2)) - levelToPos(0.25) - 0.1) < 1e-9);
+        QCOMPARE(jumps, 0);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+        // The whole drag is one step.
+        client.undo();
+        QTRY_COMPARE(level(client, 0), 0.5);
+        QCOMPARE(level(client, 2), 0.25);
+        QVERIFY(!client.canUndo());
+    }
+
+    // The mix changes between the press and the first move. The hand is where the
+    // fader was then, so that fader jumps back to it, but not the group.
+    void recallUnderAHand()
+    {
+        Rig rig;
+        rig.engine->set(id(kLevel1), 0.2, 0);
+        rig.engine->set(id(kLevel3), 0.3, 0);
+        rig.engine->storeSnapshot(0);
+        rig.engine->set(id(kLevel1), 0.9, 0);
+        rig.engine->set(id(kLevel3), 1.0, 0);
+        rig.stop(); // forgets the history
+        rig.start();
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 2, true);
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        QSignalSpy changed(rig.engine.get(), &Engine::changed);
+        client.beginEdit(kLevel1);
+        QTest::qWait(30);
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(!rig.engine->canUndo()); // pressing is no edit
+        other.recallSnapshot(0);
+        QTRY_COMPARE(level(client, 2), 0.3);
+        QCOMPARE(rig.value(kLevel1), 0.2);
+        QCOMPARE(level(client, 0), 0.9); // held
+        double hand = levelToPos(0.9);
+        const double member = levelToPos(0.3);
+        for (int i = 1; i <= 5; ++i) {
+            client.set(kLevel1, posToLevel(hand + 0.01 * i));
+            QTRY_COMPARE(rig.value(kLevel1), posToLevel(hand + 0.01 * i));
+            QTest::qWait(10);
+            const double travel = levelToPos(rig.value(kLevel3)) - member;
+            QVERIFY2(travel >= -1e-9 && travel <= 0.01 * i + 1e-9, qPrintable(QString::number(travel)));
+        }
+        QVERIFY(levelToPos(rig.value(kLevel3)) - member > 0.03); // it does go along
+        client.endEdit(kLevel1);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+    }
+
+    void undoRightAfterAnEdit()
+    {
+        Rig rig;
+        rig.engine->set(id(kLevel1), 0.4, 0);
+        rig.stop();
+        rig.start();
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        QVERIFY(!client.canUndo() && !client.canRedo());
+        QSignalSpy undoable(&client, &MixerClient::canUndoChanged);
+        client.set(kLevel1, 0.9);
+        client.undo(); // neither of them sent yet
+        QTRY_COMPARE(level(client, 0), 0.4);
+        QCOMPARE(rig.value(kLevel1), 0.4);
+        QTRY_VERIFY(!client.canUndo() && client.canRedo());
+        QCOMPARE(undoable.count(), 2);
+        client.redo();
+        QTRY_COMPARE(level(client, 0), 0.9);
+        QTRY_COMPARE(level(other, 0), 0.9);
+        QTRY_VERIFY(other.canUndo() && !other.canRedo());
+        // And an edit after an undo is newer than that.
+        client.undo();
+        client.set(kLevel1, 0.7);
+        QCOMPARE(level(client, 0), 0.7);
+        QTest::qWait(50);
+        QCOMPARE(level(client, 0), 0.7);
+        QCOMPARE(rig.value(kLevel1), 0.7);
+        other.undo();
+        QTRY_COMPARE(level(client, 0), 0.4);
+    }
+
+    void undoDuringAnothersDrag()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        client.beginEdit(kLevel1);
+        client.set(kLevel1, 0.5);
+        QTRY_COMPARE(level(other, 0), 0.5);
+        other.undo();
+        QTRY_COMPARE(rig.value(kLevel1), 0.0);
+        QTRY_COMPARE(level(other, 0), 0.0);
+        QTest::qWait(20);
+        QCOMPARE(level(client, 0), 0.5); // under the hand
+        client.set(kLevel1, 0.6);
+        QTRY_COMPARE(level(other, 0), 0.6);
+        other.undo();
+        QTRY_COMPARE(level(other, 0), 0.0);
+        QTest::qWait(20);
+        client.endEdit(kLevel1); // where the undo has put it
+        QCOMPARE(level(client, 0), 0.0);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+    }
+
+    // --- Snapshots
+
+    void snapshots()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        SnapshotModel *const model = client.snapshots();
+        QCOMPARE(model->rowCount(), 8); // even now
+        CONNECT(client);
+        CONNECT(other);
+        QCOMPARE(model->rowCount(), 8);
+        QCOMPARE(model->roleNames().values().size(), 4);
+        for (const char *name : { "name", "filled", "active", "modified" })
+            QVERIFY(model->roleNames().values().contains(name));
+        QCOMPARE(snapshot(client, 0, SnapshotModel::NameRole).toString(), QString("Snapshot 1"));
+        QVERIFY(!snapshot(client, 0, SnapshotModel::FilledRole).toBool());
+        QVERIFY(!model->data(model->index(8), SnapshotModel::NameRole).isValid());
+
+        client.set(kLevel1, 0.5);
+        QSignalSpy changed(model, &SnapshotModel::dataChanged);
+        client.storeSnapshot(1); // with the edit, which is not sent yet
+        QTRY_VERIFY(snapshot(client, 1, SnapshotModel::FilledRole).toBool());
+        QVERIFY(snapshot(client, 1, SnapshotModel::ActiveRole).toBool());
+        QVERIFY(!snapshot(client, 1, SnapshotModel::ModifiedRole).toBool());
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed[0][0].toModelIndex().row(), 1);
+        QCOMPARE(changed[0][2].value<QList<int>>(),
+                 QList<int>({ SnapshotModel::FilledRole, SnapshotModel::ActiveRole }));
+        client.set(kLevel1, 0.8);
+        QTRY_VERIFY(snapshot(client, 1, SnapshotModel::ModifiedRole).toBool());
+        QVERIFY(!snapshot(client, 0, SnapshotModel::ModifiedRole).toBool());
+        client.recallSnapshot(1);
+        QTRY_COMPARE(level(client, 0), 0.5);
+        QTRY_VERIFY(!snapshot(client, 1, SnapshotModel::ModifiedRole).toBool());
+
+        client.renameSnapshot(1, "  Two\nlines ");
+        QTRY_COMPARE(snapshot(other, 1, SnapshotModel::NameRole).toString(), QString("Twolines"));
+        client.renameSnapshot(1, "");
+        QTRY_COMPARE(snapshot(other, 1, SnapshotModel::NameRole).toString(), QString("Snapshot 2"));
+        client.clearSnapshot(1);
+        QTRY_VERIFY(!snapshot(other, 1, SnapshotModel::FilledRole).toBool());
+        // Nonsense is not even sent.
+        for (int slot : { -1, 8 }) {
+            client.storeSnapshot(slot);
+            client.recallSnapshot(slot);
+            client.renameSnapshot(slot, "x");
+            client.clearSnapshot(slot);
+        }
+        QTest::qWait(30);
+        QCOMPARE(client.lastError(), QString());
+    }
+
+    // An edit that the service has seen before the recall does not stay.
+    void recallWinsOverEarlierEdits()
+    {
+        Rig rig;
+        rig.engine->set(id(kLevel1), 0.3, 0);
+        rig.engine->storeSnapshot(0);
+        MixerClient client(rig.path);
+        CONNECT(client);
+        client.set(kLevel1, 0.9);
+        client.recallSnapshot(0);
+        QTRY_COMPARE(level(client, 0), 0.3);
+        client.recallSnapshot(0);
+        client.set(kLevel1, 0.6);
+        QTest::qWait(50);
+        QCOMPARE(level(client, 0), 0.6);
+        QCOMPARE(rig.value(kLevel1), 0.6);
+    }
+
+    void allRequestsAreSentInOrder()
+    {
+        Script script;
+        MixerClient client(script.path);
+        CONNECT(client);
+        const auto order = [&] {
+            QStringList out;
+            for (const Script::Received &r : script.received) {
+                const QJsonObject json = QJsonDocument::fromJson(buildRequest(r.request)).object();
+                QStringList parts;
+                for (const char *key : { "t", "p", "v", "do", "slot", "pair", "role", "kind",
+                                         "group", "ch", "name" })
+                    if (json.contains(QLatin1String(key)))
+                        parts += json[QLatin1String(key)].toVariant().toString();
+                out += parts.join(' ');
+            }
+            script.received.clear();
+            return out;
+        };
+        client.set(kLevel1, 0.5);
+        client.undo();
+        client.undo();
+        client.set(kLevel1, 0.25);
+        client.redo();
+        client.storeSnapshot(0);
+        client.storeSnapshot(1);
+        client.recallSnapshot(0);
+        client.recallSnapshot(1);
+        client.renameSnapshot(1, "a");
+        client.renameSnapshot(1, "b");
+        client.clearSnapshot(1);
+        client.set(kLevel1, 0.75);
+        client.setRole(0, "main");
+        client.setRole(1, "main");
+        client.setTalkInput(1);
+        client.setTalkInput(2);
+        client.setGroupMember("fader", 0, kInput, 0, true);
+        client.setGroupMember("fader", 0, kInput, 0, false);
+        client.set("/master/dim", 1);
+        client.set("/master/dim", 0);
+        client.set("/master/dim", 1);
+        client.set(kLevel1, 1);
+        QTRY_COMPARE(script.received.size(), 21);
+        for (int i = 0; i < 21; ++i)
+            QCOMPARE(script.received[i].numbers.n, i + 1);
+        QCOMPARE(order(),
+                 QStringList({ "set " + kLevel1 + " 0.5", "undo", "undo", "set " + kLevel1 + " 0.25",
+                               "redo", "snapshot store 1", "snapshot store 2", "snapshot recall 1",
+                               "snapshot recall 2", "snapshot rename 2 a", "snapshot rename 2 b",
+                               "snapshot clear 2", "set " + kLevel1 + " 0.75", "role 1 main",
+                               "role 2 main", "talkInput 2", "talkInput 3", "group fader 1 1",
+                               "group fader 1 1", "set /master/dim 1", "set " + kLevel1 + " 1" }));
+    }
+
+    // One of a group moves the others, so two of them must not change places. Nor
+    // must a level and its group's switch.
+    void groupsKeepTheirOrder()
+    {
+        Script script;
+        MixerClient client(script.path);
+        CONNECT(client);
+        GroupsEvent event;
+        event.groups.members[size_t(GroupKind::Fader)][1] = { { Row::Input, 0 }, { Row::Input, 2 } };
+        script.deliver(client, event, 0);
+        const auto expect = [&](const QStringList &sets) {
+            for (const QString &set : sets)
+                client.set(set.section('=', 0, 0), set.section('=', 1).toDouble());
+            QTRY_COMPARE(script.sets(), sets);
+            script.received.clear();
+        };
+        expect({ kLevel1 + "=0.5", kLevel3 + "=0.25", kLevel1 + "=0.75" });
+        expect({ kLevel1 + "=0.5", "/group/fader/2=0", kLevel1 + "=0.75" });
     }
 
     void readFromCard()
