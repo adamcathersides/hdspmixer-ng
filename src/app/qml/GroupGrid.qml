@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
+import QtQuick
+
+// Switches the groups of faders, mutes and solos on and off. The one the user is at
+// shows its strips.
+PanelSection {
+    id: root
+
+    property GroupButton pointed: null
+    property GroupButton focused: null
+    readonly property GroupButton shown: pointed ?? focused
+    onShownChanged: {
+        ShownGroup.kind = shown?.kind ?? "";
+        ShownGroup.group = shown?.index ?? -1;
+    }
+    Component.onDestruction: ShownGroup.group = -1
+
+    title: qsTr("Groups")
+
+    component GroupButton: ToggleButton {
+        id: button
+        required property int index
+        required property string kind
+        required property string kindName
+        required property int place // see MixerClient::groupsFilled
+        readonly property bool filled: Mixer.groupsFilled[place]
+        readonly property bool hot: visible && hovered
+
+        objectName: kind + "Group" + (index + 1)
+        implicitWidth: 33
+        implicitHeight: 24
+        opacity: filled ? 1 : hovered || visualFocus ? 0.7 : 0.4
+        accent: root.accent
+        text: index + 1
+        on: Mixer.groupSwitches[place]
+        onColor: Theme.groupOn
+        onTextColor: Theme.groupInk
+        tip: filled ? (on ? qsTr("Switch this group off") : qsTr("Switch this group on"))
+                    : qsTr("Empty. Right-click a strip to put it in.")
+        Accessible.name: kindName + " " + (index + 1)
+        Accessible.description: filled ? "" : qsTr("Empty")
+        onActivated: Mixer.set("/group/" + kind + "/" + (index + 1), on ? 0 : 1)
+        onHotChanged: root.pointed = hot ? button : root.pointed === button ? null : root.pointed
+        onVisualFocusChanged: root.focused = visualFocus ? button : root.focused === button ? null : root.focused
+    }
+
+    Column {
+        width: root.width
+        spacing: 4
+
+        Repeater {
+            model: [{ kind: "fader", name: qsTr("Faders") }, { kind: "mute", name: qsTr("Mutes") }, { kind: "solo", name: qsTr("Solos") }]
+            Item {
+                id: line
+                required property int index
+                required property var modelData
+                width: root.width
+                height: buttons.height
+
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: line.modelData.name
+                    color: Theme.dim
+                }
+                Row {
+                    id: buttons
+                    anchors.right: parent.right
+                    spacing: 4
+                    Repeater {
+                        model: 4
+                        GroupButton {
+                            kind: line.modelData.kind
+                            kindName: line.modelData.name
+                            place: 4 * line.index + index
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

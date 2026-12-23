@@ -260,7 +260,7 @@ private slots:
         client.setCell(0, 0, 0, 1);
         client.rename(0, 0, "x");
         client.renamePair(0, 0, "x");
-        client.readFromCard();
+        client.undo();
         client.setSelectedPair(3);
         QVERIFY(!client.connected());
         QCOMPARE(client.cell(0, 0, 0), 0.0);
@@ -295,7 +295,7 @@ private slots:
         client.set(kLevel1, 0.9);
         client.setCell(0, 1, 1, 0.9);
         client.rename(0, 0, "Lost too");
-        client.readFromCard();
+        client.undo();
         QVERIFY(level(client, 0) != 0.9);
         QCOMPARE(client.cell(0, 1, 1), 0.0);
 
@@ -314,6 +314,7 @@ private slots:
         rig.engine->set(id(kLevel1), 0.3, 0);
         QTRY_COMPARE(level(client, 0), 0.3);
         // Numbers start again, so new edits work as before.
+        client.endEdit(kLevel1);
         client.set(kLevel1, 0.4);
         QTRY_COMPARE(rig.value(kLevel1), 0.4);
     }
@@ -873,8 +874,8 @@ private slots:
         CONNECT(client);
         client.beginEdit(kLink1);
         script.change(client, { { kLink1, 1 }, { "/input/2/link", 1 } }, 0);
-        client.beginEdit(kLevel1); // 1
-        script.change(client, { { kLevel1, 0.6 }, { kLevel2, 0.6 } }, 1);
+        client.beginEdit(kLevel1);
+        script.change(client, { { kLevel1, 0.6 }, { kLevel2, 0.6 } }, 0);
         client.set(kLink1, 1); // shows the held 0.4, but copies nothing there
         QCOMPARE(level(client, 1), 0.6);
         client.endEdit(kLevel1);
@@ -902,10 +903,10 @@ private slots:
         Script script;
         MixerClient client(script.path);
         CONNECT(client);
-        client.beginEdit(kLevel1);
-        client.set(kLevel1, 0.5); // 1
-        script.change(client, { { kLevel1, 0.6 }, { kLevel5, 0.6 } }, 1);
-        script.change(client, { { kLevel1, 0.7 } }, 1);
+        client.beginEdit(kLevel1); // 1
+        client.set(kLevel1, 0.5);  // 2
+        script.change(client, { { kLevel1, 0.6 }, { kLevel5, 0.6 } }, 2);
+        script.change(client, { { kLevel1, 0.7 } }, 2);
         QCOMPARE(level(client, 0), 0.5);
         QCOMPARE(level(client, 4), 0.6);
         QSignalSpy changed(client.inputs(), &StripModel::dataChanged);
@@ -913,24 +914,31 @@ private slots:
         QCOMPARE(level(client, 0), 0.7);
         QCOMPARE(changed.count(), 1);
 
-        client.beginEdit(kLevel1); // 2, because it tells the service
+        client.beginEdit(kLevel1); // 3
         script.change(client, { { kLevel1, 0.9 } }, 2);
-        client.set(kLevel1, 0.2); // 3, after it
+        client.set(kLevel1, 0.2); // 4, after it
         client.endEdit(kLevel1);
         QCOMPARE(level(client, 0), 0.2);
-        QTRY_COMPARE(script.received.size(), 3);
+        QTRY_COMPARE(script.received.size(), 4);
+
+        // Pressing is no edit: what others did before it counts.
+        client.beginEdit(kLevel1); // 5
+        script.change(client, { { kLevel1, 0.25 } }, 4);
+        QCOMPARE(level(client, 0), 0.2);
+        client.endEdit(kLevel1);
+        QCOMPARE(level(client, 0), 0.25);
 
         // It arrived later, but the service had not seen our edit yet.
-        client.beginEdit(kLevel1);
-        client.set(kLevel1, 0.3); // 4, for both
-        script.change(client, { { kLevel1, 0.9 } }, 3);
+        client.beginEdit(kLevel1); // 6
+        client.set(kLevel1, 0.3);  // 7
+        script.change(client, { { kLevel1, 0.9 } }, 6);
         client.endEdit(kLevel1);
         QCOMPARE(level(client, 0), 0.3);
 
         // A whole state is held back too.
-        client.beginEdit(kLevel1); // 5
+        client.beginEdit(kLevel1); // 8
         script.mixer.set(id(kLevel1), 1.5);
-        script.deliver(client, script.state(), 5);
+        script.deliver(client, script.state(), 7);
         QCOMPARE(level(client, 0), 0.3);
         client.endEdit(kLevel1);
         QCOMPARE(level(client, 0), 1.5);
@@ -1146,8 +1154,9 @@ private slots:
         const QString switches[] = { "/master/dim", "/master/mono", "/master/speakerB" };
         QVariant saved[2]; // by each client
         // The two rates' output levels differ, so one can tell whether an edit has
-        // landed at the other rate. Only an edit sets them to these, except that Main's
-        // and Speaker B's can come along on a first visit. From there on nobody can tell.
+        // landed at the other rate. Only an edit sets them to these, except that they can
+        // come along on a first visit, and that a dimmed output which loses its role gets
+        // a lower one, of origin 0. From there on nobody can tell.
         int strays = 0;
         bool cameAlong = false;
         const auto isStray = [&](const Change &change) {
@@ -1158,7 +1167,8 @@ private slots:
             const std::vector<Change> all = rig.engine->mixer().all();
             cameAlong |= std::any_of(all.begin(), all.end(), isStray);
         });
-        connect(rig.engine.get(), &Engine::changed, this, [&](const std::vector<Change> &changes) {
+        connect(rig.engine.get(), &Engine::changed, this, [&](const std::vector<Change> &changes, int origin) {
+            cameAlong |= origin == 0 && std::any_of(changes.begin(), changes.end(), isStray);
             if (!cameAlong)
                 strays += int(std::count_if(changes.begin(), changes.end(), isStray));
         });
@@ -1184,7 +1194,7 @@ private slots:
             else if (action == 37)
                 client.rename(kInput, ch, names[random.bounded(4)]);
             else if (action == 38 && random.bounded(5) == 0)
-                client.readFromCard();
+                emit rig.engine->reset(); // the state once more, as after gains that were read late
             else if (action == 39) // with edits of both under way, or not sent yet
                 rig.card.setSpeed(random.bounded(2) ? Speed::Single : Speed::Double);
             else if (action >= 40 && action < 42)
@@ -1506,7 +1516,9 @@ private slots:
         };
         client.beginEdit(kLevel1);
         QTRY_COMPARE(script.received.size(), 1); // without a move
-        QCOMPARE(script.sets(), QStringList(kLevel1 + "=0"));
+        const auto *hold = std::get_if<Hold>(&script.received[0].request);
+        QVERIFY(hold && hold->id == id(kLevel1));
+        QCOMPARE(hold->value, 0.0);
         const qint64 first = edits()[0];
         QVERIFY(first > 0);
         client.beginEdit(kLevel5); // a second finger
@@ -1514,10 +1526,10 @@ private slots:
         client.set(kLevel5, 0.5);
         client.set(kMute1, 1); // by a click
         client.setCell(kInput, 0, 0, 0.25);
-        QTRY_COMPARE(script.received.size(), 4);
+        QTRY_COMPARE(script.received.size(), 5);
         const qint64 second = script.received[0].numbers.e;
         QVERIFY(second != 0 && second != first);
-        QCOMPARE(edits(), QList<qint64>({ second, first, 0, first }));
+        QCOMPARE(edits(), QList<qint64>({ second, first, second, 0, first }));
         client.endEdit(kLevel5);
         client.endEdit(kLevel1);
         client.set(kLevel1, 0.75);
@@ -1531,10 +1543,11 @@ private slots:
         client.beginEdit(kLevel1);
         client.set(kLevel1, 0.2);
         client.endEdit(kLevel1);
-        QTRY_COMPARE(script.received.size(), 2);
+        QTRY_COMPARE(script.received.size(), 4);
         QCOMPARE(script.sets(), QStringList({ kLevel1 + "=0.1", kLevel1 + "=0.2" }));
         const QList<qint64> two = edits();
-        QVERIFY(two[0] > second && two[1] > two[0]);
+        QVERIFY(two[0] > second && two[2] > two[0]);
+        QCOMPARE(two, QList<qint64>({ two[0], two[0], two[2], two[2] }));
 
         // Several at once are one edit.
         client.set("/input/1/solo", 1);
@@ -1544,7 +1557,7 @@ private slots:
         client.clearSolos();
         QTRY_COMPARE(script.received.size(), 2);
         const QList<qint64> solos = edits();
-        QVERIFY(solos[0] > two[1]);
+        QVERIFY(solos[0] > two[2]);
         QCOMPARE(solos[1], solos[0]);
 
         // A pan has a gesture, too, but no group: nothing to tell before it moves.
@@ -1577,9 +1590,19 @@ private slots:
                                role(model, ch, StripModel::MuteGroupsRole).toInt(),
                                role(model, ch, StripModel::SoloGroupsRole).toInt() };
         };
+        const auto filled = [](std::initializer_list<int> which) {
+            QList<bool> all(12, false);
+            for (int i : which)
+                all[i] = true;
+            return all;
+        };
+        QCOMPARE(other.groupsFilled(), filled({}));
+        QSignalSpy newlyFilled(&other, &MixerClient::groupsFilledChanged);
         QSignalSpy changed(other.inputs(), &StripModel::dataChanged);
         client.setGroupMember("fader", 0, kInput, 3, true);
         QTRY_COMPARE(masks(other.inputs(), 3), QList<int>({ 1, 0, 0 }));
+        QCOMPARE(other.groupsFilled(), filled({ 0 }));
+        QCOMPARE(newlyFilled.count(), 1);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(changed[0][0].toModelIndex().row(), 3);
         QCOMPARE(changed[0][2].value<QList<int>>(), QList<int>{ StripModel::FaderGroupsRole });
@@ -1588,6 +1611,8 @@ private slots:
         client.setGroupMember("solo", 2, kPlayback, 0, true);
         client.setGroupMember("fader", 0, kOutput, 4, true);
         QTRY_COMPARE(masks(other.outputs(), 4), QList<int>({ 1, 0, 0 }));
+        QCOMPARE(other.groupsFilled(), filled({ 0, 3, 5, 10 }));
+        QCOMPARE(newlyFilled.count(), 4); // the output joined one that had a member
         QCOMPARE(masks(other.inputs(), 3), QList<int>({ 9, 2, 0 }));
         QCOMPARE(masks(other.playbacks(), 0), QList<int>({ 0, 0, 4 }));
         QCOMPARE(masks(client.inputs(), 3), QList<int>({ 9, 2, 0 }));
@@ -1600,6 +1625,7 @@ private slots:
         MixerClient late(rig.path);
         CONNECT(late);
         QCOMPARE(masks(late.inputs(), 3), QList<int>({ 8, 2, 0 }));
+        QCOMPARE(late.groupsFilled(), filled({ 0, 3, 5, 10 }));
         // Nonsense is not even sent.
         client.setGroupMember("pan", 0, kInput, 0, true);
         client.setGroupMember("fader", 4, kInput, 0, true);
@@ -1685,6 +1711,176 @@ private slots:
         QVERIFY(levelToPos(rig.value(kLevel3)) - member > 0.03); // it does go along
         client.endEdit(kLevel1);
         QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+    }
+
+    // The same, but the user presses before the client hears of it.
+    void recallUnderWayToAPress_data()
+    {
+        QTest::addColumn<bool>("moves");
+        QTest::newRow("press only") << false;
+        QTest::newRow("drag") << true;
+    }
+    void recallUnderWayToAPress()
+    {
+        QFETCH(bool, moves);
+        Rig rig;
+        rig.engine->set(id(kLevel1), 0.2, 0);
+        rig.engine->set(id(kLevel3), 0.3, 0);
+        rig.engine->storeSnapshot(0);
+        rig.engine->set(id(kLevel1), 0.9, 0);
+        rig.engine->set(id(kLevel3), 1.0, 0);
+        rig.stop(); // forgets the history
+        rig.start();
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 2, true);
+        MixerClient client(rig.path);
+        CONNECT(client);
+        rig.engine->recallSnapshot(0);
+        const Mixer recalled = rig.engine->mixer();
+        QSignalSpy changed(rig.engine.get(), &Engine::changed);
+        client.beginEdit(kLevel1);
+        QCOMPARE(level(client, 0), 0.9);
+        QTest::qWait(50);
+        QVERIFY(sameValues(rig.engine->mixer(), recalled));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(level(client, 0), 0.9); // under the hand
+        const double hand = levelToPos(0.9), member = levelToPos(0.3);
+        if (moves) {
+            client.set(kLevel1, posToLevel(hand + 0.01));
+            QTRY_COMPARE(rig.value(kLevel1), posToLevel(hand + 0.01));
+            QCOMPARE(rig.value(kLevel3), 0.3);
+            client.set(kLevel1, posToLevel(hand + 0.03));
+            QTRY_COMPARE(rig.value(kLevel1), posToLevel(hand + 0.03));
+            QVERIFY(std::abs(levelToPos(rig.value(kLevel3)) - member - 0.02) < 1e-9);
+        }
+        client.endEdit(kLevel1);
+        QTest::qWait(20);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+        // Only what was done is a step.
+        if (moves) {
+            client.undo();
+            QTRY_VERIFY(sameValues(rig.engine->mixer(), recalled, true));
+        }
+        client.undo();
+        QTRY_COMPARE(rig.value(kLevel3), 1.0);
+        QTRY_VERIFY(!client.canUndo());
+    }
+
+    // Somebody drags one of a group. We press another while its last step is still
+    // on its way to us.
+    void pressBesideAnothersDrag()
+    {
+        Rig rig;
+        rig.engine->set(id(kLevel1), 0.5, 0);
+        rig.engine->set(id(kLevel3), 0.25, 0);
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
+        rig.engine->setGroupMember(GroupKind::Fader, 0, Row::Input, 2, true);
+        MixerClient client(rig.path);
+        CONNECT(client);
+        const double first = levelToPos(0.5), second = levelToPos(0.25);
+        rig.engine->set(id(kLevel1), posToLevel(first + 0.1), 99, 1);
+        const double level1 = rig.value(kLevel1), level3 = rig.value(kLevel3);
+        client.beginEdit(kLevel3); // still shows 0.25
+        QTest::qWait(50);
+        QCOMPARE(rig.value(kLevel1), level1);
+        QCOMPARE(rig.value(kLevel3), level3);
+        client.set(kLevel3, posToLevel(second + 0.01));
+        QTRY_COMPARE(rig.value(kLevel3), posToLevel(second + 0.01));
+        QCOMPARE(rig.value(kLevel1), level1); // not back with it
+        client.set(kLevel3, posToLevel(second + 0.02));
+        QTRY_COMPARE(rig.value(kLevel3), posToLevel(second + 0.02));
+        QVERIFY(std::abs(levelToPos(rig.value(kLevel1)) - first - 0.11) < 1e-9);
+        client.endEdit(kLevel3);
+        QTest::qWait(20);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+    }
+
+    // Where the hand was says nothing about the mix that is there afterwards.
+    void interruptedDragEnds_data()
+    {
+        QTest::addColumn<bool>("speed");
+        QTest::newRow("connection lost") << false;
+        QTest::newRow("another layout") << true;
+    }
+    void interruptedDragEnds()
+    {
+        QFETCH(bool, speed);
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        client.beginEdit(kLevel1);
+        client.beginEdit(kPan1);
+        client.set(kLevel1, 0.5);
+        const QVariant saved = client.savedSend(kInput, 0, 0);
+        QTRY_COMPARE(rig.value(kLevel1), 0.5);
+        if (speed) {
+            rig.card.setSpeed(Speed::Double);
+            QTRY_COMPARE(client.inputs()->rowCount(), 14);
+        } else {
+            rig.stop();
+            QTRY_VERIFY(!client.connected());
+            rig.start();
+            CONNECT(client);
+        }
+        const Mixer before = rig.engine->mixer();
+        QSignalSpy changed(rig.engine.get(), &Engine::changed);
+        client.set(kLevel1, 0.8);
+        QTest::qWait(20);
+        client.set(kPan1, 0.8);
+        client.setCell(kInput, 0, 0, 0.8);
+        QTest::qWait(20);
+        client.restoreSend(saved);
+        QTest::qWait(50);
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(sameValues(rig.engine->mixer(), before));
+        QVERIFY(sameValues(client.mixer(), before));
+        client.set(kLevel5, 0.4); // was not held
+        QTRY_COMPARE(rig.value(kLevel5), 0.4);
+        client.beginEdit(kLevel1); // the next press
+        client.set(kLevel1, 0.7);
+        QTRY_COMPARE(rig.value(kLevel1), 0.7);
+        client.endEdit(kLevel1);
+        client.endEdit(kPan1); // or letting go, and then a wheel
+        client.set(kPan1, 0.6);
+        QTRY_COMPARE(rig.value(kPan1), 0.6);
+    }
+
+    // Nor does a drag count that began while nothing could be edited.
+    void pressWithoutConnection()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        rig.stop();
+        QTRY_VERIFY(!client.connected());
+        client.beginEdit(kLevel1);
+        client.beginEdit(kPan1);
+        client.set(kLevel1, 0.5);
+        rig.start();
+        CONNECT(client);
+        QSignalSpy changed(rig.engine.get(), &Engine::changed);
+        client.set(kLevel1, 0.8);
+        client.set(kPan1, 0.8);
+        client.setCell(kInput, 0, 0, 0.8);
+        QTest::qWait(50);
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
+        client.beginEdit(kLevel1); // the next press
+        client.set(kLevel1, 0.7);
+        QTRY_COMPARE(rig.value(kLevel1), 0.7);
+        client.endEdit(kLevel1);
+        client.endEdit(kPan1); // or letting go, and then a wheel
+        client.set(kPan1, 0.6);
+        QTRY_COMPARE(rig.value(kPan1), 0.6);
+
+        // Talkback is not held back.
+        rig.stop();
+        QTRY_VERIFY(!client.connected());
+        client.beginEdit(kTalkback);
+        rig.start();
+        CONNECT(client);
+        client.set(kTalkback, 1);
+        QTRY_COMPARE(rig.value(kTalkback), 1.0);
     }
 
     void undoRightAfterAnEdit()
@@ -1887,23 +2083,6 @@ private slots:
         expect({ kLevel1 + "=0.5", "/group/fader/2=0", kLevel1 + "=0.75" });
     }
 
-    void readFromCard()
-    {
-        Rig rig;
-        MixerClient client(rig.path);
-        CONNECT(client);
-        client.set(kLevel1, 0.5);
-        QTRY_COMPARE(rig.card.readGain(0, 0), std::optional(16384));
-        QVERIFY(rig.card.writeGain(0, 0, 32768));
-        client.set(kLevel5, 0.5);
-        client.readFromCard();
-        client.set(kLevel5, 0.25); // must stay after it
-        QTRY_COMPARE(level(client, 0), 1.0);
-        QTest::qWait(20);
-        QCOMPARE(level(client, 4), 0.25);
-        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
-    }
-
     // --- Submix
 
     void selectedPair()
@@ -2036,14 +2215,14 @@ private slots:
         script.mixer.set(id(kLink1), 1);
         MixerClient client(script.path);
         CONNECT(client);
-        client.beginEdit(kLevel1);
-        client.set(kLevel1, 0.5); // 1; moves the partner as well
-        client.rename(0, 0, "Vox"); // 2
-        QTRY_COMPARE(script.received.size(), 2);
+        client.beginEdit(kLevel1); // 1
+        client.set(kLevel1, 0.5); // 2; moves the partner as well
+        client.rename(0, 0, "Vox"); // 3
+        QTRY_COMPARE(script.received.size(), 3);
         connect(&client, &MixerClient::warningsChanged, &client, [&] {
             if (client.warnings() == QStringList("edit now")) {
-                client.set(kLevel1, 0.7); // 3
-                client.rename(0, 1, "Lost"); // 4
+                client.set(kLevel1, 0.7); // 4
+                client.rename(0, 1, "Lost"); // 5
             }
         });
         script.changeSpeed(Speed::Double);
@@ -2063,15 +2242,16 @@ private slots:
         QCOMPARE(level(client, 0), 0.2);
         QCOMPARE(level(client, 1), 0.3);
         QCOMPARE(name(0), QString("Theirs"));
-        QCOMPARE(script.received.size(), 2);
+        QCOMPARE(script.received.size(), 3);
         QCOMPARE(script.hellos, 1);
 
         // Numbers go on, or the service's answers to the old edits would count.
+        client.endEdit(kLevel1);
         client.set(kLevel1, 0.4);
-        QTRY_COMPARE(script.received.size(), 3);
-        QCOMPARE(script.received.last().numbers.n, 5);
+        QTRY_COMPARE(script.received.size(), 4);
+        QCOMPARE(script.received.last().numbers.n, 6);
         QCOMPARE(script.received.last().numbers.g, script.g);
-        script.change(client, { { kLevel1, 0.9 } }, 4);
+        script.change(client, { { kLevel1, 0.9 } }, 5);
         QCOMPARE(level(client, 0), 0.4);
     }
 
@@ -2085,7 +2265,7 @@ private slots:
         client.setCell(kInput, 3, 0, 0.5);
         client.restoreSend(client.savedSend(kInput, 5, 0));
         client.rename(kInput, 0, "Vox");
-        client.readFromCard();
+        client.undo();
         QTRY_COMPARE(script.received.size(), 5);
         for (const Script::Received &r : script.received)
             QCOMPARE(r.numbers.g, 7);
@@ -2353,6 +2533,94 @@ private slots:
         script.change(client, {}, 0);
         QCOMPARE(updated.count(), 0);
         QCOMPARE(meters.peak(2), 0.25f);
+    }
+
+    void overCountsSamples()
+    {
+        MeterStore meters;
+        meters.setCount(2);
+        QCOMPARE(meters.overSamples(), 1);
+        const auto send = [&](int count) {
+            meters.acceptFrame(encodeMeters(std::vector<float>(2), std::vector<float>(2),
+                                            std::vector<uint8_t>{ uint8_t(count), 0 }));
+        };
+        meters.setOverSamples(3);
+        send(2);
+        QVERIFY(!meters.over(0) && !meters.anyOver());
+        send(3);
+        QVERIFY(meters.over(0) && !meters.over(1) && meters.anyOver());
+        send(0);
+        QVERIFY(meters.over(0));
+        // A light stays only if it would have come on.
+        meters.setOverSamples(4);
+        QVERIFY(!meters.over(0) && !meters.anyOver());
+        send(15);
+        meters.setOverSamples(15);
+        QVERIFY(meters.over(0));
+        meters.clearOvers();
+        send(14);
+        QVERIFY(!meters.over(0));
+    }
+
+    void overGoesOutByItself()
+    {
+        MeterStore meters;
+        meters.setCount(2);
+        const auto send = [&](int first, int second) {
+            meters.acceptFrame(encodeMeters(std::vector<float>(2), std::vector<float>(2),
+                                            std::vector<uint8_t>{ uint8_t(first), uint8_t(second) }));
+        };
+        meters.setOverHoldMs(300);
+        send(1, 1);
+        QTest::qWait(200);
+        send(1, 0); // the first again
+        QVERIFY(meters.over(0) && meters.over(1));
+        QSignalSpy updated(&meters, &MeterStore::updated);
+        QTRY_VERIFY(!meters.over(1)); // no more frames are needed for that
+        QVERIFY(meters.over(0) && meters.anyOver());
+        QTRY_VERIFY(!meters.over(0));
+        QVERIFY(!meters.anyOver());
+        QCOMPARE(updated.count(), 2);
+        // Until clicked, and a change of mind.
+        meters.setOverHoldMs(0);
+        send(1, 0);
+        QTest::qWait(400);
+        QVERIFY(meters.over(0));
+        meters.setOverHoldMs(300);
+        QTRY_VERIFY(!meters.over(0));
+    }
+
+    void highestPeaks()
+    {
+        MeterStore meters;
+        meters.setCount(2);
+        const auto send = [&](float peak) {
+            meters.acceptFrame(encodeMeters(std::vector<float>{ peak, 0 }, std::vector<float>(2),
+                                            std::vector<uint8_t>{ 1, 0 }));
+        };
+        send(0.8f);
+        send(0.5f);
+        QCOMPARE(meters.heldPeak(0), 0.5f); // not asked to
+        meters.setHoldPeaks(true);
+        QCOMPARE(meters.heldPeak(0), 0.5f); // not what was before
+        send(0.7f);
+        send(0.1f);
+        QCOMPARE(meters.heldPeak(0), 0.7f);
+        QCOMPARE(meters.peak(0), 0.1f);
+        QSignalSpy cleared(&meters, &MeterStore::heldCleared);
+        meters.clearHeld();
+        QCOMPARE(cleared.count(), 1);
+        QCOMPARE(meters.heldPeak(0), 0.1f);
+        QVERIFY(!meters.over(0) && !meters.anyOver());
+        send(0.7f);
+        meters.clear(); // no card any more
+        QCOMPARE(meters.heldPeak(0), 0.0f);
+        for (int i : { -1, 2 })
+            QCOMPARE(meters.heldPeak(i), 0.0f);
+        send(0.7f);
+        meters.setHoldPeaks(false);
+        send(0.2f);
+        QCOMPARE(meters.heldPeak(0), 0.2f);
     }
 };
 

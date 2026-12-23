@@ -25,7 +25,7 @@ Item {
         height: label.height + 12
         radius: 5
         color: Theme.popup
-        border.color: "#555d66"
+        border.color: Theme.popupLine
         opacity: Tips.visible ? 1 : 0
         visible: opacity > 0
 

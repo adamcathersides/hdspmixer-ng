@@ -16,6 +16,7 @@ Item {
     property int pairWidth: 2 * Theme.minStripWidth + 1
     property color accent: Theme.ink
     property bool wheelAdjusts: true
+    property int badgeRoom: 0 // see Strip
     readonly property bool output: row === 2
     // Space above and below the strips
     readonly property int margin: output ? 6 : 0
@@ -133,6 +134,7 @@ Item {
             model: root.model
             mixAccent: root.accent
             wheelAdjusts: root.wheelAdjusts
+            badgeRoom: root.badgeRoom
             id: pair
             onLetGo: root.letGo(pair)
             onJoinedChanged: root.reshaped()

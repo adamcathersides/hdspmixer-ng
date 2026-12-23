@@ -69,16 +69,25 @@ target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)
 qt_extract_metatypes(client) # for the QML names given to its types in ui
 
 # The user interface: the QML module Hdspmixer and the C++ types it uses.
-set(ui_singletons Theme Tips)
+set(ui_singletons ShownGroup Theme Tips)
 set(ui_components
-    DragArea EditableText Fader FocusRing Label LevelField LinkButton
+    GroupEntry GroupGrid GroupMark HistoryButtons MenuEntry PopupMenu SnapshotList SnapshotMenu SnapshotRow
+    ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
     LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
-    MixerRow MixerView NameField PairStrip PanControl ScrollHandle Scroller StatusBar Strip StripMenu Tip
+    MixerRow MixerView MonitorLights MonitorSection NameField PairStrip PanControl PanelLevel PanelSection
+    RoleBadge ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewSwitch
+    SettingsButton SettingsPage ThemePreview ThemeValues
+    LoginQuestion LoginSetting
 )
+set(ui_themes DarkTheme LightTheme ContrastTheme ClassicTheme SolarizedDarkTheme SolarizedLightTheme)
 foreach(name IN LISTS ui_singletons ui_components)
     list(APPEND ui_qml src/app/qml/${name}.qml)
     set_source_files_properties(src/app/qml/${name}.qml PROPERTIES QT_RESOURCE_ALIAS ${name}.qml)
+endforeach()
+foreach(name IN LISTS ui_themes)
+    list(APPEND ui_qml src/app/qml/themes/${name}.qml)
+    set_source_files_properties(src/app/qml/themes/${name}.qml PROPERTIES QT_RESOURCE_ALIAS ${name}.qml)
 endforeach()
 foreach(name IN LISTS ui_singletons)
     set_source_files_properties(src/app/qml/${name}.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -102,12 +111,16 @@ qt_add_qml_module(ui
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hdspmixer
     IMPORTS QtQuick QtQuick.Templates
     SOURCES
+        src/app/held_key.cpp src/app/held_key.h
         src/app/levels.cpp src/app/levels.h
+        src/app/login_start.cpp src/app/login_start.h
+        src/app/look.cpp src/app/look.h
         src/app/matrix_item.cpp src/app/matrix_item.h
         src/app/meter_ballistics.h
         src/app/meter_item.cpp src/app/meter_item.h
         src/app/qml_types.h
         src/app/service_launcher.cpp src/app/service_launcher.h
+        src/app/theme_colors.h
         src/app/strip_data.cpp src/app/strip_data.h
         src/app/window_memory.cpp src/app/window_memory.h
     QML_FILES ${ui_qml}
@@ -156,13 +169,21 @@ hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
 # Has its own versions of some ALSA functions, so that it needs no card.
 hdsp_add_test(tst_compat service ALSA::ALSA)
+add_test(NAME tst_compat_symbols COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
+    -DPROGRAM=$<TARGET_FILE:tst_compat> -P ${CMAKE_SOURCE_DIR}/tests/check_alsa_symbols.cmake)
+# Without that, tst_compat does not run.
+set_tests_properties(tst_compat_symbols PROPERTIES FIXTURES_SETUP alsa_stand_in)
+set_tests_properties(tst_compat PROPERTIES FIXTURES_REQUIRED alsa_stand_in)
 hdsp_add_test(tst_engine service)
+hdsp_add_test(tst_review service)
 hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")
 add_dependencies(tst_server hdspmixerd)
 hdsp_add_test(tst_client client service)
 
 hdsp_add_test(tst_app ui service)
+target_compile_definitions(tst_app PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+hdsp_add_test(tst_login_start ui)
 hdsp_add_test(tst_matrix_item ui service)
 target_sources(tst_matrix_item PRIVATE tests/ui_rig.h tests/madi_card.h)
 hdsp_add_test(tst_app_launch ui uiplugin service)
@@ -180,9 +201,27 @@ foreach(file IN LISTS qml_tests)
     add_test(NAME ${name} COMMAND tst_qml -input ${file})
     list(APPEND ui_tests ${name})
 endforeach()
-list(APPEND ui_tests tst_app tst_app_launch tst_matrix_item)
+list(APPEND ui_tests tst_app tst_login_start tst_app_launch tst_matrix_item)
 # None of them may open windows on somebody's desktop.
 set_tests_properties(${ui_tests} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# What meters look like, at some scales. Only OpenGL draws them.
+foreach(scale IN ITEMS 1 1.25)
+    add_test(NAME tst_app_pixels_${scale} COMMAND tst_app segmentPixels colours)
+    set_tests_properties(tst_app_pixels_${scale} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;QT_SCALE_FACTOR=${scale}"
+        SKIP_REGULAR_EXPRESSION "SKIP   :")
+endforeach()
+
+# The long ones first, so that none is left to run alone at the end. In seconds, about.
+foreach(cost IN ITEMS tst_engine=50 tst_qml_control_panel=40 tst_qml_strip_pushed_away=40 tst_qml_strip_tab_order=35
+        tst_qml_matrix=30 tst_client=30 tst_qml_strip_moving=30 tst_qml_matrix_gestures=25 tst_qml_main=25 tst_qml_snapshots=25
+        tst_server=20 tst_app_launch=12 tst_qml_strip=10)
+    string(REPLACE "=" ";" cost ${cost})
+    list(GET cost 0 name)
+    list(GET cost 1 seconds)
+    set_tests_properties(${name} PROPERTIES COST ${seconds})
+endforeach()
 
 # Warnings while a file is loaded belong to no test function.
 set_tests_properties(${ui_tests} PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")

@@ -61,6 +61,7 @@ private:
     bool processNext(Client &); // false if there is no complete frame
     void handle(Client &, const Request &, Numbers);
     void set(Client &, const SetParam &, qint64 edit);
+    void hold(Client &, const Hold &, qint64 edit);
     void setCell(Client &, const SetCell &, Numbers);
     void restoreSend(Client &, const RestoreSend &, qint64 edit);
     void setName(Client &, const ChannelName &);
@@ -71,6 +72,7 @@ private:
 
     void startTalking(Client &, const SetParam &);
     void stopTalking(Client &); // ends talkback if nobody else holds it
+    void letGoOfTalkback(Client &); // the same, and tells it if somebody does
     bool talks() const;         // whether talkback is on
     void checkTalkback();       // nobody holds it if the engine has ended it
 

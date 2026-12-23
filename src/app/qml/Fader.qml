@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 
@@ -55,6 +56,25 @@ T.Control {
         event.accepted = true;
     }
 
+    Loader {
+        anchors.fill: parent
+        active: Theme.ticks.a > 0
+        sourceComponent: Item {
+            Repeater {
+                model: [6, 3, -3, -6, -10, -15, -20, -30, -40, -60]
+                Rectangle {
+                    required property real modelData // dB
+                    readonly property real level: Math.pow(10, modelData / 20)
+                    x: Math.round((root.width - width) / 2)
+                    y: Math.round((1 - Levels.toPosition(level, root.maxLevel)) * root.travel + cap.height / 2)
+                    width: Math.min(root.width - 4, 24)
+                    height: 1
+                    color: Theme.ticks
+                    visible: level <= root.maxLevel
+                }
+            }
+        }
+    }
     // 0 dB
     Rectangle {
         x: Math.round((parent.width - width) / 2)
@@ -67,19 +87,19 @@ T.Control {
         id: groove
         x: Math.round((parent.width - width) / 2)
         y: cap.height / 2 - 5
-        width: 4
+        width: Theme.grooveWidth
         height: cap.y - y + 2 // neither part goes on behind the cap, which would show in a dimmed one
-        radius: 2
+        radius: width / 2
         color: Theme.well
         visible: height > 0
     }
     Rectangle {
         x: groove.x
         y: cap.y + cap.height - 2
-        width: 4
+        width: Theme.grooveWidth
         height: cap.height / 2 + root.travel + 5 - y
-        radius: 2
-        color: Qt.tint(Theme.well, Qt.alpha(root.accent, 0.75))
+        radius: width / 2
+        color: Qt.tint(Theme.well, Qt.alpha(root.accent, Theme.grooveTint))
         visible: height > 0
     }
     // The cap's shadow
@@ -88,8 +108,8 @@ T.Control {
         y: cap.y + 2
         width: cap.width + 2
         height: cap.height + 2
-        radius: 4
-        color: "#50000000"
+        radius: Theme.capRadius + 1
+        color: Theme.shadow
     }
     Rectangle {
         id: cap
@@ -98,18 +118,20 @@ T.Control {
         y: (1 - root.shownPosition) * root.travel
         width: Math.min(parent.width, 46)
         height: 20
-        radius: 3
+        radius: Theme.capRadius
+        border.color: Theme.capLine
+        border.width: Theme.capLine.a > 0 ? 1 : 0
         gradient: Gradient {
-            GradientStop { position: 0; color: "#59616a" }
-            GradientStop { position: 0.45; color: "#454c54" }
-            GradientStop { position: 0.55; color: "#3a4047" }
-            GradientStop { position: 1; color: "#4b525a" }
+            GradientStop { position: 0; color: Theme.capTop }
+            GradientStop { position: 0.45; color: Theme.capAbove }
+            GradientStop { position: 0.55; color: Theme.capBelow }
+            GradientStop { position: 1; color: Theme.capBottom }
         }
 
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
-            color: "white"
+            color: Theme.capHover
             opacity: root.dragging ? 0.12 : hover.hovered ? 0.06 : 0
         }
         Rectangle {
@@ -117,7 +139,7 @@ T.Control {
             y: 9
             width: parent.width - 6
             height: 2
-            color: root.shownPosition > 0 ? root.accent : "#7b838b"
+            color: root.shownPosition > 0 ? root.accent : Theme.capMark
         }
     }
 

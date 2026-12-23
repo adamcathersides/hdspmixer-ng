@@ -31,6 +31,11 @@ class StripData : public QObject {
     Q_PROPERTY(bool soloed READ soloed NOTIFY soloedChanged)
     Q_PROPERTY(bool linked READ linked NOTIFY linkedChanged)
     Q_PROPERTY(bool audible READ audible NOTIFY audibleChanged)
+    Q_PROPERTY(QString role READ role NOTIFY roleChanged) // see StripModel::UsedAsRole
+    // Bit 0 for the first group of that kind
+    Q_PROPERTY(int faderGroups READ faderGroups NOTIFY faderGroupsChanged)
+    Q_PROPERTY(int muteGroups READ muteGroups NOTIFY muteGroupsChanged)
+    Q_PROPERTY(int soloGroups READ soloGroups NOTIFY soloGroupsChanged)
 public:
     using QObject::QObject;
 
@@ -52,6 +57,10 @@ public:
     bool soloed() const { return get(StripModel::SoloedRole).toBool(); }
     bool linked() const { return get(StripModel::LinkedRole).toBool(); }
     bool audible() const { return get(StripModel::AudibleRole).toBool(); }
+    QString role() const { return get(StripModel::UsedAsRole).toString(); }
+    int faderGroups() const { return get(StripModel::FaderGroupsRole).toInt(); }
+    int muteGroups() const { return get(StripModel::MuteGroupsRole).toInt(); }
+    int soloGroups() const { return get(StripModel::SoloGroupsRole).toInt(); }
 
 signals:
     void modelChanged();
@@ -66,6 +75,10 @@ signals:
     void soloedChanged();
     void linkedChanged();
     void audibleChanged();
+    void roleChanged();
+    void faderGroupsChanged();
+    void muteGroupsChanged();
+    void soloGroupsChanged();
 
 private:
     QVariant get(StripModel::Role) const;
