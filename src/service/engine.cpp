@@ -323,9 +323,7 @@ void Engine::onLost()
 void Engine::onFound()
 {
     cardPresent_ = true;
-    const Expansion expansion = card_.expansion();
-    if (card_.speed() != speed_ || expansion.in != expansion_.in
-        || expansion.out != expansion_.out) {
+    if (card_.speed() != speed_ || card_.expansion() != expansion_) {
         changeSpeed(true);
     } else {
         if (haveMix_)

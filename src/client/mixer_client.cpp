@@ -251,21 +251,14 @@ void MixerClient::apply(const State &state, qint64 ack)
 {
     const CardInfo &card = state.card;
     const bool sameLayout = card_ && card_->type == card.type && card_->speed == card.speed
-        && card_->expansion.in == card.expansion.in && card_->expansion.out == card.expansion.out;
+        && card_->expansion == card.expansion;
     card_ = card;
-    if (!sameLayout) {
-        // The same path may be another channel now. So forget what was not sent
-        // yet; what was sent, the service applies to the new layout.
-        if (!pending_.empty()) {
-            const qint64 firstUnsent = pending_.front().n;
-            const auto unsent = [=](const auto &entry) { return entry.second >= firstUnsent; };
-            std::erase_if(edits_, unsent);
-            std::erase_if(nameEdits_, unsent);
-            pending_.clear();
-            // One that was sent before may set the same control, and we no longer
-            // know to what. This returns the state once that has been processed.
-            send(Hello{});
-        }
+    if (std::exchange(g_, state.g) != state.g || !sameLayout) {
+        // The same path may be another channel now. What was sent for the layout
+        // before, the service ignores.
+        pending_.clear();
+        edits_.clear();
+        nameEdits_.clear();
         held_.clear();
     }
 
@@ -273,10 +266,9 @@ void MixerClient::apply(const State &state, qint64 ack)
     for (const Change &value : state.values)
         confirmed.store(value.id, value.value);
     std::erase_if(edits_, [&](const auto &edit) {
-        const std::optional<double> ours = confirmed_.get(edit.first);
-        if (edit.second <= ack || !ours || !confirmed.get(edit.first))
+        if (edit.second <= ack)
             return true;
-        confirmed.store(edit.first, *ours);
+        confirmed.store(edit.first, *confirmed_.get(edit.first));
         return false;
     });
     moved_.clear();
@@ -734,16 +726,16 @@ void MixerClient::sendPending()
                            [&](const Pending &sent) { return sameTarget(sent.request, request); });
     };
     for (; count < pending_.size() && !isSecond(pending_[count].request); ++count)
-        send(pending_[count].request, pending_[count].n);
+        send(pending_[count].request, { pending_[count].n, g_ });
     pending_.erase(pending_.begin(), pending_.begin() + qsizetype(count));
     if (!pending_.empty())
         sendTimer_.start(0);
     socket_.flush(); // last, because it may find the connection lost
 }
 
-void MixerClient::send(const Request &request, qint64 n)
+void MixerClient::send(const Request &request, Numbers numbers)
 {
-    socket_.write(encodeFrame(FrameType::Json, buildRequest(request, n)));
+    socket_.write(encodeFrame(FrameType::Json, buildRequest(request, numbers)));
 }
 
 // Null for a row that does not exist.

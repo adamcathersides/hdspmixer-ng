@@ -69,20 +69,29 @@ int runClient(const QByteArray &path, TimedCard &card)
 
     FrameReader reader;
     int meters = 0;
+    qint64 g = -1; // the layout's number
     const auto drain = [&] {
         char data[65536];
         for (ssize_t n; (n = ::recv(fd, data, sizeof data, MSG_DONTWAIT)) > 0;)
             reader.append(QByteArrayView(data, n));
         while (const auto frame = reader.next())
-            meters += frame->type == quint8(FrameType::Meters);
+            if (frame->type == quint8(FrameType::Meters))
+                ++meters;
+            else if (const auto event = parseEvent(frame->payload);
+                     event && std::holds_alternative<State>(*event))
+                g = std::get<State>(*event).g;
     };
 
     bool ok = writeAll(fd, encodeFrame(FrameType::Json, buildRequest(Hello{}))
                                + encodeFrame(FrameType::Json, buildRequest(SubscribeMeters{ true })));
+    for (int i = 0; ok && g < 0 && i < 1000; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        drain();
+    }
     Clock::time_point next = Clock::now() + std::chrono::milliseconds(200);
     for (int n = 0; ok && n < kSets; ++n) {
         const SetParam set{ { Kind::SendLevel, Row::Input, 0, 0 }, (n + 1) / kUnity };
-        const QByteArray frame = encodeFrame(FrameType::Json, buildRequest(set));
+        const QByteArray frame = encodeFrame(FrameType::Json, buildRequest(set, { .g = g }));
         std::this_thread::sleep_until(next);
         next += std::chrono::milliseconds(1);
         card.sentAt[size_t(n)] = Clock::now().time_since_epoch().count();

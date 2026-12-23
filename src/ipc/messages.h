@@ -21,7 +21,7 @@
 
 namespace hdsp {
 
-inline constexpr int kProtocolVersion = 1;
+inline constexpr int kProtocolVersion = 2;
 // Up to here every integer is exact in JSON.
 inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 
@@ -66,7 +66,7 @@ struct SetCell {
 // a linked partner, in one step and with nothing mirrored. partnerPan is there if
 // the strips were linked then; if that has changed the service leaves both alone.
 // It answers with the values of all strips that this is about.
-// {"t":"restore","row":"input","ch":5,"pair":1,"level":1,"pan":0.2,"partnerPan":0.2,"n":8}
+// {"t":"restore","row":"input","ch":5,"pair":1,"level":1,"pan":0.2,"partnerPan":0.2,"n":8,"g":1}
 struct RestoreSend {
     Row row;
     int ch, pair;
@@ -85,11 +85,20 @@ using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, ChannelName,
 // state messages carry an "ack": the highest number it has processed from that
 // client, or 0. So a value for a control that the client has set in a request with
 // a higher number is out of date, and to be ignored.
+//
+// They must also carry the "g" of the state that they are based on. It counts the
+// layouts: at another sample rate the same path is another channel. A request with
+// another g than the service's present one is acknowledged and otherwise ignored;
+// the state with the new layout is on its way then.
+struct Numbers {
+    qint64 n = 0; // 0 for none
+    qint64 g = 0;
+};
 
-// n is 0 for no number. Values must be finite.
-QByteArray buildRequest(const Request &, qint64 n = 0);
-// Sets n even if the rest of the message is wrong, to 0 if it has no number.
-std::optional<Request> parseRequest(const QByteArray &json, qint64 *n, QString *error);
+// Values must be finite. g is left out of requests that change nothing.
+QByteArray buildRequest(const Request &, Numbers = {});
+// Sets n even if the rest of the message is wrong, to 0 if it has none.
+std::optional<Request> parseRequest(const QByteArray &json, Numbers *, QString *error);
 
 // --- From the service
 
@@ -108,6 +117,7 @@ struct State {
     // them, set the links last.
     std::vector<Change> values;
     QStringList warnings;
+    qint64 g = 0; // differs from the last state's if the layout does; see Numbers
 };
 struct Changed {
     std::vector<Change> changes;

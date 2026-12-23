@@ -50,8 +50,13 @@ QByteArray quoted(QByteArray json)
     return json.replace('\'', '"');
 }
 
-QByteArray jsonFrame(const QByteArray &json)
+// A request that changes something gets the first layout's number, if it has none.
+QByteArray jsonFrame(QByteArray json)
 {
+    static const QByteArray changing[] = { "'set'", "'cell'", "'restore'", "'name'", "'readCard'" };
+    for (const QByteArray &type : changing)
+        if (json.startsWith("{'t':" + type) && !json.contains("'g':"))
+            json.insert(json.lastIndexOf('}'), ",'g':1");
     return encodeFrame(FrameType::Json, quoted(json));
 }
 
@@ -90,7 +95,7 @@ struct TestClient {
     }
     QJsonObject hello()
     {
-        send("{'t':'hello','v':1}");
+        send("{'t':'hello','v':2}");
         return next();
     }
     // Everything the service sent before it answered a message sent now.
@@ -254,25 +259,25 @@ private slots:
     void requestsRoundTrip()
     {
         const QList<QByteArray> requests = {
-            "{'t':'hello','v':1}",
-            "{'p':'/input/1/send/2/level','t':'set','v':0.1}",
-            "{'ch':1,'out':26,'row':'input','t':'cell','v':2}",
-            "{'ch':3,'row':'output','t':'name','v':'Vox'}",
+            "{'t':'hello','v':2}",
+            "{'g':3,'p':'/input/1/send/2/level','t':'set','v':0.1}",
+            "{'ch':1,'g':3,'out':26,'row':'input','t':'cell','v':2}",
+            "{'ch':3,'g':3,'row':'output','t':'name','v':'Vox'}",
             "{'on':true,'t':'meters'}",
-            "{'ch':5,'level':0.7,'pair':13,'pan':0.2,'row':'playback','t':'restore'}",
-            "{'ch':5,'level':0,'n':8,'pair':1,'pan':0.2,'partnerPan':0,'row':'input','t':'restore'}",
-            "{'t':'readCard'}",
-            "{'n':7,'p':'/input/1/mute','t':'set','v':1}",
-            "{'ch':1,'n':9007199254740991,'out':26,'row':'input','t':'cell','v':2}",
-            "{'ch':3,'n':1,'row':'output','t':'name','v':'Vox'}",
-            "{'n':2,'t':'readCard'}",
+            "{'ch':5,'g':3,'level':0.7,'pair':13,'pan':0.2,'row':'playback','t':'restore'}",
+            "{'ch':5,'g':3,'level':0,'n':8,'pair':1,'pan':0.2,'partnerPan':0,'row':'input','t':'restore'}",
+            "{'g':3,'t':'readCard'}",
+            "{'g':3,'n':7,'p':'/input/1/mute','t':'set','v':1}",
+            "{'ch':1,'g':3,'n':9007199254740991,'out':26,'row':'input','t':'cell','v':2}",
+            "{'ch':3,'g':3,'n':1,'row':'output','t':'name','v':'Vox'}",
+            "{'g':3,'n':2,'t':'readCard'}",
         };
         for (const QByteArray &json : requests) {
             QString error;
-            qint64 n = -1;
-            const auto request = parseRequest(quoted(json), &n, &error);
+            Numbers numbers;
+            const auto request = parseRequest(quoted(json), &numbers, &error);
             QVERIFY2(request, qPrintable(error));
-            QCOMPARE(buildRequest(*request, n), quoted(json));
+            QCOMPARE(buildRequest(*request, numbers), quoted(json));
         }
     }
 
@@ -286,35 +291,39 @@ private slots:
         QTest::newRow("type is a number") << QByteArray("{'t':1}");
         QTest::newRow("unknown type") << QByteArray("{'t':'explode'}");
         QTest::newRow("version is text") << QByteArray("{'t':'hello','v':'1'}");
-        QTest::newRow("no value") << QByteArray("{'t':'set','p':'/input/1/mute'}");
-        QTest::newRow("null") << QByteArray("{'t':'set','p':'/input/1/mute','v':null}");
-        QTest::newRow("bool") << QByteArray("{'t':'set','p':'/input/1/mute','v':true}");
-        QTest::newRow("nan") << QByteArray("{'t':'set','p':'/input/1/mute','v':nan}");
-        QTest::newRow("infinite") << QByteArray("{'t':'set','p':'/input/1/mute','v':1e999}");
-        QTest::newRow("bad path") << QByteArray("{'t':'set','p':'/input/0/mute','v':1}");
-        QTest::newRow("channel 0") << QByteArray("{'t':'cell','row':'input','ch':0,'out':1,'v':1}");
-        QTest::newRow("half channel") << QByteArray("{'t':'cell','row':'input','ch':1.5,'out':1,'v':1}");
-        QTest::newRow("huge channel") << QByteArray("{'t':'cell','row':'input','ch':1e30,'out':1,'v':1}");
+        QTest::newRow("no value") << QByteArray("{'t':'set','p':'/input/1/mute','g':1}");
+        QTest::newRow("null") << QByteArray("{'t':'set','p':'/input/1/mute','v':null,'g':1}");
+        QTest::newRow("bool") << QByteArray("{'t':'set','p':'/input/1/mute','v':true,'g':1}");
+        QTest::newRow("nan") << QByteArray("{'t':'set','p':'/input/1/mute','v':nan,'g':1}");
+        QTest::newRow("infinite") << QByteArray("{'t':'set','p':'/input/1/mute','v':1e999,'g':1}");
+        QTest::newRow("bad path") << QByteArray("{'t':'set','p':'/input/0/mute','v':1,'g':1}");
+        QTest::newRow("channel 0") << QByteArray("{'t':'cell','row':'input','ch':0,'out':1,'v':1,'g':1}");
+        QTest::newRow("half channel") << QByteArray("{'t':'cell','row':'input','ch':1.5,'out':1,'v':1,'g':1}");
+        QTest::newRow("huge channel") << QByteArray("{'t':'cell','row':'input','ch':1e30,'out':1,'v':1,'g':1}");
         for (const char *bad : { "'level':1", "'pan':1", "'pair':0,'level':1,'pan':1",
                                  "'level':1e999,'pan':1", "'level':1,'pan':'1'",
                                  "'level':1,'pan':1,'partnerPan':null", "'level':1,'pan':1,'ch':0" })
             QTest::addRow("restore %s", bad)
-                << QByteArray("{'t':'restore','row':'input','ch':1,'pair':1," + QByteArray(bad) + "}");
-        QTest::newRow("bad row") << QByteArray("{'t':'name','row':'bus','ch':1,'v':'x'}");
-        QTest::newRow("name is a number") << QByteArray("{'t':'name','row':'input','ch':1,'v':1}");
-        QTest::newRow("n is text") << QByteArray("{'t':'readCard','n':'1'}");
-        QTest::newRow("n is null") << QByteArray("{'t':'readCard','n':null}");
-        QTest::newRow("n is negative") << QByteArray("{'t':'readCard','n':-1}");
-        QTest::newRow("n is a fraction") << QByteArray("{'t':'readCard','n':1.5}");
-        QTest::newRow("n is huge") << QByteArray("{'t':'readCard','n':1e300}");
+                << QByteArray("{'t':'restore','row':'input','ch':1,'pair':1,'g':1," + QByteArray(bad) + "}");
+        QTest::newRow("bad row") << QByteArray("{'t':'name','row':'bus','ch':1,'v':'x','g':1}");
+        QTest::newRow("name is a number") << QByteArray("{'t':'name','row':'input','ch':1,'v':1,'g':1}");
+        QTest::newRow("n is text") << QByteArray("{'t':'readCard','n':'1','g':1}");
+        QTest::newRow("n is null") << QByteArray("{'t':'readCard','n':null,'g':1}");
+        QTest::newRow("n is negative") << QByteArray("{'t':'readCard','n':-1,'g':1}");
+        QTest::newRow("n is a fraction") << QByteArray("{'t':'readCard','n':1.5,'g':1}");
+        QTest::newRow("n is huge") << QByteArray("{'t':'readCard','n':1e300,'g':1}");
+        QTest::newRow("no g") << QByteArray("{'t':'readCard','n':1}");
+        QTest::newRow("g is text") << QByteArray("{'t':'readCard','g':'1'}");
+        QTest::newRow("g is negative") << QByteArray("{'t':'readCard','g':-1}");
+        QTest::newRow("g is a fraction") << QByteArray("{'t':'readCard','g':1.5}");
         QTest::newRow("on is a number") << QByteArray("{'t':'meters','on':1}");
     }
     void badRequests()
     {
         QFETCH(QByteArray, json);
         QString error;
-        qint64 n = 0;
-        QVERIFY(!parseRequest(quoted(json), &n, &error));
+        Numbers numbers;
+        QVERIFY(!parseRequest(quoted(json), &numbers, &error));
         QVERIFY(!error.isEmpty());
     }
 
@@ -334,7 +343,7 @@ private slots:
             QCOMPARE(buildEvent(*event, ack), quoted(json));
         }
         for (const char *bad : { "", "{'t':'changed','c':[['/input/1/mute']]}",
-                                 "{'t':'changed','c':[['/nowhere',1]]}", "{'t':'state','v':1}" })
+                                 "{'t':'changed','c':[['/nowhere',1]]}", "{'t':'state','v':2}" })
             QVERIFY(!parseEvent(quoted(bad)));
     }
 
@@ -382,8 +391,8 @@ private slots:
         state.card = { std::nullopt, {}, {}, "", false };
         state.warnings = { "No card" };
         const QByteArray json = buildEvent(state);
-        QCOMPARE(json, quoted("{'ack':0,'card':{'name':'','present':false},'layout':{'inputs':[],"
-                              "'outputs':[],'playbacks':[]},'names':{},'t':'state','v':1,"
+        QCOMPARE(json, quoted("{'ack':0,'card':{'name':'','present':false},'g':0,'layout':{'inputs':[],"
+                              "'outputs':[],'playbacks':[]},'names':{},'t':'state','v':2,"
                               "'values':{},'warnings':['No card']}"));
         const auto event = parseEvent(json);
         QVERIFY(event);
@@ -418,7 +427,8 @@ private slots:
         TestClient a(rig.path);
         const QJsonObject state = a.hello();
         QCOMPARE(state["t"].toString(), QString("state"));
-        QCOMPARE(state["v"].toInt(), 1);
+        QCOMPARE(state["v"].toInt(), 2);
+        QCOMPARE(state["g"].toInt(), 1);
         QCOMPARE(QJsonDocument(state["card"].toObject()).toJson(QJsonDocument::Compact),
                  quoted("{'expansion':{'in':false,'out':false},'name':'Simulated HDSP 9652',"
                         "'present':true,'speed':'single','type':'H9652'}"));
@@ -553,6 +563,99 @@ private slots:
         QCOMPARE(rig.value("/input/1/mute"), 1.0);
     }
 
+    // Reading the card's gains replaces values, but no channels.
+    void layoutsAreNumbered()
+    {
+        Rig rig;
+        TestClient a(rig.path);
+        QCOMPARE(a.hello()["g"].toInt(), 1);
+        const auto next = [&] {
+            const QList<QJsonObject> messages = a.pending();
+            return messages.isEmpty() ? -1 : messages.last()["g"].toInt(-1);
+        };
+        a.send("{'t':'readCard'}");
+        QCOMPARE(next(), 1);
+        rig.card.setSpeed(Speed::Double);
+        QCOMPARE(next(), 2);
+        rig.engine.readFromCard();
+        QCOMPARE(next(), 2);
+        rig.card.setSpeed(Speed::Single);
+        QCOMPARE(next(), 3); // not 1 again
+        rig.card.setPresent(false);
+        a.pending();
+        {
+            const QSignalBlocker quiet(rig.card); // as AlsaCard does it
+            rig.card.setSpeed(Speed::Double);
+        }
+        rig.card.setPresent(true);
+        a.pending();
+        QCOMPARE(a.hello()["g"].toInt(), 4);
+        QCOMPARE(TestClient(rig.path).hello()["g"].toInt(), 4);
+    }
+
+    // The same path is another channel at another rate.
+    void requestsForAnEarlierLayoutChangeNothing()
+    {
+        Rig rig;
+        rig.engine.set({ Kind::SendLevel, Row::Input, 3, 0 }, 0.5, 0);
+        TestClient a(rig.path), b(rig.path);
+        a.hello();
+        b.hello();
+        rig.card.setSpeed(Speed::Double);
+        a.pending();
+        b.pending();
+        rig.card.resetWriteCount();
+        const std::vector<Change> before = rig.engine.mixer().all();
+        const char *requests[] = {
+            "{'t':'set','p':'/input/1/send/1/level','v':1,'n':1,'g':1}",
+            "{'t':'cell','row':'input','ch':1,'out':1,'v':1,'n':2,'g':1}",
+            "{'t':'restore','row':'input','ch':1,'pair':1,'level':1,'pan':1,'n':3,'g':1}",
+            "{'t':'name','row':'input','ch':1,'v':'Vox','n':4,'g':1}",
+            "{'t':'readCard','n':5,'g':1}",
+            "{'t':'set','p':'/input/20/mute','v':1,'n':6,'g':1}", // not even an error
+        };
+        for (const char *request : requests)
+            a.send(request);
+        QCOMPARE(a.pending(), {});
+        QCOMPARE(b.pending(), {});
+        QTest::qWait(20);
+        QCOMPARE(rig.card.writeCount(), 0);
+        QCOMPARE(rig.engine.name(Row::Input, 0), QString("ADAT1 1"));
+        const std::vector<Change> after = rig.engine.mixer().all();
+        QVERIFY(std::equal(before.begin(), before.end(), after.begin(), after.end(),
+                           [](const Change &x, const Change &y) {
+                               return x.id == y.id && x.value == y.value;
+                           }));
+        // They are answered all the same.
+        rig.engine.set({ Kind::Mute, Row::Input, 0 }, 1.0, 0);
+        QCOMPARE(a.pending(), { changed("[['/input/1/mute',1]]", 6) });
+
+        a.send("{'t':'set','p':'/input/1/send/1/level','v':1,'n':7,'g':2}");
+        QCOMPARE(a.pending(), {});
+        QCOMPARE(rig.value("/input/1/send/1/level"), 1.0);
+    }
+
+    // Without the layout's number nobody knows what a request is about.
+    void changesNeedTheLayoutsNumber()
+    {
+        Rig rig;
+        TestClient a(rig.path);
+        a.hello();
+        for (const char *request : { "{'t':'set','p':'/input/1/mute','v':1,'n':1}",
+                                     "{'t':'cell','row':'input','ch':1,'out':1,'v':1,'n':2}",
+                                     "{'t':'restore','row':'input','ch':1,'pair':1,'level':1,'pan':1,'n':3}",
+                                     "{'t':'name','row':'input','ch':1,'v':'Vox','n':4}",
+                                     "{'t':'readCard','n':5}" }) {
+            a.socket.write(encodeFrame(FrameType::Json, quoted(request)));
+            const QJsonObject answer = a.next();
+            QCOMPARE(answer["t"].toString(), QString("error"));
+            QVERIFY(answer["m"].toString().contains("\"g\""));
+        }
+        QCOMPARE(rig.value("/input/1/mute"), 0.0);
+        QCOMPARE(rig.engine.name(Row::Input, 0), QString("ADAT1 1"));
+        QCOMPARE(a.hello()["ack"].toInt(), 5);
+    }
+
     void requestBeforeHelloIsAcknowledged()
     {
         Rig rig;
@@ -650,7 +753,7 @@ private slots:
     {
         Rig rig;
         TestClient a(rig.path);
-        for (const char byte : jsonFrame("{'t':'hello','v':1}")
+        for (const char byte : jsonFrame("{'t':'hello','v':2}")
                  + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}")) {
             a.socket.write(&byte, 1);
             a.socket.flush();
@@ -690,8 +793,8 @@ private slots:
     {
         Rig rig;
         TestClient a(rig.path);
-        a.send("{'t':'hello','v':2}");
-        a.send("{'t':'hello','v':1}"); // too late
+        a.send("{'t':'hello','v':3}");
+        a.send("{'t':'hello','v':2}"); // too late
         const QJsonObject answer = a.next();
         QCOMPARE(answer["t"].toString(), QString("error"));
         QCOMPARE(answer["version"].toInt(), kProtocolVersion);
@@ -717,7 +820,7 @@ private slots:
         Rig rig;
         {
             DeafClient a(rig.path);
-            a.write(jsonFrame("{'t':'hello','v':1}")
+            a.write(jsonFrame("{'t':'hello','v':2}")
                     + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}"));
         }
         QTRY_COMPARE(rig.value("/input/1/mute"), 1.0);
@@ -763,7 +866,7 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':1}") + jsonFrame("{'t':'meters','on':true}"));
+        deaf.write(jsonFrame("{'t':'hello','v':2}") + jsonFrame("{'t':'meters','on':true}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 2);
         QLocalSocket *socket = rig.newestSocket();
         for (int i = 0; i < 100 && socket->bytesToWrite() <= 256 * 1024; ++i) {
@@ -796,7 +899,7 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':1}"));
+        deaf.write(jsonFrame("{'t':'hello','v':2}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 2);
         qint64 most = 0;
         for (int i = 0; i < 2000 && rig.server.findChildren<QLocalSocket *>().size() == 2; ++i) {
@@ -815,7 +918,7 @@ private slots:
     {
         Rig rig;
         DeafClient flood(rig.path); // the first to connect is served first
-        flood.write(jsonFrame("{'t':'hello','v':1}"));
+        flood.write(jsonFrame("{'t':'hello','v':2}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
         TestClient b(rig.path);
         b.hello();
@@ -840,7 +943,7 @@ private slots:
     {
         Rig rig;
         DeafClient flood(rig.path);
-        flood.write(jsonFrame("{'t':'hello','v':1}"));
+        flood.write(jsonFrame("{'t':'hello','v':2}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
         TestClient b(rig.path);
         b.hello();
@@ -862,7 +965,7 @@ private slots:
         Rig rig;
         for (int i = 0; i < 20; ++i) {
             DeafClient flood(rig.path);
-            QByteArray data = jsonFrame("{'t':'hello','v':1}");
+            QByteArray data = jsonFrame("{'t':'hello','v':2}");
             for (int n = 0; n < 2000; ++n)
                 data += jsonFrame("{'t':'set','p':'/input/1/mute','v':1.5}"); // each is corrected
             flood.write(data);
@@ -884,7 +987,7 @@ private slots:
         QCOMPARE(state["card"]["speed"].toString(), QString("double"));
         QCOMPARE(state["layout"]["inputs"].toArray().size(), 14);
 
-        a.send("{'t':'readCard'}");
+        a.send("{'t':'readCard','g':2}");
         messages = a.pending();
         QCOMPARE(messages.size(), 1);
         QCOMPARE(messages[0]["t"].toString(), QString("state"));
@@ -937,7 +1040,7 @@ private slots:
         TestClient a(path);
         QCOMPARE(a.hello(),
                  QJsonDocument::fromJson(
-                     quoted("{'t':'state','v':1,'ack':0,'card':{'present':false,'name':''},"
+                     quoted("{'t':'state','v':2,'g':0,'ack':0,'card':{'present':false,'name':''},"
                             "'layout':{'inputs':[],'playbacks':[],'outputs':[]},'names':{},"
                             "'values':{},'warnings':['No card']}"))
                      .object());

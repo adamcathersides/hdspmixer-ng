@@ -16,6 +16,8 @@
 
 #include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace hdsp {
@@ -57,7 +59,7 @@ private:
 
     void process(int id);
     bool processNext(Client &); // false if there is no complete frame
-    void handle(Client &, const Request &, qint64 n);
+    void handle(Client &, const Request &, Numbers);
     void set(Client &, const SetParam &);
     void setCell(Client &, const SetCell &, bool numbered);
     void restoreSend(Client &, const RestoreSend &);
@@ -77,6 +79,9 @@ private:
     QLocalServer server_;
     std::map<int, std::unique_ptr<Client>> clients_; // by origin id
     int lastId_ = 0; // 0 is the engine itself
+    // Counts the layouts that the clients were told; see Numbers.
+    qint64 g_ = 0;
+    std::optional<std::pair<Speed, Expansion>> layout_; // what the last is for
     std::vector<Change> ownChanges_; // what the request being handled changed
     QTimer meterTimer_;
     Meters meters_;

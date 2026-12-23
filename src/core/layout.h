@@ -33,6 +33,7 @@ struct Layout {
 // Analog expansion boards of the 9632. Ignored for other cards.
 struct Expansion {
     bool in = false, out = false;
+    bool operator==(const Expansion &) const = default;
 };
 
 // nullopt if the card lacks that speed.

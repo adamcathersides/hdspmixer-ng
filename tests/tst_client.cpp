@@ -92,7 +92,7 @@ struct Rig {
 struct Script {
     struct Received {
         Request request;
-        qint64 n;
+        Numbers numbers;
     };
 
     QTemporaryDir dir;
@@ -102,7 +102,9 @@ struct Script {
     FrameReader reader;
     Speed speed = Speed::Single;
     Mixer mixer{ *layoutFor(CardType::H9652, speed) };
+    qint64 g = 1; // the layout's number
     QList<Received> received; // all but hello
+    int hellos = 0;
 
     Script()
     {
@@ -117,20 +119,28 @@ struct Script {
     {
         reader.append(socket->readAll());
         while (const auto frame = reader.next()) {
-            qint64 n = 0;
+            Numbers numbers;
             QString error;
-            const auto request = parseRequest(frame->payload, &n, &error);
+            const auto request = parseRequest(frame->payload, &numbers, &error);
             QVERIFY2(request, qPrintable(error));
-            if (std::holds_alternative<Hello>(*request))
+            if (std::holds_alternative<Hello>(*request)) {
+                ++hellos;
                 send(state());
-            else
-                received.append({ *request, n });
+            } else {
+                received.append({ *request, numbers });
+            }
         }
     }
     State state() const
     {
         return { { CardType::H9652, speed, {}, "Card", true },
-                 mixer.layout(), {}, mixer.all(), {} };
+                 mixer.layout(), {}, mixer.all(), {}, g };
+    }
+    void changeSpeed(Speed to)
+    {
+        speed = to;
+        mixer = Mixer(*layoutFor(CardType::H9652, speed));
+        ++g;
     }
     void send(const Event &event, qint64 ack = 0)
     {
@@ -444,12 +454,12 @@ private slots:
         QCOMPARE(script.sets(), QStringList({ kLevel5 + "=1", kLevel1 + "=0.5", kPan1 + "=1" }));
         QCOMPARE(std::get<SetCell>(script.received[3].request).gain, 1.0);
         for (int i = 0; i < 4; ++i)
-            QCOMPARE(script.received[i].n, i + 1);
+            QCOMPARE(script.received[i].numbers.n, i + 1);
         QTest::qWait(20);
         QCOMPARE(script.received.size(), 4);
         client.set(kLevel1, 0.1);
         QTRY_COMPARE(script.received.size(), 5);
-        QCOMPARE(script.received[4].n, 5);
+        QCOMPARE(script.received[4].numbers.n, 5);
     }
 
     void orderIsKeptWhereItMatters_data()
@@ -1044,7 +1054,7 @@ private slots:
                                  Request(SetCell{}).index(), Request(SetParam{}).index() };
         for (int i = 0; i < 4; ++i) {
             QCOMPARE(script.received[i].request.index(), kinds[i]);
-            QCOMPARE(script.received[i].n, i + 1);
+            QCOMPARE(script.received[i].numbers.n, i + 1);
         }
         QCOMPARE(std::get<SetCell>(script.received[0].request).gain, 0.3);
     }
@@ -1119,13 +1129,27 @@ private slots:
                                    "/output/%1/link",        "/input/%1/link" };
         const QString names[] = { "", "A", "B", " c " };
         QVariant saved[2]; // by each client
+        // The two rates' output levels differ, so one can tell whether an edit has
+        // landed at the other rate. Nothing else than an edit sets them to these.
+        int strays = 0;
+        connect(rig.engine.get(), &Engine::changed, this, [&](const std::vector<Change> &changes) {
+            const bool twice = rig.engine->speed() == Speed::Double;
+            for (const Change &change : changes)
+                if (change.id.kind == Kind::OutputLevel && change.value != 1.0)
+                    strays += (change.value == 0.1) != twice;
+        });
+        int speedChanges = 0;
+        connect(&rig.card, &CardBackend::speedChanged, this, [&] { ++speedChanges; });
         for (int i = 0; i < 1500; ++i) {
             MixerClient &client = random.bounded(2) ? a : b;
             const int ch = random.bounded(2); // one pair, to have many conflicts
             const double value = random.bounded(5) / 4.0;
-            const QString path = QString(controls[random.bounded(8)]).arg(ch + 1);
+            const int control = random.bounded(8);
+            const QString path = QString(controls[control]).arg(ch + 1);
             const int action = random.bounded(46);
-            if (action < 26)
+            if (action < 26 && control == 5)
+                client.set(path, client.inputs()->rowCount() == 14 ? 0.1 : 0.2);
+            else if (action < 26)
                 client.set(path, value);
             else if (action < 32)
                 client.setCell(kInput, ch, random.bounded(2), value * 2);
@@ -1137,7 +1161,7 @@ private slots:
                 client.rename(kInput, ch, names[random.bounded(4)]);
             else if (action == 38 && random.bounded(5) == 0)
                 client.readFromCard();
-            else if (action == 39 && random.bounded(5) == 0)
+            else if (action == 39) // with edits of both under way, or not sent yet
                 rig.card.setSpeed(random.bounded(2) ? Speed::Single : Speed::Double);
             else if (action >= 40 && action < 42)
                 saved[&client == &b] = client.savedSend(kInput, ch, 0);
@@ -1155,6 +1179,8 @@ private slots:
         QTest::qWait(50); // they still have to when everything has arrived
         QVERIFY(sameValues(a.mixer(), rig.engine->mixer()));
         QVERIFY(sameValues(b.mixer(), rig.engine->mixer()));
+        QCOMPARE(strays, 0);
+        QVERIFY(speedChanges > 5);
         for (int ch : { 0, 1 }) {
             const QString name = rig.engine->name(Row::Input, ch);
             QCOMPARE(role(a.inputs(), ch, StripModel::NameRole).toString(), name);
@@ -1296,8 +1322,7 @@ private slots:
                 client.rename(0, 0, "Vox");
             }
         });
-        script.speed = Speed::Double;
-        script.mixer = Mixer(*layoutFor(CardType::H9652, Speed::Double));
+        script.changeSpeed(Speed::Double);
         script.send(Status{ true, Speed::Double, { "edit now" } });
         script.send(script.state());
         QTRY_COMPARE(client.inputs()->rowCount(), 14);
@@ -1309,27 +1334,90 @@ private slots:
         QTRY_COMPARE(script.received.size(), 1);
     }
 
-    // The client drops an edit of a control for which another is under way. The
-    // service takes that one as it is, and so has nothing to say about it.
-    void droppedEditDoesNotHideTheOneBefore()
+    // The service ignores what was meant for the layout before, so the client
+    // forgets all of that and shows the new state as it is. What the service says
+    // from then on counts, although it has not answered the old edits yet.
+    void nothingIsLeftOfTheLayoutBefore()
     {
         Script script;
+        script.mixer.set(id(kLink1), 1);
+        MixerClient client(script.path);
+        CONNECT(client);
+        client.beginEdit(kLevel1);
+        client.set(kLevel1, 0.5); // 1; moves the partner as well
+        client.rename(0, 0, "Vox"); // 2
+        QTRY_COMPARE(script.received.size(), 2);
+        connect(&client, &MixerClient::warningsChanged, &client, [&] {
+            if (client.warnings() == QStringList("edit now")) {
+                client.set(kLevel1, 0.7); // 3
+                client.rename(0, 1, "Lost"); // 4
+            }
+        });
+        script.changeSpeed(Speed::Double);
+        script.mixer.set(id(kLink1), 1);
+        script.send(Status{ true, Speed::Double, { "edit now" } });
+        script.send(script.state(), 0);
+        QTRY_COMPARE(client.inputs()->rowCount(), 14);
+        const auto name = [&](int ch) {
+            return role(client.inputs(), ch, StripModel::NameRole).toString();
+        };
+        QVERIFY(sameValues(client.mixer(), script.mixer));
+        QCOMPARE(name(0), QString("ADAT1 1"));
+        QCOMPARE(name(1), QString("ADAT1 2"));
+
+        script.change(client, { { kLevel1, 0.2 }, { kLevel2, 0.3 } }, 0);
+        script.deliver(client, ChannelName{ Row::Input, 0, "Theirs" }, 0);
+        QCOMPARE(level(client, 0), 0.2);
+        QCOMPARE(level(client, 1), 0.3);
+        QCOMPARE(name(0), QString("Theirs"));
+        QCOMPARE(script.received.size(), 2);
+        QCOMPARE(script.hellos, 1);
+
+        // Numbers go on, or the service's answers to the old edits would count.
+        client.set(kLevel1, 0.4);
+        QTRY_COMPARE(script.received.size(), 3);
+        QCOMPARE(script.received.last().numbers.n, 5);
+        QCOMPARE(script.received.last().numbers.g, script.g);
+        script.change(client, { { kLevel1, 0.9 } }, 4);
+        QCOMPARE(level(client, 0), 0.4);
+    }
+
+    void changesCarryTheLayoutsNumber()
+    {
+        Script script;
+        script.g = 7;
         MixerClient client(script.path);
         CONNECT(client);
         client.set(kLevel1, 0.5);
-        QTRY_COMPARE(script.received.size(), 1);
-        connect(&client, &MixerClient::warningsChanged, &client, [&] {
-            if (client.warnings() == QStringList("edit now"))
-                client.set(kLevel1, 0.7);
-        });
-        script.speed = Speed::Double;
-        script.mixer = Mixer(*layoutFor(CardType::H9652, Speed::Double));
-        script.send(Status{ true, Speed::Double, { "edit now" } });
-        script.send(script.state(), 0);
-        script.mixer.set(id(kLevel1), 0.5); // now it handles the first edit
+        client.setCell(kInput, 3, 0, 0.5);
+        client.restoreSend(client.savedSend(kInput, 5, 0));
+        client.rename(kInput, 0, "Vox");
+        client.readFromCard();
+        QTRY_COMPARE(script.received.size(), 5);
+        for (const Script::Received &r : script.received)
+            QCOMPARE(r.numbers.g, 7);
+    }
+
+    // Edits that are under way when the rate changes must not land on the channels
+    // that have those paths then.
+    void editsStayWithTheirLayout()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        rig.card.setSpeed(Speed::Double);
         QTRY_COMPARE(client.inputs()->rowCount(), 14);
-        QTRY_COMPARE(level(client, 0), 0.5);
-        QCOMPARE(script.received.size(), 1);
+        rig.card.setSpeed(Speed::Single);
+        QTRY_COMPARE(client.inputs()->rowCount(), 26);
+        const double before = rig.value(kLevel1);
+        client.set(kLevel1, 1.5);
+        client.rename(0, 4, "Fifth"); // at double speed, that is another port's first
+        QTimer::singleShot(0, &rig.card, [&] { rig.card.setSpeed(Speed::Double); });
+        QTRY_COMPARE(client.inputs()->rowCount(), 14);
+        QTest::qWait(50);
+        QCOMPARE(rig.value(kLevel1), before);
+        QCOMPARE(rig.engine->name(Row::Input, 4), QString("ADAT2 1"));
+        QVERIFY(sameValues(client.mixer(), rig.engine->mixer()));
     }
 
     // --- Names

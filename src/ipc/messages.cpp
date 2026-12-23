@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -184,6 +185,7 @@ QJsonObject toJson(const State &state)
 
     return { { "t", "state" },
              { "v", kProtocolVersion },
+             { "g", state.g },
              { "card", cardJson },
              { "layout", layout },
              { "names", names },
@@ -205,7 +207,8 @@ std::optional<State> toState(const QJsonObject &json)
 {
     const QJsonValue card = json["card"];
     const auto warnings = toStrings(json["warnings"]);
-    if (toInt(json["v"]) != kProtocolVersion || !warnings || !card["name"].isString()
+    const auto g = toCounter(json["g"]);
+    if (toInt(json["v"]) != kProtocolVersion || !g || !json.contains("g") || !warnings || !card["name"].isString()
         || !card["present"].isBool() || !json["names"].isObject() || !json["values"].isObject())
         return std::nullopt;
 
@@ -213,6 +216,7 @@ std::optional<State> toState(const QJsonObject &json)
     state.card.name = card["name"].toString();
     state.card.present = card["present"].toBool();
     state.warnings = *warnings;
+    state.g = *g;
 
     if (!card["type"].isUndefined()) {
         const QJsonValue expansion = card["expansion"];
@@ -304,7 +308,7 @@ QString cleanName(QString name, int maxLength)
         .trimmed();
 }
 
-QByteArray buildRequest(const Request &request, qint64 n)
+QByteArray buildRequest(const Request &request, Numbers numbers)
 {
     QJsonObject json = std::visit(
         Overloaded{
@@ -339,14 +343,16 @@ QByteArray buildRequest(const Request &request, qint64 n)
             [](const ReadCard &) { return QJsonObject{ { "t", "readCard" } }; },
         },
         request);
-    if (n > 0)
-        json["n"] = n;
+    if (numbers.n > 0)
+        json["n"] = numbers.n;
+    if (!std::holds_alternative<Hello>(request) && !std::holds_alternative<SubscribeMeters>(request))
+        json["g"] = numbers.g;
     return compact(json);
 }
 
-std::optional<Request> parseRequest(const QByteArray &data, qint64 *n, QString *error)
+std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QString *error)
 {
-    *n = 0;
+    *numbers = {};
     const auto fail = [&](const QString &text) {
         *error = text;
         return std::nullopt;
@@ -361,7 +367,19 @@ std::optional<Request> parseRequest(const QByteArray &data, qint64 *n, QString *
     const std::optional<qint64> counter = toCounter(json["n"]);
     if (!counter)
         return fail(QStringLiteral("The message's \"n\" is not a whole number from 0 up."));
-    *n = *counter;
+    numbers->n = *counter;
+
+    static constexpr QLatin1String changing[] = {
+        QLatin1String("set"), QLatin1String("cell"), QLatin1String("restore"),
+        QLatin1String("name"), QLatin1String("readCard"),
+    };
+    if (std::find(std::begin(changing), std::end(changing), type) != std::end(changing)) {
+        const std::optional<qint64> g = toCounter(json["g"]);
+        if (!g || !json.contains("g"))
+            return fail(QStringLiteral("The message's \"g\" is missing or not a whole number from "
+                                       "0 up. It is that of the state."));
+        numbers->g = *g;
+    }
 
     if (type == QLatin1String("hello")) {
         if (const auto version = toInt(json["v"]))

@@ -174,7 +174,7 @@ private:
     qint64 enqueue(Request);
     bool orderMatters(const Request &, const Request &) const;
     void sendPending();
-    void send(const Request &, qint64 n = 0);
+    void send(const Request &, Numbers = {});
 
     StripModel *model(int row);
     const StripModel *model(int row) const;
@@ -214,6 +214,7 @@ private:
 
     std::deque<Pending> pending_;
     qint64 lastNumber_ = 0;
+    qint64 g_ = 0; // the layout's number, as the service counts
 
     StripModel inputs_{ Row::Input };
     StripModel playbacks_{ Row::Playback };

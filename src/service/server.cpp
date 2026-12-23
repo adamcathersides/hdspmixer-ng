@@ -138,6 +138,10 @@ void Server::setEngine(Engine &engine, CardBackend &card)
     engine_ = &engine;
     card_ = &card;
     const auto sendState = [this] {
+        const std::pair layout(engine_->speed(), engine_->expansion());
+        if (layout_ != layout)
+            ++g_;
+        layout_ = layout;
         broadcast(state());
         updateMeterTimer();
     };
@@ -226,22 +230,22 @@ bool Server::processNext(Client &client)
 
     QString error;
     std::optional<Request> request;
-    qint64 n = 0;
+    Numbers numbers;
     if (frame->type == quint8(FrameType::Json))
-        request = parseRequest(frame->payload, &n, &error);
+        request = parseRequest(frame->payload, &numbers, &error);
     else
         error = QStringLiteral("Unknown frame type %1.").arg(frame->type);
 
     // Before the changes it makes are sent. A refused request is processed too.
-    client.ack = std::max(client.ack, n);
+    client.ack = std::max(client.ack, numbers.n);
     if (request)
-        handle(client, *request, n);
+        handle(client, *request, numbers);
     else
         send(client, Error{ error });
     return true;
 }
 
-void Server::handle(Client &client, const Request &request, qint64 n)
+void Server::handle(Client &client, const Request &request, Numbers numbers)
 {
     if (const Hello *hello = std::get_if<Hello>(&request)) {
         if (hello->version != kProtocolVersion) {
@@ -268,6 +272,10 @@ void Server::handle(Client &client, const Request &request, qint64 n)
         send(client, Error{ noCardReason_ });
         return;
     }
+    // Meant for the channels of another layout. The client has the new state by
+    // now, or will find it next.
+    if (numbers.g != g_)
+        return;
 
     std::visit(
         [&](const auto &message) {
@@ -275,7 +283,7 @@ void Server::handle(Client &client, const Request &request, qint64 n)
             if constexpr (std::is_same_v<T, SetParam>) {
                 set(client, message);
             } else if constexpr (std::is_same_v<T, SetCell>) {
-                setCell(client, message, n > 0);
+                setCell(client, message, numbers.n > 0);
             } else if constexpr (std::is_same_v<T, RestoreSend>) {
                 restoreSend(client, message);
             } else if constexpr (std::is_same_v<T, ChannelName>) {
@@ -457,12 +465,12 @@ void Server::refuse(Client &client, const QString &reason, std::optional<int> ve
 State Server::state() const
 {
     if (!engine_)
-        return { { std::nullopt, {}, {}, {}, false }, {}, {}, {}, { noCardReason_ } };
+        return { { std::nullopt, {}, {}, {}, false }, {}, {}, {}, { noCardReason_ }, g_ };
 
     const Layout &layout = engine_->mixer().layout();
     State state{ { card_->type(), engine_->speed(), engine_->expansion(), card_->displayName(),
                    engine_->cardPresent() },
-                 layout, {}, engine_->mixer().all(), engine_->warnings() };
+                 layout, {}, engine_->mixer().all(), engine_->warnings(), g_ };
     const auto addNames = [&](Row row, const std::vector<Channel> &channels) {
         for (int ch = 0; ch < int(channels.size()); ++ch)
             if (const QString name = engine_->name(row, ch);
