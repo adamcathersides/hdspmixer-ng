@@ -4,6 +4,7 @@
 // QT_QPA_PLATFORM. It draws with the graphics card, through OpenGL.
 #include "../tests/ui_rig.h"
 
+#include "app/look.h"
 #include "app/matrix_item.h"
 
 #include <QCommandLineParser>
@@ -90,14 +91,16 @@ void mouse(QQuickWindow &window, QEvent::Type type, QPointF at, Qt::MouseButtons
 }
 
 // Every meter gets a signal that never rests.
-void driveMeters(MeterStore &store, double seconds)
+void driveMeters(MixerClient &client, double seconds)
 {
-    std::vector<float> peak(78), rms(78);
-    for (int i = 0; i < 78; ++i) {
-        peak[i] = float(0.05 + 0.4 * (1 + std::sin(seconds * (5 + i * 0.13) + i)));
+    const size_t count = size_t(client.inputs()->rowCount() + client.playbacks()->rowCount()
+                                + client.outputs()->rowCount());
+    std::vector<float> peak(count), rms(count);
+    for (size_t i = 0; i < count; ++i) {
+        peak[i] = float(0.05 + 0.4 * (1 + std::sin(seconds * (5 + double(i) * 0.13) + double(i))));
         rms[i] = 0.6f * peak[i];
     }
-    store.acceptFrame(encodeMeters(peak, rms, std::vector<uint8_t>(78)));
+    client.meters()->acceptFrame(encodeMeters(peak, rms, std::vector<uint8_t>(count)));
 }
 
 double percentile(std::vector<double> values, double part)
@@ -165,22 +168,23 @@ void measure(QQuickWindow &window, int seconds, const char *what, const char *ac
 }
 
 // The matrix with a level in every cell.
-void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
+void benchMatrix(QQuickWindow &window, MixerClient &client, int seconds)
 {
-    MixerClient &client = rig.client();
     auto *const view = findItem(window.contentItem(), QStringLiteral("matrix"));
     auto *const matrix = view ? view->findChild<MatrixItem *>() : nullptr;
     if (!matrix)
         qFatal("There is no matrix.");
-    // Everything changes at once when the client takes a new state from the card.
-    const int sources = matrix->rows(), outs = matrix->columns();
-    const auto fill = [&](int level) {
+    // Everything changes at once when a snapshot is recalled.
+    const int sources = matrix->rows(), outs = matrix->columns(), inputs = matrix->inputRows();
+    for (const int slot : { 0, 1 }) {
         for (int source = 0; source < sources; ++source)
             for (int out = 0; out < outs; ++out)
-                rig.card().writeGain(source, out, level + 40 * source + 7 * out);
-        client.readFromCard();
-    };
-    fill(6000);
+                client.setCell(source < inputs ? 0 : 1, source < inputs ? source : source - inputs, out,
+                               (6000.0 * (slot + 1) + 40 * source + 7 * out) / 32768);
+        client.storeSnapshot(slot);
+    }
+    while (!client.snapshots()->data(client.snapshots()->index(1), SnapshotModel::FilledRole).toBool())
+        wait(20);
     wait(300);
     const int before = matrix->writtenCells();
     int fills = 0;
@@ -194,7 +198,7 @@ void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
     });
     std::printf("%d x %d cells\n", sources, outs);
     measure(window, seconds, "Matrix, all levels new every 100 ms:", "  asking for them", 100,
-            [&](double) { fill(++fills % 2 ? 12000 : 6000); });
+            [&](double) { client.recallSnapshot(fills++ % 2); });
     QObject::disconnect(timing);
     report("  preparing the cells", polish);
     std::printf("  cells written in %d updates: %d\n", fills, matrix->writtenCells() - before);
@@ -250,7 +254,7 @@ void bench(QQuickWindow &window, MixerClient &client, int seconds)
         QObject::connect(&meters, &QTimer::timeout, [&] {
             QElapsedTimer t;
             t.start();
-            driveMeters(*client.meters(), double(clock.nsecsElapsed()) * 1e-9);
+            driveMeters(client, double(clock.nsecsElapsed()) * 1e-9);
             add(gui, t);
         });
         meters.start(16);
@@ -303,19 +307,37 @@ int main(int argc, char *argv[])
     parser.addOption({ "mix", "Selected mix, from 1.", "n", "1" });
     parser.addOption({ "double", "Double speed: 14 channels." });
     parser.addOption({ "solo", "Solo a channel." });
+    parser.addOption({ "masters-off", "Without the effect of mutes and solos." });
     parser.addOption({ "matrix", "Show the matrix instead of the mixer." });
     parser.addOption({ "madi", "A card with 64 channels of each kind." });
     parser.addOption({ "limited", "Click a cell of the matrix whose pair has not enough room." });
     parser.addOption({ "starting", "While the service is being started." });
     parser.addOption({ "failed", "After it could not be started." });
     parser.addOption({ "warning", "With the warning about the old hdspmixer." });
-    parser.addOption({ "read", "Click \"Read from card\"." });
+    parser.addOption({ "roles", "With Main, speaker B, two pairs of phones and a talkback mic." });
+    parser.addOption({ "no-phones", "Without the phones of --roles." });
+    parser.addOption({ "monitor", "What is on, with --roles: any of dim, mono, speakerB, talk.", "list" });
+    parser.addOption({ "folded", "With the control panel folded." });
+    parser.addOption({ "menu", "Right-click a strip or a snapshot, e.g. output/3 or snapshot/2.", "strip" });
+    parser.addOption({ "snapshots", "With some snapshots, one of them edited." });
+    parser.addOption({ "ask", "Ask before a snapshot is cleared, with --snapshots.", "slot" });
+    parser.addOption({ "groups", "With some groups, the first of them shown." });
     parser.addOption({ "software", "As without a graphics driver." });
+    parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
+    parser.addOption({ "settings", "Show the settings page." });
+    parser.addOption({ "login", "With the question about starting at login: ask, fail, or on without it.", "what" });
+    parser.addOption({ "over", "With over lights." });
+    parser.addOption({ "still", "Meters that stand still, for pictures to compare." });
+    parser.addOption({ "fold", "Fold a row, from 1. May be repeated.", "n" });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
     parser.process(app);
 
     UiRig rig;
+    const QString login = parser.value("login");
+    if (!login.isEmpty())
+        rig.putSystemd(login == "on" ? "enabled" : "disabled",
+                       login == "fail" ? "[ $2 = enable ] && echo 'Access denied' >&2 && exit 1" : "");
     const bool noService = parser.isSet("starting") || parser.isSet("failed");
     if (noService) {
         rig.putProgram(parser.isSet("failed")
@@ -335,6 +357,12 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty())
         return 1;
     auto &window = *qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    auto *const look = engine.singletonInstance<Look *>("Hdspmixer", "Look");
+    for (const QString &setting : parser.values("look")) {
+        const QByteArray name = setting.section('=', 0, 0).toLatin1();
+        if (!look->setProperty(name, setting.section('=', 1)))
+            qFatal("Look has no %s.", name.constData());
+    }
     const QStringList size = parser.value("size").split('x');
     window.resize(size.value(0).toInt(), size.value(1).toInt());
     while (!client.connected() && !noService)
@@ -345,18 +373,98 @@ int main(int argc, char *argv[])
     client.setSelectedPair(parser.value("mix").toInt() - 1);
     if (parser.isSet("solo"))
         client.set(QStringLiteral("/input/1/solo"), 1);
+    if (parser.isSet("masters-off"))
+        for (const char *master : { "/master/mute", "/master/solo" })
+            client.set(QString::fromLatin1(master), 0);
     if (parser.isSet("matrix"))
         window.setProperty("matrixShown", true);
     if (parser.isSet("link"))
         for (const char *link : { "/output/1/link", "/input/3/link", "/playback/3/link" })
             client.set(QString::fromLatin1(link), 1);
-    wait(noService ? 400 : 1500);
-    if (parser.isSet("read")) {
-        QQuickItem *const button = findItem(window.contentItem(), QStringLiteral("readCard"));
-        const QPointF at = button->mapToScene({ button->width() / 2, button->height() / 2 });
-        mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
-        mouse(window, QEvent::MouseButtonRelease, at);
+    if (parser.isSet("over"))
+        for (int ch : { 3, 5 })
+            client.set(path("playback", ch, QStringLiteral("send/1/level")), 2);
+    // The offscreen screen is small, so the panel starts folded in any case.
+    findItem(window.contentItem(), QStringLiteral("panel"))->setProperty("expanded", !parser.isSet("folded"));
+    if (parser.isSet("roles")) {
+        const char *const roles[] = { "main", "speakerB", "phones1", "phones2" };
+        for (int pair = 0; pair < (parser.isSet("no-phones") ? 2 : 4); ++pair)
+            client.setRole(pair, QString::fromLatin1(roles[pair]));
+        client.setTalkInput(1);
+        while (client.talkInput() < 0)
+            wait(10);
+        for (const QString &what : parser.value("monitor").split(u',', Qt::SkipEmptyParts))
+            client.set(what == QLatin1String("talk") ? QStringLiteral("/talkback/on") : "/master/" + what, 1);
+    }
+    if (parser.isSet("groups")) {
+        for (int ch : { 5, 6, 7 })
+            client.setGroupMember(QStringLiteral("fader"), 0, 0, ch, true);
+        client.setGroupMember(QStringLiteral("fader"), 0, 2, 4, true);
+        client.setGroupMember(QStringLiteral("fader"), 1, 1, 2, true);
+        client.setGroupMember(QStringLiteral("mute"), 0, 0, 2, true);
+        client.setGroupMember(QStringLiteral("solo"), 2, 0, 8, true);
+        client.set(QStringLiteral("/group/fader/2"), 0);
+        findItem(window.contentItem(), QStringLiteral("faderGroup1"))->forceActiveFocus(Qt::TabFocusReason);
+    }
+    if (parser.isSet("snapshots")) {
+        const QStringList names{ "Tracking", "Overdubs with click and cue", "Mixdown", "",
+                                 "Podcast, two people and a remote guest on the phone" };
+        for (int slot = 0; slot < names.size(); ++slot) {
+            client.storeSnapshot(slot);
+            client.renameSnapshot(slot, names[slot]);
+        }
+        client.renameSnapshot(6, QStringLiteral("Live stream"));
+        client.recallSnapshot(1);
         wait(200);
+        client.set(QStringLiteral("/input/6/mute"), 1);
+    }
+    wait(noService ? 400 : parser.isSet("over") ? 5000 : 1500);
+    if (parser.isSet("still")) {
+        client.setMetersWanted(false);
+        wait(200); // for the last ones from the service
+        client.meters()->clearHeld();
+        driveMeters(client, 1);
+        wait(4500); // until all that is held has fallen
+    }
+    if (parser.isSet("settings"))
+        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
+    for (const QString &row : parser.values("fold"))
+        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("mixer")), "toggleRow",
+                                  Q_ARG(int, row.toInt() - 1));
+    if (login == "fail")
+        LoginStart::instance->answer(true);
+    if (parser.isSet("settings") || parser.isSet("fold") || login == "fail")
+        wait(400);
+    if (parser.isSet("ask")) {
+        QMetaObject::invokeMethod(findItem(window.contentItem(), "snapshot" + parser.value("ask")), "ask",
+                                  Q_ARG(QString, QStringLiteral("clear")));
+        wait(300);
+    }
+    if (parser.isSet("menu")) {
+        const QStringList at = parser.value("menu").split(u'/');
+        const int channel = at.value(1).toInt() - 1;
+        QQuickItem *const row = findItem(window.contentItem(), at.value(0) + 's');
+        const std::function<QQuickItem *(QQuickItem *)> find = [&](QQuickItem *in) -> QQuickItem * {
+            if (in->property("joined").isValid() && in->property("index") == channel / 2)
+                return in;
+            for (QQuickItem *child : in->childItems())
+                if (QQuickItem *found = find(child))
+                    return found;
+            return nullptr;
+        };
+        const bool strip = at.value(0) != QLatin1String("snapshot");
+        QQuickItem *const target = strip ? row ? find(row) : nullptr
+                                         : findItem(window.contentItem(), at.value(0) + at.value(1));
+        if (!target)
+            qFatal("There is no such strip or snapshot.");
+        const QPointF where = target->mapToScene(strip ? QPointF(target->width() * (channel % 2 ? 0.75 : 0.25), 60)
+                                                       : QPointF(60, 10));
+        for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease }) {
+            QMouseEvent event(type, where, where, Qt::RightButton,
+                              type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window, &event);
+        }
+        wait(300);
     }
     if (parser.isSet("limited")) {
         client.setCell(0, 3, 0, 1.6);
@@ -372,7 +480,7 @@ int main(int argc, char *argv[])
     std::printf("%d x %d, graphics API %d, device pixel ratio %g\n", window.width(), window.height(),
                 int(api), window.effectiveDevicePixelRatio());
     if (parser.isSet("bench") && parser.isSet("matrix"))
-        benchMatrix(window, rig, parser.value("bench").toInt());
+        benchMatrix(window, client, parser.value("bench").toInt());
     else if (parser.isSet("bench"))
         bench(window, client, parser.value("bench").toInt());
     for (const QString &file : parser.positionalArguments())

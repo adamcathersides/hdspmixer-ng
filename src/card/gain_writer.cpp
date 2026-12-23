@@ -48,6 +48,18 @@ void GainWriter::tie(int src, int dst1, int dst2)
     tied_[second - known_.data()] = dst1;
 }
 
+bool GainWriter::isTied(int src, int dst) const
+{
+    const int *value = known(src, dst);
+    return value && tied_[value - known_.data()] != kNone;
+}
+
+void GainWriter::forget(int src, int dst)
+{
+    if (int *value = known(src, dst))
+        *value = kUnknown;
+}
+
 int GainWriter::flush(const std::vector<GainWrite> &wanted)
 {
     for (const GainWrite &g : wanted) {

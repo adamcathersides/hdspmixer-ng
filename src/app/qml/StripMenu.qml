@@ -5,64 +5,115 @@ import QtQuick.Templates as T
 
 // What a right-click on a strip offers. It remembers the channel, not the strip,
 // which may show another one later. MixerView closes it when strips move.
-T.Menu {
+PopupMenu {
     id: root
 
     property int row
     property int channel
     property string levelPath
+    property bool stereo // a linked pair, of which channel is the first
+    readonly property bool output: row === 2
+    readonly property int pair: channel >> 1
+    readonly property string role: Mixer.mainPair === pair ? "main" : Mixer.speakerBPair === pair ? "speakerB"
+        : Mixer.phonesPairs.includes(pair) ? "phones" + (Mixer.phonesPairs.indexOf(pair) + 1) : "none"
+    readonly property bool talks: Mixer.talkInput >= 0 && (Mixer.talkInput === channel || stereo && Mixer.talkInput === channel + 1)
     signal renameRequested(int row, int channel)
-    signal used(Item entry, real x, real y) // where it was clicked
 
     function openFor(strip: Strip, x: real, y: real) {
         row = strip.row;
         channel = strip.strip.channel;
         levelPath = strip.levelPath;
+        stereo = strip.stereo;
         popup(strip, x, y);
     }
 
-    component Entry: T.MenuItem {
-        id: entry
-        implicitWidth: 170
-        implicitHeight: 32
-        onTriggered: root.used(entry, pressX, pressY)
-        background: Rectangle {
-            radius: 4
-            color: entry.highlighted ? "#525a63" : "transparent"
-        }
-        contentItem: Label {
-            leftPadding: 11
-            verticalAlignment: Text.AlignVCenter
-            text: entry.text
-        }
+    StripData {
+        id: first
+        model: [Mixer.inputs, Mixer.playbacks, Mixer.outputs][root.row]
+        channel: root.channel
+    }
+    StripData {
+        id: second
+        model: first.model
+        channel: root.stereo ? root.channel + 1 : -1
+    }
+    component Groups: GroupEntry {
+        required property string kind // see MixerClient::setGroupMember
+        onGroupToggled: (group, member) => Mixer.setGroupMember(kind, group, root.row, root.channel, member)
+    }
+    component RoleEntry: MenuEntry {
+        required property string use // see MixerClient::setRole
+        offered: root.output
+        marks: true
+        chosen: root.role === use
+        onTriggered: Mixer.setRole(root.pair, use)
     }
 
-    // The click that closes it does nothing else.
-    modal: true
-    dim: false
-    margins: 4
-    padding: 5
-    implicitWidth: contentWidth + 2 * padding
-    implicitHeight: contentHeight + 2 * padding
-    contentWidth: 170
-    background: Rectangle {
-        color: Theme.popup
-        border.color: "#555d66"
-        radius: 7
-    }
-    contentItem: ListView {
-        implicitHeight: contentHeight
-        model: root.contentModel
-        currentIndex: root.currentIndex
-        interactive: false
-    }
+    contentWidth: 226
 
-    Entry {
+    MenuEntry {
         text: qsTr("Reset to 0 dB")
         onTriggered: Mixer.set(root.levelPath, 1)
     }
-    Entry {
+    MenuEntry {
         text: qsTr("Rename")
         onTriggered: root.renameRequested(root.row, root.channel)
+    }
+    Groups {
+        kind: "fader"
+        text: qsTr("Fader group")
+        members: first.faderGroups | second.faderGroups
+    }
+    Groups {
+        kind: "mute"
+        text: qsTr("Mute group")
+        offered: !root.output
+        members: first.muteGroups | second.muteGroups
+    }
+    Groups {
+        kind: "solo"
+        text: qsTr("Solo group")
+        offered: !root.output
+        members: first.soloGroups | second.soloGroups
+    }
+    T.MenuSeparator {
+        objectName: "useAs"
+        visible: root.output
+        enabled: false // no place for the keyboard
+        implicitWidth: root.contentWidth
+        height: root.output ? 31 : 0
+        contentItem: Item {
+            Rectangle {
+                y: 4
+                width: parent.width
+                height: 1
+                color: Theme.popupLine
+            }
+            Label {
+                x: 11
+                y: 11
+                text: qsTr("Use as")
+                font.pixelSize: Theme.sectionFontSize
+                color: Theme.dim
+            }
+        }
+    }
+    RoleEntry { text: qsTr("None"); use: "none" }
+    RoleEntry { text: qsTr("Main"); use: "main" }
+    RoleEntry {
+        text: qsTr("Speaker B")
+        note: qsTr("Plays the Main mix when switched on, otherwise silent")
+        use: "speakerB"
+    }
+    RoleEntry { text: qsTr("Phones 1"); use: "phones1" }
+    RoleEntry { text: qsTr("Phones 2"); use: "phones2" }
+    RoleEntry { text: qsTr("Phones 3"); use: "phones3" }
+    RoleEntry { text: qsTr("Phones 4"); use: "phones4" }
+    MenuEntry {
+        text: qsTr("Use as talkback mic")
+        offered: root.row === 0
+        marks: true
+        chosen: root.talks
+        onTriggered: Mixer.setTalkInput(chosen ? -1 : root.channel)
     }
 }

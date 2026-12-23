@@ -15,4 +15,4 @@ override_dh_installsystemduser:
 
 # The licences stay readable as they are.
 override_dh_compress:
-	dh_compress --exclude=COPYING --exclude=OFL.txt
+	dh_compress --exclude=COPYING --exclude=OFL.txt --exclude=OFL-Liberation.txt
