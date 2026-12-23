@@ -36,6 +36,11 @@ constexpr ParamId kTalkback{ Kind::Talkback };
 
 static_assert(kSnapshotSlots == Snapshots::kSlots);
 
+Error noControl(const ParamId &id)
+{
+    return { QStringLiteral("There is no control %1.").arg(QString::fromStdString(toPath(id))) };
+}
+
 // Whether the other end is closed, even if there is still something to read.
 bool hungUp(const QLocalSocket &socket)
 {
@@ -327,13 +332,10 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
                 setCell(client, message, numbers);
             } else if constexpr (std::is_same_v<T, RestoreSend>) {
                 restoreSend(client, message, numbers.e);
+            } else if constexpr (std::is_same_v<T, Hold>) {
+                hold(client, message, numbers.e);
             } else if constexpr (std::is_same_v<T, ChannelName>) {
                 setName(client, message);
-            } else if constexpr (std::is_same_v<T, ReadCard>) {
-                if (engine_->cardPresent())
-                    engine_->readFromCard();
-                else
-                    send(client, Error{ QStringLiteral("The card is not connected.") });
             } else if constexpr (std::is_same_v<T, SetRole>) {
                 setRole(client, message);
             } else if constexpr (std::is_same_v<T, SetTalkInput>) {
@@ -359,8 +361,7 @@ void Server::set(Client &client, const SetParam &message, qint64 edit)
     engine_->set(message.id, message.value, client.id, edit);
     const std::optional<double> stored = engine_->mixer().get(message.id);
     if (!stored) {
-        send(client, Error{ QStringLiteral("There is no control %1.")
-                                .arg(QString::fromStdString(toPath(message.id))) });
+        send(client, noControl(message.id));
         return;
     }
 
@@ -371,6 +372,14 @@ void Server::set(Client &client, const SetParam &message, qint64 edit)
                  [&](const Change &change) { return change.id != message.id; });
     if (!news.empty())
         send(client, Changed{ news });
+}
+
+void Server::hold(Client &client, const Hold &message, qint64 edit)
+{
+    if (engine_->mixer().get(message.id))
+        engine_->hold(message.id, message.value, client.id, edit);
+    else
+        send(client, noControl(message.id));
 }
 
 // The sender works out level and pan of the send like the engine does. If the

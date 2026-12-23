@@ -10,11 +10,19 @@ Window {
     property bool wasReady: false
     property alias canDraw: matrix.canDraw
     property WindowMemory memory: null // must not go before this does
+    property int panelFoldsBelow: 1100 // starts with the panel folded if it is narrower
 
     // Whatever goes on in the other view ends, because that is hidden and disabled.
     function showMatrix(show: bool) {
         matrixShown = show;
         (show ? matrix : mixer).forceActiveFocus(Qt.OtherFocusReason);
+    }
+
+    // Before undo, redo and the recall of a snapshot: what is being dragged is an edit
+    // of its own, and the hand that is still there must not change what comes after it.
+    function endDrags() {
+        mixer.endDrags();
+        matrix.cells.endDrag();
     }
 
     title: Mixer.cardName === "" ? "hdspmixer-ng" : Mixer.cardName
@@ -34,6 +42,7 @@ Window {
                 mixer.rows[row].expanded = false;
             matrixShown = memory.matrix;
         }
+        panel.expanded = (memory?.panel ?? true) && (memory?.maximized ? Screen.width : width) >= panelFoldsBelow;
         remembering = true;
         if (memory?.maximized)
             showMaximized();
@@ -138,6 +147,18 @@ Window {
                     MasterSwitches {
                         accent: mixer.accent
                     }
+                    HistoryButtons {
+                        accent: mixer.accent
+                        usable: root.ready
+                        onUndoRequested: {
+                            root.endDrags();
+                            Mixer.undo();
+                        }
+                        onRedoRequested: {
+                            root.endDrags();
+                            Mixer.redo();
+                        }
+                    }
                     ViewSwitch {
                         accent: mixer.accent
                         matrix: root.matrixShown
@@ -154,6 +175,7 @@ Window {
                         id: mixer
                         objectName: "mixer"
                         anchors.fill: parent
+                        anchors.rightMargin: panel.width
                         focus: true
                         visible: !root.matrixShown
                         enabled: root.ready && visible
@@ -162,8 +184,22 @@ Window {
                         id: matrix
                         objectName: "matrix"
                         anchors.fill: parent
+                        anchors.rightMargin: panel.width
                         visible: root.matrixShown
                         enabled: root.ready && visible
+                    }
+                    ControlPanel {
+                        id: panel
+                        objectName: "panel"
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: implicitWidth
+                        enabled: root.ready
+                        accent: mixer.accent
+                        onRecalling: root.endDrags()
+                        // In a narrow window it is no choice for wide ones.
+                        onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
                     }
                 }
             }
@@ -190,7 +226,6 @@ Window {
         StatusBar {
             Layout.fillWidth: true
             ready: root.ready
-            accent: mixer.accent
             readout: root.matrixShown ? matrix.readout : ""
             notice: matrix.canDraw ? "" : qsTr("No meters and no matrix: they need a graphics driver with OpenGL or Vulkan.")
             hints: root.matrixShown ? [

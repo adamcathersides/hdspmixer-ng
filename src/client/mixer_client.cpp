@@ -66,7 +66,7 @@ bool sameTarget(const Request &a, const Request &b)
         const ChannelName &y = std::get<ChannelName>(b);
         return x->row == y.row && x->ch == y.ch;
     }
-    return std::holds_alternative<ReadCard>(a);
+    return false;
 }
 
 // Linking changes the partner's levels, and unlinking does not undo that.
@@ -211,7 +211,7 @@ void MixerClient::onDisconnected()
     lastNumber_ = 0;
     edits_.clear();
     moved_.clear();
-    held_.clear();
+    interruptEdits();
     nameEdits_.clear();
     reconnectTimer_.start();
     meters_.clear();
@@ -290,7 +290,7 @@ void MixerClient::apply(const State &state, qint64 ack)
         const bool talks = mixer_.get(kTalkback) != 0.0;
         std::erase_if(edits_, [&](const auto &edit) { return edit.first != kTalkback || talks; });
         nameEdits_.clear();
-        held_.clear();
+        interruptEdits();
     }
 
     Mixer confirmed(state.layout);
@@ -352,6 +352,7 @@ void MixerClient::apply(const State &state, qint64 ack)
         emit selectedPairChanged();
     updatePairNames();
     updateSwitches();
+    updateGroupsFilled();
     snapshots_.set(state.snapshots);
     apply(state.history);
     emit cellsChanged();
@@ -432,6 +433,7 @@ void MixerClient::apply(const GroupsEvent &event)
     groups_ = event.groups;
     for (Row row : kRows)
         model(int(row))->setGroups(groups_);
+    updateGroupsFilled();
 }
 
 void MixerClient::apply(const HistoryEvent &history)
@@ -559,6 +561,16 @@ void MixerClient::updateSwitches()
         emit (this->*signal)();
 }
 
+void MixerClient::updateGroupsFilled()
+{
+    QList<bool> filled;
+    for (const auto &groups : groups_.members)
+        for (const std::set<Strip> &group : groups)
+            filled.append(!group.empty());
+    if (std::exchange(groupsFilled_, filled) != filled)
+        emit groupsFilledChanged();
+}
+
 // --- What the user does
 
 void MixerClient::setSelectedPair(int pair)
@@ -605,7 +617,7 @@ std::optional<ParamId> MixerClient::control(const QString &path) const
 void MixerClient::set(const QString &path, double v)
 {
     const std::optional<ParamId> id = control(path);
-    if (id && std::isfinite(v))
+    if (id && std::isfinite(v) && !interrupted_.contains(keyOf(*id)))
         set(*id, v, editOf(*id));
 }
 
@@ -628,7 +640,7 @@ void MixerClient::setCell(int row, int ch, int outCh, double gain)
         return;
     const ParamId level{ Kind::SendLevel, Row(row), ch, outCh / 2 };
     const ParamId pan{ Kind::SendPan, Row(row), ch, outCh / 2 };
-    if (!mixer_.get(level))
+    if (!mixer_.get(level) || interrupted_.contains(level))
         return;
     const std::vector<Change> changes = mixer_.setCell(Row(row), ch, outCh, gain);
     edited(enqueue(SetCell{ Row(row), ch, outCh, gain }, editOf(level)), { level, pan }, changes);
@@ -647,6 +659,9 @@ void MixerClient::restoreSend(const QVariant &saved)
     if (!canEdit() || !saved.canConvert<RestoreSend>())
         return;
     const RestoreSend send = saved.value<RestoreSend>();
+    const ParamId level{ Kind::SendLevel, send.row, send.ch, send.pair };
+    if (interrupted_.contains(level))
+        return;
     const auto changes = mixer_.restore(send.row, send.ch, send.pair, send.state);
     if (!changes)
         return; // the service would refuse it as well
@@ -656,8 +671,7 @@ void MixerClient::restoreSend(const QVariant &saved)
             for (Kind kind : { Kind::SendLevel, Kind::SendPan })
                 own.push_back({ kind, send.row, ch, send.pair });
     // Sent even if nothing changed here, as in set.
-    const qint64 edit = editOf({ Kind::SendLevel, send.row, send.ch, send.pair });
-    edited(enqueue(send, edit), own, *changes);
+    edited(enqueue(send, editOf(level)), own, *changes);
 }
 
 // own are the controls that request n is about; the changes include them.
@@ -680,15 +694,24 @@ void MixerClient::edited(qint64 n, const std::vector<ParamId> &own,
 void MixerClient::beginEdit(const QString &path)
 {
     const std::optional<ParamId> id = control(path);
+    if (id)
+        interrupted_.erase(keyOf(*id));
     if (!id || *id == kTalkback || !held_.try_emplace(keyOf(*id), lastEdit_ + 1).second)
         return;
     ++lastEdit_;
     // The service has to know where the hand is before it moves. If something else,
-    // such as a snapshot, then moves the fader away from it, the first step of the
-    // hand does not throw the fader's group. The value is the one it has, so this is
-    // not a step to undo.
+    // such as a snapshot, moves the fader away from it, now or while this is on its
+    // way, the first step of the hand does not throw the fader's group.
     if (id->kind == Kind::SendLevel || id->kind == Kind::OutputLevel)
-        set(*id, *mixer_.get(*id), lastEdit_);
+        enqueue(Hold{ *id, *mixer_.get(*id) }, lastEdit_);
+}
+
+// A drag cannot go on in another mix: there it would be a jump.
+void MixerClient::interruptEdits()
+{
+    for (const auto &[id, edit] : held_)
+        interrupted_.insert(id);
+    held_.clear();
 }
 
 qint64 MixerClient::editOf(const ParamId &id) const
@@ -700,6 +723,8 @@ qint64 MixerClient::editOf(const ParamId &id) const
 void MixerClient::endEdit(const QString &path)
 {
     const std::optional<ParamId> id = fromPath(path.toStdString());
+    if (id)
+        interrupted_.erase(keyOf(*id));
     if (!id || held_.erase(keyOf(*id)) == 0)
         return;
     const ParamId key = keyOf(*id);
@@ -769,12 +794,6 @@ void MixerClient::clearSolos()
             if (mixer_.get(solo) == 1.0)
                 set(solo, 0.0, edit);
         }
-}
-
-void MixerClient::readFromCard()
-{
-    if (canEdit())
-        enqueue(ReadCard{});
 }
 
 void MixerClient::setRole(int pair, const QString &role)

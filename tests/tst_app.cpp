@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The C++ types behind the user interface.
+#include "app/held_key.h"
 #include "app/levels.h"
 #include "app/meter_ballistics.h"
 #include "app/meter_item.h"
 #include "app/strip_data.h"
+#include "app/window_memory.h"
 #include "core/gain.h"
 #include "ipc/messages.h"
 
@@ -202,10 +204,115 @@ private slots:
         // A drag must cost the other strips nothing.
         QCOMPARE(pan.count() + audible.count() + neighboursPosition.count(), 0);
 
+        QSignalSpy role(&strip, &StripData::roleChanged);
+        Roles roles;
+        roles.talkInput = 3;
+        mixer.setRoles(roles);
+        model.refresh(mixer, 0);
+        QCOMPARE(role.count(), 1);
+        QCOMPARE(strip.role(), QStringLiteral("talk"));
+        strip.setChannel(4); // another strip has another role
+        QCOMPARE(role.count(), 2);
+        QCOMPARE(strip.role(), QString());
+
+        QSignalSpy muteGroups(&strip, &StripData::muteGroupsChanged);
+        QSignalSpy faderGroups(&strip, &StripData::faderGroupsChanged);
+        Groups groups;
+        groups.members[size_t(GroupKind::Mute)][1] = { { Row::Input, 4 } };
+        groups.members[size_t(GroupKind::Solo)][2] = { { Row::Input, 4 } };
+        groups.members[size_t(GroupKind::Fader)][0] = { { Row::Input, 3 } };
+        model.setGroups(groups);
+        QCOMPARE(muteGroups.count(), 1);
+        QCOMPARE(faderGroups.count(), 0);
+        QCOMPARE(strip.muteGroups(), 2);
+        QCOMPARE(strip.soloGroups(), 4);
+        QCOMPARE(strip.faderGroups(), 0);
+        strip.setChannel(3);
+        QCOMPARE(muteGroups.count(), 2);
+        QCOMPARE(faderGroups.count(), 1);
+        QCOMPARE(strip.faderGroups(), 1);
+
         strip.setChannel(26);
         QVERIFY(!strip.valid());
         QCOMPARE(strip.name(), QString());
         QCOMPARE(strip.level(), 0.0);
+    }
+
+    void windowMemoryOfThePanel()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("window.ini"));
+        {
+            WindowMemory memory(file);
+            QCOMPARE(memory.property("panel"), QVariant(true)); // the first time
+            memory.setProperty("panel", false);
+        }
+        QCOMPARE(WindowMemory(file).property("panel"), QVariant(false));
+    }
+
+    // Keys by their place on the keyboard: with another layout, or with Shift, they
+    // are called something else.
+    void heldKey()
+    {
+        QQuickWindow window;
+        window.show();
+        window.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        struct Others : QObject {
+            int repeats = 0;
+            bool eventFilter(QObject *, QEvent *event) override
+            {
+                const bool press = event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride;
+                repeats += press && static_cast<QKeyEvent *>(event)->isAutoRepeat();
+                return false;
+            }
+        } others;
+        window.installEventFilter(&others); // gets what the one after it lets through
+        HeldKey key;
+        key.setWindow(&window);
+        const auto send = [&](QEvent::Type type, int which, quint32 scanCode, bool repeat = false) {
+            QKeyEvent event(type, which, Qt::NoModifier, scanCode, 0, 0, QString(), repeat);
+            QCoreApplication::sendEvent(&window, &event);
+        };
+        key.hold();
+        QVERIFY(!key.held()); // nothing is down
+        for (const QEvent::Type press : { QEvent::KeyPress, QEvent::ShortcutOverride }) {
+            send(press, Qt::Key_T, 28);
+            key.hold();
+            QVERIFY(key.held());
+            send(QEvent::KeyRelease, Qt::Key_T, 28, true); // key repeat on X11
+            others.repeats = 0;
+            send(QEvent::ShortcutOverride, Qt::Key_T, 28, true);
+            send(QEvent::KeyPress, Qt::Key_T, 28, true);
+            QCOMPARE(others.repeats, 0);
+            send(QEvent::KeyPress, Qt::Key_D, 40);
+            send(QEvent::KeyPress, Qt::Key_D, 40, true);
+            QCOMPARE(others.repeats, 1);
+            send(QEvent::KeyRelease, Qt::Key_D, 40);
+            QVERIFY(key.held());
+            QSignalSpy changed(&key, &HeldKey::heldChanged);
+            send(QEvent::KeyRelease, 0x6b5, 28);
+            QVERIFY(!key.held());
+            QCOMPARE(changed.count(), 1);
+            send(QEvent::KeyPress, Qt::Key_T, 28, true);
+            QCOMPARE(others.repeats, 2); // it is not held any more
+        }
+        // Let go before anybody asked: it would never be let go again.
+        send(QEvent::KeyPress, Qt::Key_T, 28);
+        send(QEvent::KeyRelease, Qt::Key_T, 28);
+        key.hold();
+        QVERIFY(!key.held());
+        // Without places, as from a remote keyboard
+        send(QEvent::KeyPress, Qt::Key_T, 0);
+        key.hold();
+        send(QEvent::KeyRelease, Qt::Key_D, 0);
+        QVERIFY(key.held());
+        send(QEvent::KeyRelease, Qt::Key_T, 0);
+        QVERIFY(!key.held());
+        send(QEvent::KeyPress, Qt::Key_T, 28);
+        key.hold();
+        key.setWindow(nullptr); // no more keys from there
+        QVERIFY(!key.held());
     }
 
     void metersMoveTogetherAndRest()

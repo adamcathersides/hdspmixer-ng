@@ -110,8 +110,11 @@ T.Control {
     }
     // Something else is in view, or in another place: what was begun there ends.
     function letGo() {
-        drag.cancel();
         field.cancel();
+        endDrag();
+    }
+    function endDrag() {
+        drag.cancel();
         hideLimit();
         endWheelRun();
     }

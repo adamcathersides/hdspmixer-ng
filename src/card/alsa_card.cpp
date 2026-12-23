@@ -193,7 +193,9 @@ int AlsaCard::readSpeed()
 {
     if (isHdspe(type_)) {
         // Its "System Sample Rate" is measured, and may be a few Hz above a limit
-        // when the clock comes from outside. This is what the driver itself goes by.
+        // when the clock comes from outside. This is what the driver itself goes by,
+        // and the original. It is the rate that was last set: if the clock outside
+        // changes its speed, this stays behind until a stream sets the new rate.
         hdspm_peak_rms raw{};
         const int err = snd_hwdep_ioctl(hwdep_, SNDRV_HDSPM_IOCTL_GET_PEAK_RMS, &raw);
         if (err >= 0 && raw.speed <= qs)
@@ -235,7 +237,10 @@ void AlsaCard::drainEvents()
     // Else it could wake us without end. The timer still notices a new speed.
     if (eventsAreBroken(err))
         events_->setEnabled(false);
-    updateSpeed();
+    // Our own gains cause events too, and for an HDSPe's speed the driver reads
+    // hundreds of registers. The timer is enough there.
+    if (!isHdspe(type_))
+        updateSpeed();
 }
 
 void AlsaCard::updateSpeed()

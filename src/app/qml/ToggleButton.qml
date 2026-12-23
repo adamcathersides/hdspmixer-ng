@@ -17,6 +17,7 @@ T.AbstractButton {
 
     implicitWidth: label.implicitWidth + 20
     implicitHeight: 21
+    hoverEnabled: true // some platforms have it off
     focusPolicy: Qt.StrongFocus
     onPressed: {
         Tips.hide(root);

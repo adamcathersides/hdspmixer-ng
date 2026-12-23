@@ -19,8 +19,10 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QObject>
+#include <QPointingDevice>
 #include <QStyleHints>
 #include <QTemporaryDir>
+#include <QTouchEvent>
 #include <QWindow>
 
 #include <memory>
@@ -48,7 +50,6 @@ public:
     }
 
     MixerClient &client() { return client_; }
-    CardBackend &card() { return *card_; }
 
     // With a new card and nothing saved. The client connects at once.
     Q_INVOKABLE void start()
@@ -133,6 +134,16 @@ public:
     {
         QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text, true);
         QCoreApplication::sendEvent(QGuiApplication::focusWindow(), &event);
+    }
+    // As the system does when it takes a touch for itself. For the tests' touch screen.
+    Q_INVOKABLE void cancelTouch()
+    {
+        for (const QInputDevice *device : QInputDevice::devices()) {
+            if (device->type() != QInputDevice::DeviceType::TouchScreen)
+                continue;
+            QTouchEvent event(QEvent::TouchCancel, static_cast<const QPointingDevice *>(device));
+            QCoreApplication::sendEvent(QGuiApplication::focusWindow(), &event);
+        }
     }
     // As another program would.
     Q_INVOKABLE void set(const QString &path, double value)

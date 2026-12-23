@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 
@@ -12,6 +13,8 @@ Item {
     required property StripModel model
     property color mixAccent: Theme.ink // for inputs and playbacks
     property bool wheelAdjusts: true
+    property int badgeRoom: 0 // see Strip
+    readonly property string role: output ? left.role : ""
     readonly property bool output: row === 2
     readonly property color accent: output ? Theme.hue(index) : mixAccent
     readonly property bool selected: output && Mixer.selectedPair === index
@@ -28,6 +31,10 @@ Item {
     function cancelEdits() {
         leftStrip.cancelEdits();
         rightStrip.cancelEdits();
+    }
+    function endDrags() {
+        leftStrip.endDrags();
+        rightStrip.endDrags();
     }
     // See Strip.focusedControl
     function focusedControl(): T.Control {
@@ -93,6 +100,7 @@ Item {
         strip: left
         partner: right
         stereo: root.joined
+        badgeRoom: root.badgeRoom
         partnerNameSize: root.joined ? Theme.fontSize : rightStrip.nameSize
         accent: root.accent
         selected: root.selected
@@ -111,6 +119,7 @@ Item {
         row: root.row
         strip: right
         partner: left
+        badgeRoom: root.badgeRoom
         partnerNameSize: leftStrip.nameSize
         accent: root.accent
         selected: root.selected
@@ -118,6 +127,26 @@ Item {
         onPressed: root.select()
         onIdentityChanged: root.letGo()
         onMenuRequested: (x, y) => root.menuRequested(rightStrip, x, y)
+    }
+
+    // A role is the pair's.
+    Loader {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.height - height - 6
+        active: root.role !== ""
+        sourceComponent: Row {
+            objectName: "badges"
+            spacing: 2
+            RoleBadge {
+                objectName: "roleBadge"
+                text: ({ "main": qsTr("Main"), "speakerB": qsTr("B") })[root.role] ?? qsTr("Ph %1").arg(root.role.slice(-1))
+            }
+            Loader {
+                active: root.role === "main"
+                visible: active
+                sourceComponent: MonitorLights { objectName: "lights" }
+            }
+        }
     }
 
     function select() {

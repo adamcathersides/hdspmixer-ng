@@ -69,11 +69,13 @@ target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)
 qt_extract_metatypes(client) # for the QML names given to its types in ui
 
 # The user interface: the QML module Hdspmixer and the C++ types it uses.
-set(ui_singletons Theme Tips)
+set(ui_singletons ShownGroup Theme Tips)
 set(ui_components
-    DragArea EditableText Fader FocusRing Label LevelField LinkButton
+    GroupEntry GroupGrid GroupMark HistoryButtons MenuEntry PopupMenu SnapshotList SnapshotMenu SnapshotRow
+    ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
     LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
-    MixerRow MixerView NameField PairStrip PanControl ScrollHandle Scroller StatusBar Strip StripMenu Tip
+    MixerRow MixerView MonitorLights MonitorSection NameField PairStrip PanControl PanelLevel PanelSection
+    RoleBadge ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewSwitch
 )
 foreach(name IN LISTS ui_singletons ui_components)
@@ -89,12 +91,6 @@ foreach(weight IN ITEMS Medium SemiBold)
     set_source_files_properties(${font} PROPERTIES QT_RESOURCE_ALIAS fonts/${weight}.ttf)
 endforeach()
 qt_add_library(ui STATIC)
-option(HDSPMIXER_ANY_QT "Run with later versions of Qt than this one, for packages" OFF)
-if(HDSPMIXER_ANY_QT)
-    # Machine code made from QML uses private functions of Qt. Bytecode does not,
-    # and another Qt makes its own.
-    set_target_properties(ui PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
-endif()
 qt_add_qml_module(ui
     URI Hdspmixer
     VERSION 1.0
@@ -102,6 +98,7 @@ qt_add_qml_module(ui
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hdspmixer
     IMPORTS QtQuick QtQuick.Templates
     SOURCES
+        src/app/held_key.cpp src/app/held_key.h
         src/app/levels.cpp src/app/levels.h
         src/app/matrix_item.cpp src/app/matrix_item.h
         src/app/meter_ballistics.h
@@ -156,6 +153,11 @@ hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
 # Has its own versions of some ALSA functions, so that it needs no card.
 hdsp_add_test(tst_compat service ALSA::ALSA)
+add_test(NAME tst_compat_symbols COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
+    -DPROGRAM=$<TARGET_FILE:tst_compat> -P ${CMAKE_SOURCE_DIR}/tests/check_alsa_symbols.cmake)
+# Without that, tst_compat does not run.
+set_tests_properties(tst_compat_symbols PROPERTIES FIXTURES_SETUP alsa_stand_in)
+set_tests_properties(tst_compat PROPERTIES FIXTURES_REQUIRED alsa_stand_in)
 hdsp_add_test(tst_engine service)
 hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")
@@ -183,6 +185,16 @@ endforeach()
 list(APPEND ui_tests tst_app tst_app_launch tst_matrix_item)
 # None of them may open windows on somebody's desktop.
 set_tests_properties(${ui_tests} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# The long ones first, so that none is left to run alone at the end. In seconds, about.
+foreach(cost IN ITEMS tst_engine=50 tst_qml_control_panel=40 tst_qml_strip_pushed_away=40 tst_qml_strip_tab_order=35
+        tst_qml_matrix=30 tst_client=30 tst_qml_strip_moving=30 tst_qml_matrix_gestures=25 tst_qml_main=25 tst_qml_snapshots=25
+        tst_server=20 tst_app_launch=12 tst_qml_strip=10)
+    string(REPLACE "=" ";" cost ${cost})
+    list(GET cost 0 name)
+    list(GET cost 1 seconds)
+    set_tests_properties(${name} PROPERTIES COST ${seconds})
+endforeach()
 
 # Warnings while a file is loaded belong to no test function.
 set_tests_properties(${ui_tests} PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")

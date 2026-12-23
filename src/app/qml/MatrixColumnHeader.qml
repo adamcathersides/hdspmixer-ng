@@ -47,6 +47,7 @@ Rectangle {
         color: root.hue
         opacity: root.selected || root.hot ? 1 : 0.6
     }
+    GroupMark { strip: output }
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true

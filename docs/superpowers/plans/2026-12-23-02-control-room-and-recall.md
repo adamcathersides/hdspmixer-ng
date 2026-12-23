@@ -31,7 +31,7 @@
 
 1. **Sample rate changes while dim is on:** Main stays dimmed at the new rate; it must never come up 20 dB louder. (Task 4)
 2. **The window dies or loses focus while Talk is held:** talkback ends. (Tasks 6, 8)
-3. **"Read from card" while dim, mono or Speaker B is on:** the sound stays the same, so the switches go off and the levels read are what is shown. (Tasks 2, 4)
+3. **A restart puts the saved mix back** after another mixer changed the card's levels; "Read from card" was dropped at the user's request. (Task 11)
 4. **A grouped fader is pulled to off and back up in one drag:** the others return to their own levels. (Task 5)
 5. **Undo after someone else, or a snapshot, changed the same control:** steps are undone in order and give exactly the earlier values, linked strips included. (Tasks 3, 5)
 
@@ -325,6 +325,22 @@ The user's requirement: compatible with all cards that the original hdspmixer su
 - The report lists for every card what is proven by comparison, what differs on purpose and why, and what only a real card can show.
 
 - [ ] **Step 1:** Write the tests. **Step 2:** Run; each failure is a finding: fix our side, or explain. **Step 3:** Whole suite. Expected: PASS. **Step 4:** Commit `tests: every card and speed against the original hdspmixer`.
+
+### Task 15: Packages and releases (independent of the others)
+
+The user's request: packages for the package systems of Fedora, Ubuntu, Debian and Arch, built by a GitHub pipeline that releases them on GitHub. The repository is private for now, so releases are too.
+
+**Files:** Create `debian/`, `packaging/fedora/hdspmixer-ng.spec`, `packaging/arch/PKGBUILD`, `packaging/build.sh`, `.github/workflows/packages.yml`, `packaging/README.md`; Modify `CMakeLists.txt` only if installing needs it
+
+- Targets: the current stable Fedora, the Ubuntu LTS and Debian stable that have Qt 6.6 or newer, and Arch. A release whose Qt is too old (Ubuntu 24.04 has 6.4) is named in `packaging/README.md` as unsupported.
+- Native packages, made with each system's own tools (`dpkg-buildpackage`, `rpmbuild`, `makepkg`), with dependencies found by those tools where they can, and the QML modules, which they cannot find, listed by hand.
+- A package installs both programs, the menu entry, icon, licences and the systemd user unit. It does not enable or start anything, needs no systemd to run, and does not conflict with `alsa-tools-gui`.
+- `packaging/build.sh TARGET` builds one target in a container, on any machine with Docker, and puts the package in `dist/`. The workflow calls the same script, so that both do the same.
+- The version has one source, `CMakeLists.txt`. A tag `vX.Y.Z` that does not match fails the workflow.
+- Workflow: on a pull request and by hand it builds, runs the tests and keeps the packages as artifacts; on a tag `v*` it also creates a GitHub release with the packages and `SHA256SUMS`. Least permissions (`contents: read`; `write` only in the release job), actions pinned by commit, no secrets apart from the `GITHUB_TOKEN`.
+- Proof for each target: install the built package in a fresh container of that system that has no build tools, check that no library or QML module is missing by starting the service with the simulated card and taking the window's picture offscreen, then remove the package and check that nothing is left.
+
+- [ ] **Step 1:** `build.sh` with the install check, one target at a time. **Step 2:** The workflow. **Step 3:** Commit `packaging: deb, rpm and Arch packages, released by GitHub Actions`.
 
 ### Task 10: Documentation (last)
 

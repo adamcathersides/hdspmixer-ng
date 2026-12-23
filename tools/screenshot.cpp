@@ -165,22 +165,23 @@ void measure(QQuickWindow &window, int seconds, const char *what, const char *ac
 }
 
 // The matrix with a level in every cell.
-void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
+void benchMatrix(QQuickWindow &window, MixerClient &client, int seconds)
 {
-    MixerClient &client = rig.client();
     auto *const view = findItem(window.contentItem(), QStringLiteral("matrix"));
     auto *const matrix = view ? view->findChild<MatrixItem *>() : nullptr;
     if (!matrix)
         qFatal("There is no matrix.");
-    // Everything changes at once when the client takes a new state from the card.
-    const int sources = matrix->rows(), outs = matrix->columns();
-    const auto fill = [&](int level) {
+    // Everything changes at once when a snapshot is recalled.
+    const int sources = matrix->rows(), outs = matrix->columns(), inputs = matrix->inputRows();
+    for (const int slot : { 0, 1 }) {
         for (int source = 0; source < sources; ++source)
             for (int out = 0; out < outs; ++out)
-                rig.card().writeGain(source, out, level + 40 * source + 7 * out);
-        client.readFromCard();
-    };
-    fill(6000);
+                client.setCell(source < inputs ? 0 : 1, source < inputs ? source : source - inputs, out,
+                               (6000.0 * (slot + 1) + 40 * source + 7 * out) / 32768);
+        client.storeSnapshot(slot);
+    }
+    while (!client.snapshots()->data(client.snapshots()->index(1), SnapshotModel::FilledRole).toBool())
+        wait(20);
     wait(300);
     const int before = matrix->writtenCells();
     int fills = 0;
@@ -194,7 +195,7 @@ void benchMatrix(QQuickWindow &window, UiRig &rig, int seconds)
     });
     std::printf("%d x %d cells\n", sources, outs);
     measure(window, seconds, "Matrix, all levels new every 100 ms:", "  asking for them", 100,
-            [&](double) { fill(++fills % 2 ? 12000 : 6000); });
+            [&](double) { client.recallSnapshot(fills++ % 2); });
     QObject::disconnect(timing);
     report("  preparing the cells", polish);
     std::printf("  cells written in %d updates: %d\n", fills, matrix->writtenCells() - before);
@@ -309,7 +310,14 @@ int main(int argc, char *argv[])
     parser.addOption({ "starting", "While the service is being started." });
     parser.addOption({ "failed", "After it could not be started." });
     parser.addOption({ "warning", "With the warning about the old hdspmixer." });
-    parser.addOption({ "read", "Click \"Read from card\"." });
+    parser.addOption({ "roles", "With Main, speaker B, two pairs of phones and a talkback mic." });
+    parser.addOption({ "no-phones", "Without the phones of --roles." });
+    parser.addOption({ "monitor", "What is on, with --roles: any of dim, mono, speakerB, talk.", "list" });
+    parser.addOption({ "folded", "With the control panel folded." });
+    parser.addOption({ "menu", "Right-click a strip or a snapshot, e.g. output/3 or snapshot/2.", "strip" });
+    parser.addOption({ "snapshots", "With some snapshots, one of them edited." });
+    parser.addOption({ "ask", "Ask before a snapshot is cleared, with --snapshots.", "slot" });
+    parser.addOption({ "groups", "With some groups, the first of them shown." });
     parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
@@ -350,13 +358,71 @@ int main(int argc, char *argv[])
     if (parser.isSet("link"))
         for (const char *link : { "/output/1/link", "/input/3/link", "/playback/3/link" })
             client.set(QString::fromLatin1(link), 1);
-    wait(noService ? 400 : 1500);
-    if (parser.isSet("read")) {
-        QQuickItem *const button = findItem(window.contentItem(), QStringLiteral("readCard"));
-        const QPointF at = button->mapToScene({ button->width() / 2, button->height() / 2 });
-        mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
-        mouse(window, QEvent::MouseButtonRelease, at);
+    // The offscreen screen is small, so the panel starts folded in any case.
+    findItem(window.contentItem(), QStringLiteral("panel"))->setProperty("expanded", !parser.isSet("folded"));
+    if (parser.isSet("roles")) {
+        const char *const roles[] = { "main", "speakerB", "phones1", "phones2" };
+        for (int pair = 0; pair < (parser.isSet("no-phones") ? 2 : 4); ++pair)
+            client.setRole(pair, QString::fromLatin1(roles[pair]));
+        client.setTalkInput(1);
+        while (client.talkInput() < 0)
+            wait(10);
+        for (const QString &what : parser.value("monitor").split(u',', Qt::SkipEmptyParts))
+            client.set(what == QLatin1String("talk") ? QStringLiteral("/talkback/on") : "/master/" + what, 1);
+    }
+    if (parser.isSet("groups")) {
+        for (int ch : { 5, 6, 7 })
+            client.setGroupMember(QStringLiteral("fader"), 0, 0, ch, true);
+        client.setGroupMember(QStringLiteral("fader"), 0, 2, 4, true);
+        client.setGroupMember(QStringLiteral("fader"), 1, 1, 2, true);
+        client.setGroupMember(QStringLiteral("mute"), 0, 0, 2, true);
+        client.setGroupMember(QStringLiteral("solo"), 2, 0, 8, true);
+        client.set(QStringLiteral("/group/fader/2"), 0);
+        findItem(window.contentItem(), QStringLiteral("faderGroup1"))->forceActiveFocus(Qt::TabFocusReason);
+    }
+    if (parser.isSet("snapshots")) {
+        const QStringList names{ "Tracking", "Overdubs with click and cue", "Mixdown", "",
+                                 "Podcast, two people and a remote guest on the phone" };
+        for (int slot = 0; slot < names.size(); ++slot) {
+            client.storeSnapshot(slot);
+            client.renameSnapshot(slot, names[slot]);
+        }
+        client.renameSnapshot(6, QStringLiteral("Live stream"));
+        client.recallSnapshot(1);
         wait(200);
+        client.set(QStringLiteral("/input/6/mute"), 1);
+    }
+    wait(noService ? 400 : 1500);
+    if (parser.isSet("ask")) {
+        QMetaObject::invokeMethod(findItem(window.contentItem(), "snapshot" + parser.value("ask")), "ask",
+                                  Q_ARG(QString, QStringLiteral("clear")));
+        wait(300);
+    }
+    if (parser.isSet("menu")) {
+        const QStringList at = parser.value("menu").split(u'/');
+        const int channel = at.value(1).toInt() - 1;
+        QQuickItem *const row = findItem(window.contentItem(), at.value(0) + 's');
+        const std::function<QQuickItem *(QQuickItem *)> find = [&](QQuickItem *in) -> QQuickItem * {
+            if (in->property("joined").isValid() && in->property("index") == channel / 2)
+                return in;
+            for (QQuickItem *child : in->childItems())
+                if (QQuickItem *found = find(child))
+                    return found;
+            return nullptr;
+        };
+        const bool strip = at.value(0) != QLatin1String("snapshot");
+        QQuickItem *const target = strip ? row ? find(row) : nullptr
+                                         : findItem(window.contentItem(), at.value(0) + at.value(1));
+        if (!target)
+            qFatal("There is no such strip or snapshot.");
+        const QPointF where = target->mapToScene(strip ? QPointF(target->width() * (channel % 2 ? 0.75 : 0.25), 60)
+                                                       : QPointF(60, 10));
+        for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease }) {
+            QMouseEvent event(type, where, where, Qt::RightButton,
+                              type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window, &event);
+        }
+        wait(300);
     }
     if (parser.isSet("limited")) {
         client.setCell(0, 3, 0, 1.6);
@@ -372,7 +438,7 @@ int main(int argc, char *argv[])
     std::printf("%d x %d, graphics API %d, device pixel ratio %g\n", window.width(), window.height(),
                 int(api), window.effectiveDevicePixelRatio());
     if (parser.isSet("bench") && parser.isSet("matrix"))
-        benchMatrix(window, rig, parser.value("bench").toInt());
+        benchMatrix(window, client, parser.value("bench").toInt());
     else if (parser.isSet("bench"))
         bench(window, client, parser.value("bench").toInt());
     for (const QString &file : parser.positionalArguments())

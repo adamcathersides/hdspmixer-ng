@@ -71,9 +71,11 @@ constexpr int kDestRaydatSs[] = { 4,  6,  8,  10, 12, 14, 16, 18, 20,
                                   22, 24, 26, 28, 30, 32, 34, 0,  2 };
 constexpr int kDestRaydatDs[] = { 4, 6, 8, 10, 12, 14, 16, 18, 0, 2 };
 constexpr int kDestRaydatQs[] = { 4, 6, 8, 10, 0, 2 };
-// In double and quad speed these put ADAT outputs on consecutive channels
-// (12, 13, ...) while kAioOutDs/Qs, used for playbacks and for the output
-// meters, take every 2nd or 4th (12, 14, ...). Kept as the original has it.
+// Doubtful for ADAT in double and quad speed, but kept as the original has it: the
+// outputs are at 12, 13, 16, 17 and 12, 13 here, while the sources and meters above,
+// which are also the kernel driver's, take 12, 14, 16, 18 and 12, 16. The separate
+// driver snd-hdspe has 12, 13, 14, 15 and 12, 13 for all of them, and says that it
+// fixes these speeds. A real AIO at 96 kHz has to settle it.
 constexpr int kDestAioSs[] = { 0, 8, 10, 12, 14, 16, 18, 6, 2, 4 };
 constexpr int kDestAioDs[] = { 0, 8, 10, 12, 16, 6, 2, 4 };
 constexpr int kDestAioQs[] = { 0, 8, 10, 12, 6, 2, 4 };
@@ -224,10 +226,10 @@ Tables raydat(Speed speed)
 Tables aio(Speed speed)
 {
     const int adat = speed == Speed::Single ? 8 : speed == Speed::Double ? 4 : 2;
-    // The original's strip labels have "SP" on channels 8, 9 and "AES" on
-    // 10, 11, the reverse of its maps and destination names. The labels are
-    // kept; the ids follow the maps.
-    const Ports in = { { "an", "AN ", 2 },   stereo("aes", "SPDIF"), stereo("spdif", "AES"),
+    // As in the original's maps and destination names, and in the driver. Its strip
+    // labels have AES and SPDIF the other way round, and in quad speed those of
+    // double speed for playbacks and outputs, wrong from the third ADAT channel on.
+    const Ports in = { { "an", "AN ", 2 }, stereo("aes", "AES"), stereo("spdif", "SPDIF"),
                        { "adat", "ADAT ", adat }, { "aeb", "AEB ", 4 } };
     Ports out = in;
     out.insert(out.end() - 1, stereo("phones", "PH"));
@@ -307,17 +309,6 @@ std::optional<Layout> layoutFor(CardType type, Speed speed, Expansion exp)
     layout.inputs = row(t->inputPorts, t->inputMap, inputMeter);
     layout.playbacks = row(t->playbackPorts, t->playbackMap, playbackMeter);
     layout.outputs = row(t->outputPorts, destinations, playbackMeter);
-
-    // The original labels AIO quad-speed playbacks and outputs with its
-    // double-speed table, so from ADAT 3 on the names are those of other
-    // channels (the phones read "ADAT 3", "ADAT 4"). Kept; ids are correct.
-    if (type == CardType::Aio && speed == Speed::Quad) {
-        const Layout ds = *layoutFor(type, Speed::Double);
-        for (size_t i = 0; i < outputs; ++i)
-            layout.outputs[i].name = ds.outputs[i].name;
-        for (size_t i = 0; i < layout.playbacks.size(); ++i)
-            layout.playbacks[i].name = ds.playbacks[i].name;
-    }
     return layout;
 }
 

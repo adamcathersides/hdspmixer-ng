@@ -86,9 +86,13 @@ Close the old `hdspmixer` first, and make sure that nothing starts it at login.
 Starting it resets all levels, whether you do that or another service does. Both
 programs change the same levels, and the window reminds you while both are running.
 
-If the old one has changed levels in the meantime, the window says so, and "Read from
-card" then shows them. Press that before you restart the service, or the service
-brings back the saved mix instead.
+If the old one has changed levels in the meantime, the window says so. Restart the
+service, and it puts your saved mix back:
+
+    systemctl --user restart hdspmixerd
+
+From the build directory, stop it with `build/hdspmixerd --stop` and open the window
+again.
 
 ## The service
 
