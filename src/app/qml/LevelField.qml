@@ -14,9 +14,6 @@ EditableText {
     maximumLength: 12
     onPressed: edit()
     onCommitted: typed => {
-        // As it was shown, so nothing was typed. The level may have more digits.
-        if (typed === text)
-            return;
         const parsed = Levels.parse(typed, maxLevel);
         if (!isNaN(parsed))
             edited(parsed);

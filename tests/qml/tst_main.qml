@@ -10,6 +10,15 @@ Item {
         Main {}
     }
 
+    Component {
+        id: otherWindow
+        Window {
+            width: 100
+            height: 100
+            visible: true
+        }
+    }
+
     TestCase {
         name: "Main"
         when: windowShown
@@ -118,6 +127,33 @@ Item {
             Rig.start();
             tryCompare(main, "ready", true);
             compare(Mixer.cell(1, 0, 0), 1);
+        }
+
+        // Another program takes the focus between "-3" and "-30".
+        function test_windowLosesFocusWhileTyping() {
+            start();
+            const field = findChild(mixer().rows[1].list.itemAtIndex(0), "level");
+            mouseClick(field);
+            keyClick("-");
+            keyClick("3");
+            const other = createTemporaryObject(otherWindow, null);
+            other.requestActivate();
+            tryCompare(other, "active", true);
+            wait(50);
+            compare(Mixer.cell(1, 0, 0), 1);
+            main.requestActivate();
+            tryCompare(main, "active", true);
+            verify(field.editing);
+            keyClick("0");
+            keyClick(Qt.Key_Tab);
+            compare(field.text, "-30.0");
+
+            // A click elsewhere commits, also outside the mixer.
+            mouseClick(field);
+            keyClick("-");
+            keyClick("6");
+            mouseClick(child("muteMaster"));
+            compare(field.text, "-6.0");
         }
 
         function test_sizes() {

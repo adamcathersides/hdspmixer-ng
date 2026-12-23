@@ -18,6 +18,7 @@ FocusScope {
     readonly property real maxScrollY: Math.max(0, contentHeight - viewHeight)
 
     function toggleRow(row: int) {
+        menu.close();
         folding.restart();
         rows[row].expanded = !rows[row].expanded;
     }
@@ -65,7 +66,7 @@ FocusScope {
 
     MouseArea {
         anchors.fill: parent
-        onPressed: root.forceActiveFocus(Qt.MouseFocusReason)
+        onPressed: rest.forceActiveFocus(Qt.MouseFocusReason)
         onWheel: event => {
             const smooth = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0;
             const x = smooth ? event.pixelDelta.x : event.angleDelta.x * 0.7;
@@ -87,7 +88,12 @@ FocusScope {
         pairWidth: root.pairWidth
         accent: root.accent
         wheelAdjusts: !scrolling.running
-        onToggled: root.toggleRow(row)
+        onToggled: {
+            guard.restart();
+            root.toggleRow(row);
+        }
+        onLetGo: pair => root.letGo(pair)
+        onReshaped: menu.close()
         onMenuRequested: (strip, x, y) => menu.openFor(strip, x, y)
         Behavior on height {
             enabled: folding.running
@@ -152,7 +158,70 @@ FocusScope {
         onPositionChanged: if (pressed) root.scrollY = position * root.contentHeight
     }
 
-    StripMenu { id: menu }
+    // After a click that moved the strips or closed the menu, a second one of a
+    // double-click must not hit what is there now.
+    MouseArea {
+        x: root.labelWidth
+        width: root.viewWidth
+        height: root.viewHeight
+        visible: guard.running
+        Timer {
+            id: guard
+            interval: Application.styleHints.mouseDoubleClickInterval
+        }
+    }
+
+    StripMenu {
+        id: menu
+        onUsed: guard.restart()
+        onRenameRequested: (row, channel) => root.stripOf(row, channel)?.editName()
+    }
+
+    // --- Strips move and are used again for other channels. Nothing may stay
+    // with a strip that is out of view, or go along to its next channel.
+
+    // Has the focus when no control should.
+    Item { id: rest }
+    property var lastFocus: null // where the keyboard was: row, channel, control
+
+    function letGo(pair: PairStrip) {
+        menu.close();
+        const control = rows[pair.row].list.focus ? pair.focusedControl() : null;
+        if (!control)
+            return;
+        const strip = stripAround(control);
+        lastFocus = strip ? { row: strip.row, channel: strip.strip.channel, control: strip.controls.indexOf(control) } : null;
+        pair.cancelEdits();
+        rest.focus = true;
+    }
+    function dropHiddenFocus() {
+        if (revealing)
+            return;
+        for (const row of rows) {
+            const pair = row.expanded ? row.focusedPair() : null;
+            if (!pair)
+                continue;
+            const x = pair.index * (pairWidth + Theme.pairGap) - scrollX;
+            if (x + pairWidth <= 0 || x >= viewWidth || row.y + row.height <= 0 || row.y >= viewHeight)
+                letGo(pair);
+        }
+    }
+    onScrollXChanged: {
+        menu.close();
+        dropHiddenFocus();
+    }
+    onScrollYChanged: {
+        menu.close();
+        dropHiddenFocus();
+    }
+    onWidthChanged: menu.close()
+    onHeightChanged: menu.close()
+    onEnabledChanged: if (!enabled) menu.close()
+    Connections {
+        target: Mixer
+        function onSelectedPairChanged() { menu.close(); }
+        function onConnectedChanged() { menu.close(); }
+    }
 
     // --- Keyboard
 
@@ -164,6 +233,12 @@ FocusScope {
         return null;
     }
 
+    // The strip that shows a channel, or null if it is not in view.
+    function stripOf(row: int, channel: int): Strip {
+        const pair = rows[row].list.itemAtIndex(channel >> 1) as PairStrip;
+        return pair ? pair.stripOf(channel & 1) : null;
+    }
+
     // Focuses a control of the channel, by its place in Strip.controls, or the
     // nearest that this strip has.
     function focusControl(row: int, channel: int, control: int): bool {
@@ -172,10 +247,10 @@ FocusScope {
             return false;
         reveal((channel >> 1) * (pairWidth + Theme.pairGap), pairWidth, target.y + scrollY, target.height);
         target.list.forceLayout();
-        const pair = target.list.itemAtIndex(channel >> 1) as PairStrip;
-        if (!pair)
+        const strip = stripOf(row, channel);
+        if (!strip)
             return false;
-        const controls = pair.stripOf(channel & 1).controls;
+        const controls = strip.controls;
         for (let away = 0; away < controls.length; ++away)
             for (const i of [control - away, control + away])
                 if (i >= 0 && i < controls.length && controls[i].visible) {
@@ -186,9 +261,13 @@ FocusScope {
     }
 
     // Scrolls as little as it takes. All relative to the content.
+    property bool revealing: false
     function reveal(x: real, w: real, y: real, h: real) {
+        revealing = true; // half way, the focus may look hidden
         scrollX = Math.max(0, Math.min(maxScrollX, Math.max(x + w - viewWidth, Math.min(scrollX, x))));
         scrollY = Math.max(0, Math.min(maxScrollY, Math.max(y + h - viewHeight, Math.min(scrollY, y))));
+        revealing = false;
+        dropHiddenFocus();
     }
 
     readonly property Item focusItem: Window.activeFocusItem
@@ -239,7 +318,12 @@ FocusScope {
                 return;
     }
 
+    // Where the keyboard was, or else on the first fader.
     function focusFirst() {
+        const last = lastFocus;
+        lastFocus = null;
+        if (last && focusControl(last.row, last.channel, last.control))
+            return;
         for (let row = 0; row < rows.length; ++row)
             if (focusControl(row, 0, 3)) // the fader
                 return;

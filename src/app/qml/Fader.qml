@@ -13,17 +13,17 @@ T.Control {
     property color accent: Theme.ink
     property bool wheelAdjusts: true
     readonly property bool dragging: mouse.dragging
-    readonly property real shownPosition: dragging ? Math.max(0, Math.min(1, mouse.wanted)) : position
+    readonly property real shownPosition: mouse.shownValue
     readonly property real travel: Math.max(1, height - cap.height)
     signal editStarted
     signal edited(real position)
     signal editFinished
 
     function cancel() {
-        mouse.finish();
+        mouse.cancel();
     }
     function step(db: real) {
-        if (!dragging)
+        if (visible && enabled && !dragging) // nobody sees what a hidden one does
             edited(Levels.step(position, db, maxLevel));
     }
 
@@ -49,7 +49,7 @@ T.Control {
         case Qt.Key_Down: step(fine ? -0.1 : -0.5); break;
         case Qt.Key_PageUp: step(3); break;
         case Qt.Key_PageDown: step(-3); break;
-        case Qt.Key_Home: if (!dragging) edited(defaultPosition); break;
+        case Qt.Key_Home: if (visible && !dragging) edited(defaultPosition); break;
         default: return;
         }
         event.accepted = true;
@@ -123,55 +123,20 @@ T.Control {
 
     HoverHandler { id: hover }
 
-    MouseArea {
+    DragArea {
         id: mouse
-
-        property bool dragging: false
-        property real wanted: 0 // may be past the ends, so that the cap waits for the pointer
-        property real lastY: 0
-
-        function finish() {
-            if (!dragging)
-                return;
-            dragging = false;
-            root.editFinished();
-        }
-
         anchors.fill: parent
         cursorShape: Qt.SizeVerCursor
-        preventStealing: true
-        onPressed: event => {
-            root.forceActiveFocus(Qt.MouseFocusReason);
-            root.focusReason = Qt.MouseFocusReason; // also if it had the focus
-            lastY = event.y;
-            wanted = root.position;
-            dragging = true;
-            root.editStarted();
-        }
-        onPositionChanged: event => {
-            if (!dragging)
-                return;
-            const before = root.shownPosition;
-            wanted -= (event.y - lastY) / root.travel * (event.modifiers & Qt.ShiftModifier ? 0.1 : 1);
-            lastY = event.y;
-            if (root.shownPosition !== before)
-                root.edited(root.shownPosition);
-        }
-        onReleased: finish()
-        onCanceled: finish()
-        onDoubleClicked: {
-            finish(); // so that a shaking hand does not move it off again
-            root.edited(root.defaultPosition);
-        }
-        onWheel: event => {
-            const delta = event.angleDelta;
-            if (!root.wheelAdjusts || Math.abs(delta.y) <= Math.abs(delta.x)) {
-                event.accepted = false;
-                return;
-            }
-            const notches = delta.y / 120 * (event.inverted ? -1 : 1);
-            root.step(notches * (event.modifiers & Qt.ShiftModifier ? 0.1 : 0.5));
-        }
+        control: root
+        vertical: true
+        value: root.position
+        travel: root.travel
+        wheelAdjusts: root.wheelAdjusts
+        onStarted: root.editStarted()
+        onMoved: value => root.edited(value)
+        onFinished: root.editFinished()
+        onResetRequested: root.edited(root.defaultPosition)
+        onStepped: (notches, fine) => root.step(notches * (fine ? 0.1 : 0.5))
     }
 
     FocusRing {

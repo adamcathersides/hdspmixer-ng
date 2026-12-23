@@ -15,7 +15,7 @@ T.Control {
     property bool wheelAdjusts: true
     readonly property real defaultValue: stereo ? 0 : 0.5
     readonly property bool dragging: mouse.dragging
-    readonly property real shownValue: dragging ? Math.max(0, Math.min(1, mouse.wanted)) : value
+    readonly property real shownValue: mouse.shownValue
     readonly property real shownPartner: dragging ? 1 - shownValue : partnerValue
     readonly property string text: {
         if (!stereo)
@@ -35,10 +35,10 @@ T.Control {
         return amount === 0 ? qsTr("Centre") : amount < 0 ? qsTr("Left %1%").arg(-amount) : qsTr("Right %1%").arg(amount);
     }
     function cancel() {
-        mouse.finish();
+        mouse.cancel();
     }
     function step(by: real) {
-        if (dragging)
+        if (!visible || !enabled || dragging)
             return;
         // Rounded, so that steps from either side meet the centre.
         edited(Math.max(0, Math.min(1, Math.round((value + by) * 1000) / 1000)));
@@ -50,6 +50,7 @@ T.Control {
     focusPolicy: Qt.StrongFocus
     onEnabledChanged: if (!enabled) cancel()
     onVisibleChanged: if (!visible) cancel()
+    onStereoChanged: cancel() // it means something else now
 
     readonly property real minimumValue: 0
     readonly property real maximumValue: 1
@@ -66,7 +67,7 @@ T.Control {
         switch (event.key) {
         case Qt.Key_Left: step(-by); break;
         case Qt.Key_Right: step(by); break;
-        case Qt.Key_Home: if (!dragging) edited(defaultValue); break;
+        case Qt.Key_Home: if (visible && !dragging) edited(defaultValue); break;
         default: return;
         }
         event.accepted = true;
@@ -119,61 +120,28 @@ T.Control {
         onHoveredChanged: if (!root.dragging) hovered ? Tips.show(root, root.text) : Tips.hide(root)
     }
 
-    MouseArea {
+    DragArea {
         id: mouse
-
-        property bool dragging: false
-        property bool mirrored: false // holding the partner's marker
-        property real wanted: 0
-        property real lastX: 0
-
-        function finish() {
-            if (!dragging)
-                return;
-            dragging = false;
+        anchors.fill: parent
+        cursorShape: Qt.SizeHorCursor
+        control: root
+        value: root.value
+        travel: width - 7
+        wheelAdjusts: root.wheelAdjusts
+        onStarted: x => {
+            // Reversed when holding the partner's marker.
+            const toFirst = Math.abs(x - first.x - 2.5), toSecond = Math.abs(x - second.x - 2.5);
+            reversed = root.stereo && (toFirst === toSecond ? x > width / 2 : toSecond < toFirst);
+            root.editStarted();
+        }
+        onMoved: value => root.edited(value)
+        onPositionChanged: if (dragging) Tips.showNow(root, root.text)
+        onFinished: {
             Tips.hide(root);
             root.editFinished();
         }
-
-        anchors.fill: parent
-        cursorShape: Qt.SizeHorCursor
-        preventStealing: true
-        onPressed: event => {
-            root.forceActiveFocus(Qt.MouseFocusReason);
-            root.focusReason = Qt.MouseFocusReason; // also if it had the focus
-            lastX = event.x;
-            wanted = root.value;
-            const toFirst = Math.abs(event.x - first.x - 2.5), toSecond = Math.abs(event.x - second.x - 2.5);
-            mirrored = root.stereo && (toFirst === toSecond ? event.x > width / 2 : toSecond < toFirst);
-            dragging = true;
-            root.editStarted();
-        }
-        onPositionChanged: event => {
-            if (!dragging)
-                return;
-            const before = root.shownValue;
-            const fine = event.modifiers & Qt.ShiftModifier ? 0.1 : 1;
-            wanted += (event.x - lastX) / (width - 7) * fine * (mirrored ? -1 : 1);
-            lastX = event.x;
-            if (root.shownValue !== before)
-                root.edited(root.shownValue);
-            Tips.showNow(root, root.text);
-        }
-        onReleased: finish()
-        onCanceled: finish()
-        onDoubleClicked: {
-            finish();
-            root.edited(root.defaultValue);
-        }
-        onWheel: event => {
-            const delta = event.angleDelta;
-            if (!root.wheelAdjusts || Math.abs(delta.y) <= Math.abs(delta.x)) {
-                event.accepted = false;
-                return;
-            }
-            const notches = delta.y / 120 * (event.inverted ? -1 : 1);
-            root.step(notches * (event.modifiers & Qt.ShiftModifier ? 0.005 : 0.02) * (root.stereo ? -1 : 1));
-        }
+        onResetRequested: root.edited(root.defaultValue)
+        onStepped: (notches, fine) => root.step(notches * (fine ? 0.005 : 0.02) * (root.stereo ? -1 : 1))
     }
 
     FocusRing {

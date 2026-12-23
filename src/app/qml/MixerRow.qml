@@ -22,6 +22,32 @@ Item {
     readonly property alias list: list
     signal toggled
     signal menuRequested(Strip strip, real x, real y)
+    signal letGo(PairStrip pair)
+    signal reshaped // strips joined or split
+
+    // The pair with the control that has the focus, or would have it if the window
+    // had. Or null.
+    function focusedPair(): PairStrip {
+        if (!list.focus)
+            return null;
+        for (let i = 0; i < list.count; ++i) {
+            const pair = list.itemAtIndex(i) as PairStrip;
+            if (pair?.focusedControl())
+                return pair;
+        }
+        return null;
+    }
+
+    // What nobody sees must not take keys.
+    onExpandedChanged: {
+        const pair = expanded ? null : focusedPair();
+        if (!pair)
+            return;
+        const reason = pair.focusedControl().focusReason;
+        pair.cancelEdits();
+        header.focus = true;
+        header.focusReason = reason;
+    }
 
     clip: true
 
@@ -92,7 +118,9 @@ Item {
             model: root.model
             mixAccent: root.accent
             wheelAdjusts: root.wheelAdjusts
-            ListView.onPooled: cancelEdits()
+            id: pair
+            onLetGo: root.letGo(pair)
+            onJoinedChanged: root.reshaped()
             onMenuRequested: (strip, x, y) => root.menuRequested(strip, x, y)
         }
     }

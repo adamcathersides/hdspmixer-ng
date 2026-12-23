@@ -1,22 +1,31 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 
-// What a right-click on a strip offers.
+// What a right-click on a strip offers. It remembers the channel, not the strip,
+// which may show another one later. MixerView closes it when strips move.
 T.Menu {
     id: root
 
-    property Strip strip: null
+    property int row
+    property int channel
+    property string levelPath
+    signal renameRequested(int row, int channel)
+    signal used
 
-    function openFor(which: Strip, x: real, y: real) {
-        strip = which;
-        popup(which, x, y);
+    function openFor(strip: Strip, x: real, y: real) {
+        row = strip.row;
+        channel = strip.strip.channel;
+        levelPath = strip.levelPath;
+        popup(strip, x, y);
     }
 
     component Entry: T.MenuItem {
         id: entry
         implicitWidth: 170
         implicitHeight: 32
+        onTriggered: root.used()
         background: Rectangle {
             radius: 4
             color: entry.highlighted ? "#525a63" : "transparent"
@@ -47,10 +56,10 @@ T.Menu {
 
     Entry {
         text: qsTr("Reset to 0 dB")
-        onTriggered: root.strip.resetLevel()
+        onTriggered: Mixer.set(root.levelPath, 1)
     }
     Entry {
         text: qsTr("Rename")
-        onTriggered: root.strip.editName()
+        onTriggered: root.renameRequested(root.row, root.channel)
     }
 }

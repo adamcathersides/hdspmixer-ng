@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import QtQuick
+import QtQuick.Templates as T
 
 // Two neighbouring channels, or one stereo strip if they are linked. It has the
 // same size either way.
@@ -16,6 +17,9 @@ Item {
     readonly property bool selected: output && Mixer.selectedPair === index
     readonly property bool joined: left.linked && right.valid
     signal menuRequested(Strip strip, real x, real y)
+    // Whatever refers to these strips must let go of them: they will show other
+    // channels.
+    signal letGo
 
     // The strip that shows a channel, 0 or 1 within the pair.
     function stripOf(side: int): Strip {
@@ -24,6 +28,33 @@ Item {
     function cancelEdits() {
         leftStrip.cancelEdits();
         rightStrip.cancelEdits();
+    }
+    // See Strip.focusedControl
+    function focusedControl(): T.Control {
+        return link.focus ? link : leftStrip.focusedControl() ?? rightStrip.focusedControl();
+    }
+    function release() {
+        cancelEdits();
+        letGo();
+    }
+    ListView.onPooled: release()
+
+    // When the second strip goes, its focus goes to the first, and before that:
+    // a hidden control no longer knows how it got the focus.
+    property bool secondShown: true
+    onJoinedChanged: {
+        moveFocus();
+        secondShown = !joined;
+    }
+    function moveFocus() {
+        const control = joined ? rightStrip.focusedControl() : null;
+        if (!control)
+            return;
+        const reason = control.focusReason; // read before it loses the focus
+        const successor = leftStrip.controls[rightStrip.controls.indexOf(control)] as T.Control;
+        rightStrip.cancelEdits();
+        successor.focus = true;
+        successor.focusReason = reason;
     }
 
     StripData {
@@ -66,6 +97,7 @@ Item {
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts
         onPressed: root.select()
+        onIdentityChanged: root.letGo()
         onMenuRequested: (x, y) => root.menuRequested(leftStrip, x, y)
     }
     Strip {
@@ -74,7 +106,7 @@ Item {
         x: leftStrip.half + 1
         width: root.width - x
         height: root.height
-        visible: !root.joined && right.valid
+        visible: root.secondShown && right.valid
         row: root.row
         strip: right
         partner: left
@@ -82,6 +114,7 @@ Item {
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts
         onPressed: root.select()
+        onIdentityChanged: root.letGo()
         onMenuRequested: (x, y) => root.menuRequested(rightStrip, x, y)
     }
 
@@ -91,6 +124,7 @@ Item {
     }
 
     LinkButton {
+        id: link
         objectName: "link"
         x: leftStrip.half - Math.floor(width / 2)
         y: leftStrip.zoneBottom + 5

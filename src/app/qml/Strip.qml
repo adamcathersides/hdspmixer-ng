@@ -24,15 +24,21 @@ Item {
     readonly property string title: name.text
     signal pressed
     signal menuRequested(real x, real y)
+    signal identityChanged // it shows another channel
 
     // From top to bottom, for the keyboard.
     readonly property list<Item> controls: [select, name, pan, fader, level, mute, solo]
 
-    function resetLevel() {
-        Mixer.set(levelPath, 1);
-    }
     function editName() {
         name.edit();
+    }
+    // The control that has the focus within its row's list, which remembers one
+    // even while the focus is elsewhere. Or null.
+    function focusedControl(): T.Control {
+        for (const control of controls)
+            if (control.focus || (control as EditableText)?.editing)
+                return control as T.Control;
+        return null;
     }
     function cancelEdits() {
         name.cancel();
@@ -55,10 +61,19 @@ Item {
     }
     Hold { id: levelHold }
     Hold { id: panHold }
+    property string typedPath // where a level that is being typed belongs
 
     Connections {
         target: root.strip
-        function onIdentityChanged() { root.cancelEdits(); }
+        function onIdentityChanged() {
+            root.cancelEdits();
+            root.identityChanged();
+        }
+    }
+    // What was typed for one channel is not for two, nor the other way round.
+    onStereoChanged: {
+        name.cancel();
+        level.cancel();
     }
 
     // --- Where things are
@@ -206,7 +221,8 @@ Item {
         Accessible.role: Accessible.EditableText
         Accessible.name: qsTr("Level of %1 in dB").arg(root.title)
         Accessible.description: text
-        onEdited: level => Mixer.set(root.levelPath, level)
+        onEditingChanged: if (editing) root.typedPath = root.levelPath
+        onEdited: level => Mixer.set(root.typedPath, level)
     }
     Label {
         x: root.metersX

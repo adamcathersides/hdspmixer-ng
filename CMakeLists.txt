@@ -64,7 +64,7 @@ qt_extract_metatypes(client) # for the QML names given to its types in ui
 # The user interface: the QML module Hdspmixer and the C++ types it uses.
 set(ui_singletons Theme Tips)
 set(ui_components
-    EditableText Fader FocusRing Label LevelField LinkButton Main MasterSwitches MessageView
+    DragArea EditableText Fader FocusRing Label LevelField LinkButton Main MasterSwitches MessageView
     MixerRow MixerView NameField PairStrip PanControl ScrollHandle Strip StripMenu Tip
     ToggleButton
 )

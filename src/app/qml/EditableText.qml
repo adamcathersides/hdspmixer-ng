@@ -3,8 +3,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 
-// A text that turns into a field on edit(). Enter or leaving it commits, Escape
-// does not.
+// A text that turns into a field on edit(). Enter, or going to something else in
+// the window, commits what was typed, if it is new. Escape does not, nor does
+// anything that takes the field away. While another window has the focus, the
+// field waits.
 T.Control {
     id: root
 
@@ -15,19 +17,34 @@ T.Control {
     property int maximumLength: 64
     property bool editing: false
     property string tip
+    property string initial // what the field began with
     readonly property alias truncated: label.truncated
     signal committed(string text)
     signal pressed(var mouse)
     signal doubleClicked
 
     function edit() {
-        if (!enabled)
+        if (!enabled || !visible || editing)
             return;
         Tips.hide(root);
+        initial = text;
         editing = true;
     }
     function cancel() {
+        if (!editing)
+            return;
+        const focused = loader.focus; // a scope of its own
         editing = false;
+        if (focused)
+            focus = true; // which the field had
+    }
+    // Asked while a part of the window is being hidden or disabled, from the top
+    // down: that may not have reached this item yet.
+    function usable(): bool {
+        for (let item = root; item; item = item.parent)
+            if (!item.visible || !item.enabled)
+                return false;
+        return true;
     }
     function finish(keepFocus: bool) {
         if (!editing)
@@ -36,7 +53,8 @@ T.Control {
         editing = false; // first, because it takes the focus away
         if (keepFocus)
             forceActiveFocus(Qt.TabFocusReason);
-        committed(typed);
+        if (typed !== initial)
+            committed(typed);
     }
 
     implicitHeight: 17
@@ -109,17 +127,24 @@ T.Control {
             selectByMouse: true
             maximumLength: root.maximumLength
             font: label.font
-            text: root.text
             Accessible.name: root.Accessible.name
             Component.onCompleted: {
+                text = root.initial; // no binding: it is the user's now
                 selectAll();
                 forceActiveFocus(Qt.OtherFocusReason);
             }
             onAccepted: root.finish(true)
-            onActiveFocusChanged: if (!activeFocus) root.finish(false)
+            onActiveFocusChanged: {
+                if (activeFocus || !Window.active)
+                    return;
+                if (root.usable())
+                    root.finish(false);
+                else
+                    root.cancel();
+            }
             Keys.onEscapePressed: {
                 root.cancel();
-                root.forceActiveFocus(Qt.TabFocusReason);
+                root.focusReason = Qt.TabFocusReason; // the key shows where it is
             }
         }
     }
