@@ -19,6 +19,9 @@ struct Change {
     double before = 0.0; // the old value; set by Mixer, never sent
 };
 
+// Of an output pair.
+enum class Role { None, Main, SpeakerB, Phones1, Phones2, Phones3, Phones4 };
+
 // What outputs and an input are used for: output pairs and a strip, -1 for none.
 struct Roles {
     int main = -1, speakerB = -1;

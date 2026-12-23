@@ -45,11 +45,11 @@ constexpr Named<GroupKind> kGroupKinds[] = {
     { GroupKind::Mute, u"mute" },
     { GroupKind::Solo, u"solo" },
 };
-constexpr Named<SetRole::Role> kRoles[] = {
-    { SetRole::None, u"none" },         { SetRole::Main, u"main" },
-    { SetRole::SpeakerB, u"speakerB" }, { SetRole::Phones1, u"phones1" },
-    { SetRole::Phones2, u"phones2" },   { SetRole::Phones3, u"phones3" },
-    { SetRole::Phones4, u"phones4" },
+constexpr Named<Role> kRoles[] = {
+    { Role::None, u"none" },         { Role::Main, u"main" },
+    { Role::SpeakerB, u"speakerB" }, { Role::Phones1, u"phones1" },
+    { Role::Phones2, u"phones2" },   { Role::Phones3, u"phones3" },
+    { Role::Phones4, u"phones4" },
 };
 constexpr Named<SnapshotAction::Do> kSnapshotActions[] = {
     { SnapshotAction::Store, u"store" },
@@ -453,8 +453,10 @@ QString defaultSocketPath(bool simulated)
 
 QString cardTypeName(CardType type) { return nameOf(kCardTypes, type); }
 QString speedName(Speed speed) { return nameOf(kSpeeds, speed); }
+QString roleName(Role role) { return nameOf(kRoles, role); }
 std::optional<CardType> cardTypeFromName(QStringView name) { return valueOf(kCardTypes, name); }
 std::optional<Speed> speedFromName(QStringView name) { return valueOf(kSpeeds, name); }
+std::optional<Role> roleFromName(QStringView name) { return valueOf(kRoles, name); }
 
 QString cleanName(QString name, int maxLength)
 {
@@ -505,7 +507,7 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
             [](const SetRole &m) {
                 return QJsonObject{ { "t", "role" },
                                     { "pair", m.pair + 1 },
-                                    { "role", nameOf(kRoles, m.role) } };
+                                    { "role", roleName(m.role) } };
             },
             [](const SetTalkInput &m) {
                 return QJsonObject{ { "t", "talkInput" }, { "ch", m.ch + 1 } };
@@ -610,7 +612,7 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
         return ReadCard{};
     } else if (type == QLatin1String("role")) {
         const auto pair = toIndex(json["pair"]);
-        const auto role = valueOf(kRoles, json["role"].toString());
+        const auto role = roleFromName(json["role"].toString());
         if (pair && role)
             return SetRole{ *pair, *role };
     } else if (type == QLatin1String("talkInput")) {

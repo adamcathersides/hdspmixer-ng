@@ -32,8 +32,11 @@ QString defaultSocketPath(bool simulated = false);
 
 QString cardTypeName(CardType);
 QString speedName(Speed);
+// "none", "main", "speakerB", "phones1" to "phones4"
+QString roleName(Role);
 std::optional<CardType> cardTypeFromName(QStringView);
 std::optional<Speed> speedFromName(QStringView);
+std::optional<Role> roleFromName(QStringView);
 
 // Channels are 0-based here and 1-based in the JSON.
 
@@ -88,8 +91,6 @@ struct SubscribeMeters {
 struct ReadCard { };
 // {"t":"role","pair":1,"role":"main"}
 struct SetRole {
-    // "none", "main", "speakerB", "phones1" to "phones4"
-    enum Role { None, Main, SpeakerB, Phones1, Phones2, Phones3, Phones4 };
     int pair;
     Role role;
 };

@@ -35,7 +35,6 @@ constexpr int kCloseMs = 1000;
 constexpr ParamId kTalkback{ Kind::Talkback };
 
 static_assert(kSnapshotSlots == Snapshots::kSlots);
-static_assert(int(SetRole::Phones4) == int(Role::Phones4)); // both are in the same order
 
 // Whether the other end is closed, even if there is still something to read.
 bool hungUp(const QLocalSocket &socket)
@@ -439,7 +438,7 @@ void Server::setRole(Client &client, const SetRole &message)
     if (size_t(message.pair) >= engine_->mixer().layout().pairs.size())
         send(client, Error{ QStringLiteral("There is no such output pair.") });
     else
-        engine_->setRole(message.pair, Role(message.role));
+        engine_->setRole(message.pair, message.role);
 }
 
 void Server::setTalkInput(Client &client, const SetTalkInput &message)

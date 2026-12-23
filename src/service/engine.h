@@ -32,9 +32,6 @@ namespace hdsp {
 // Whether the original hdspmixer runs: it changes the same gains.
 bool stockMixerRunning(const QString &procDir = QStringLiteral("/proc"));
 
-// Of an output pair.
-enum class Role { None, Main, SpeakerB, Phones1, Phones2, Phones3, Phones4 };
-
 class Engine : public QObject {
     Q_OBJECT
 public:
