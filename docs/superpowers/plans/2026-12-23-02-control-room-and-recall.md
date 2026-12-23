@@ -312,6 +312,20 @@ Each `beginEdit`..`endEdit` is one edit number, counted from 1; an edit outside 
 - [ ] **Step 4:** Whole suite. Expected: PASS.
 - [ ] **Step 5:** Commit `app: themes`.
 
+### Task 14: Every card of the original (independent of the others)
+
+The user's requirement: compatible with all cards that the original hdspmixer supports.
+
+**Files:** Create `tests/tst_compat.cpp`; Modify `tests/tst_layout.cpp`, `src/core/layout.cpp` and `src/card/alsa_card.cpp` only where something is wrong, `CMakeLists.txt`
+
+- For each type (Multiface, Digiface, RPM, 9652, 9632 with each expansion board state, MADI and MADIface, AES32 and HDSPe AES, RayDAT, AIO) and each speed the card has: compare with the original's source what the service would do. Which name is recognised; the number of inputs, playbacks and outputs; the hardware number of each source and destination, the playback offset; the meter of each; which speed goes with which clock source and sample rate, autosync included; which mixer element, interface and ioctl is used.
+- The expected numbers stand in the test as literal data taken from the original's tables, not computed by our code.
+- One test per type and speed runs the engine on the simulated card: one send per source and destination goes to exactly the crosspoint that the original writes.
+- Where the kernel's driver (`sound/pci/rme9652/hdsp.c`, `hdspm.c`) contradicts the original, say so; follow the driver only if the original cannot work there.
+- The report lists for every card what is proven by comparison, what differs on purpose and why, and what only a real card can show.
+
+- [ ] **Step 1:** Write the tests. **Step 2:** Run; each failure is a finding: fix our side, or explain. **Step 3:** Whole suite. Expected: PASS. **Step 4:** Commit `tests: every card and speed against the original hdspmixer`.
+
 ### Task 10: Documentation (last)
 
 **Files:** Modify `README.md`
