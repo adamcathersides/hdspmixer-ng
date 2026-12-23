@@ -26,7 +26,7 @@
 - The UI never waits for the service before a control moves.
 - Never cause a level jump the user did not ask for.
 - Hardware gain: 0 off, 32768 = 0 dB, 65535 max. Playback source offset: 26 (9652, Digiface, Multiface, RPM), 16 (9632), 64 (HDSPe).
-- Reference source, read-only, never modify: `/home/adam/git/alsa-tools/hdspmixer/src` ("ORIG" below).
+- Reference source, read-only, never modify: `hdspmixer/src` in a checkout of alsa-tools ("ORIG" below).
 - Channel numbers are 1-based in paths and UI, 0-based in C++.
 - Prerequisite, needs the user's sudo: `sudo apt install cmake ninja-build qt6-base-dev qt6-declarative-dev qml6-module-qttest`
 - Build and test: `cmake -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure`
@@ -172,7 +172,7 @@ QCOMPARE(gain(m, 26, 1), 8192);
   - Link on strips 3 and 4: level, mute and solo follow; pan mirrors (`1 - pan`); both changes are returned. Turning link on copies the odd strip's levels to the even strip. Link set on an even strip acts on its pair.
   - `setCell`: with L = 1.0, setting R = 1.0 gives level 2.0, pan 0.5 and both gains 32768. Setting a cell to 0 leaves the other side unchanged. A cell is limited to `2.0 - other side`.
   - `setCell(…, 0)` on the only active side keeps the previous pan.
-  - `adopt` then `gains()` reproduces the source within 1 count, for this real pattern: `(7,0)=326 (7,1)=326 (26,0)=352 (26,6)=29323 (26,24)=32768 (27,1)=352 (27,7)=29323 (27,25)=32768`.
+  - `adopt` then `gains()` reproduces the source within 1 count, for this pattern: `(7,0)=326 (7,1)=326 (26,0)=352 (26,6)=29323 (26,24)=32768 (27,1)=352 (27,7)=29323 (27,25)=32768`.
 - [ ] **Step 2:** Run. Expected: fails to compile.
 - [ ] **Step 3: Implement.** Adopt per source and pair: `level = (l+r)/32768`, `pan = r/(l+r)`, default pan if both are 0, outputs 1.0, no mutes, solos or links.
 - [ ] **Step 4:** `ctest -R tst_mixer`. Expected: PASS.
@@ -235,7 +235,7 @@ float rmsToLinear(uint64_t raw);    // sqrt(raw / (1125899638407184.0 * 8191.0))
   - `identity()` = long name up to `" at 0x"`, plus the PCI path from `/sys/class/sound/cardN/device`.
   - `ENODEV` emits `lost()`; retry every 2 s, then `found()`. `EACCES` returns an error naming the `audio` group.
   - HDSPe cards use `SNDRV_HDSPM_IOCTL_GET_PEAK_RMS`.
-- [ ] **Step 4:** `tools/probe.cpp` prints identity, speed, non-zero gains and meters, using a read-only control handle. Run `build/probe`. Expected on this machine: `RME Hammerfall HDSP 9652`, Single, and a gain list with no errors. It must contain no write call.
+- [ ] **Step 4:** `tools/probe.cpp` prints identity, speed, non-zero gains and meters, using a read-only control handle. Run `build/probe`. Expected with an HDSP 9652: `RME Hammerfall HDSP 9652`, Single, and a gain list with no errors. It must contain no write call.
 - [ ] **Step 5:** `ctest -R tst_alsa_convert`. Expected: PASS. Commit `card: ALSA backend and read-only probe`.
 
 ### Task 6: Saved state and engine
@@ -294,8 +294,15 @@ File: `{"version":1,"names":{"<row>/<channel id>":"Vox"},"speeds":{"single":{"<p
 
 | Direction | JSON |
 |---|---|
-| to service | `{"t":"hello","v":1}` · `{"t":"set","p":path,"v":n}` · `{"t":"cell","row":"input","ch":1,"out":1,"v":n}` · `{"t":"name","row":"input","ch":1,"v":"Vox"}` · `{"t":"meters","on":true}` · `{"t":"readCard"}` |
-| from service | `{"t":"state","v":1,"card":{…},"layout":{…},"names":{…},"values":{path:n},"warnings":[…]}` · `{"t":"changed","c":[[path,n],…]}` · `{"t":"name",…}` · `{"t":"status",…}` · `{"t":"error","m":text}` |
+| to service | `{"t":"hello","v":2}` · `{"t":"set","p":path,"v":x}` · `{"t":"cell","row":"input","ch":1,"out":1,"v":x}` · `{"t":"restore","row":"input","ch":5,"pair":1,"level":x,"pan":x,"partnerPan":x}` · `{"t":"name","row":"input","ch":1,"v":"Vox"}` · `{"t":"meters","on":true}` · `{"t":"readCard"}` |
+| from service | `{"t":"state","v":2,"g":1,"card":{…},"layout":{…},"names":{…},"values":{path:x},"warnings":[…]}` · `{"t":"changed","c":[[path,x],…]}` · `{"t":"name",…}` · `{"t":"status",…}` · `{"t":"error","m":text}` |
+
+Every request that changes something (`set`, `cell`, `restore`, `name`, `readCard`) also has:
+
+- `"n"`, optional: a number that counts up from 1. `state`, `changed` and `name` from the service carry `"ack"`, the highest `n` it has processed from that client, or 0. A value for a control that the client has set in a request with a higher number is out of date.
+- `"g"`, required: that of the state it is based on. `g` goes up whenever the speed or the expansion differ from the last state sent, but not for "Read from card". A request with another `g` is acknowledged and otherwise ignored, without an error: the same path is another channel then, and the new state is already on its way. The client forgets all its edits when `g` changes.
+
+`restore` puts back the level and pan of a send in one step, and those of a linked partner: `partnerPan` is there if the strips were linked. If that has changed since, nothing happens. The answer is a `changed` with the present values.
 
 Echo rule: a change goes to every client, except that the sender is not told about a value it set itself **unless the stored value differs** (clamped) or a different parameter changed as a result (link).
 

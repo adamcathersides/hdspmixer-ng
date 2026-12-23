@@ -15,9 +15,18 @@ This project is not affiliated with RME.
 
 ## State of the project
 
-Early, but usable. It is developed with an HDSP 9652. The other cards that the
-Linux drivers know (HDSP 9632, Digiface, Multiface, RPM, and the HDSPe MADI, AES,
-RayDAT and AIO) are in the code but nobody has tried them yet.
+Early, but usable. Tested on an HDSP 9652:
+
+- the service starts without writing to the card: all 1352 gains stayed as they were,
+- a single level that was changed was right at the card, and so was its old value
+  when it was put back,
+- a restart with the saved mix wrote nothing.
+
+Not tested on a real card yet: how it sounds, changing the sample rate, the meters
+with a signal, and sleep and resume.
+
+The other cards that the Linux drivers know (HDSP 9632, Digiface, Multiface, RPM, and
+the HDSPe MADI, AES, RayDAT and AIO) are in the code but nobody has tried them yet.
 
 Still to come: roles for main and phones outputs, snapshots, MIDI and OSC remote
 control, packages.
@@ -39,19 +48,20 @@ Ubuntu 25.04 and later. Ubuntu 24.04 has an older Qt.
 The last package is for the tests only. They use a simulated card and leave a
 real one alone:
 
-    QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build -j8 --output-on-failure
 
 ## Run
 
     build/hdspmixer-ng
 
 This starts the service if it does not run yet, and shows the mixer. The first
-time, it takes over the levels that the card has, so nothing changes until you
-move something. Later, it brings back your saved mix.
+time, it takes over and saves the levels that the card has, so nothing changes until
+you move something. Later, it brings back your saved mix.
 
-Close the old `hdspmixer` first. Both change the same levels, and the window
-reminds you while both are running. If the old one has changed levels in the
-meantime, the window says so; "Read from card" then shows them.
+Each sample rate range (up to 48 kHz, up to 96 kHz, and above) has its own mix. When
+the rate changes, levels that the window has no controls for at the new rate are
+turned off; they are back with the old rate. Only the first time at a rate the card
+stays as it is.
 
 To look around without a card, or without touching yours:
 
@@ -61,6 +71,24 @@ To install it, with an entry in the menu:
 
     sudo cmake --install build
     systemctl --user daemon-reload
+
+**After a reboot the card is silent** until the service runs and brings back your
+mix. So let it start whenever you log in:
+
+    systemctl --user enable --now hdspmixerd
+
+Nothing starts by itself if you run it from the build directory. There the card stays
+silent until you open the window.
+
+### Together with the old hdspmixer
+
+Close the old `hdspmixer` first, and make sure that nothing starts it at login.
+Starting it resets all levels, whether you do that or another service does. Both
+programs change the same levels, and the window reminds you while both are running.
+
+If the old one has changed levels in the meantime, the window says so, and "Read from
+card" then shows them. Press that before you restart the service, or the service
+brings back the saved mix instead.
 
 ## The service
 
@@ -87,6 +115,14 @@ After an update, stop the service and open the window again.
 | `~/.config/hdspmixer-ng-sim/` | the same for `--sim` |
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are respected.
+
+## Known limits
+
+- After sleep, the driver may report levels that the card has lost. Then the window
+  would show a mix that you do not hear. Whether this happens is not known yet.
+- The window holds at most +6 dB for left and right together. If another program has
+  set more, that stays until you change it or the service has to set it again, for
+  example after a reboot; then it is up to 6 dB quieter.
 
 ## Licence
 

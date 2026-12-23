@@ -64,14 +64,14 @@ private slots:
 
     void namesAndIdentities()
     {
-        const QString longName = "RME Hammerfall HDSP 9652 at 0xef300000, irq 19";
+        const QString longName = "RME Hammerfall HDSP 9652 at 0xfc000000, irq 16";
         QCOMPARE(cardName(longName), "RME Hammerfall HDSP 9652");
         QCOMPARE(cardName("RME AIO"), "RME AIO");
 
-        const QString path = "/sys/devices/pci0000:00/0000:00:1b.2/0000:04:01.0";
-        QCOMPARE(cardIdentity(longName, path), "RME Hammerfall HDSP 9652 pci-0000:04:01.0");
+        const QString path = "/sys/devices/pci0000:00/0000:00:1e.0/0000:05:00.0";
+        QCOMPARE(cardIdentity(longName, path), "RME Hammerfall HDSP 9652 pci-0000:05:00.0");
         // The address and interrupt may change from boot to boot.
-        QCOMPARE(cardIdentity("RME Hammerfall HDSP 9652 at 0xfc000000, irq 16", path),
+        QCOMPARE(cardIdentity("RME Hammerfall HDSP 9652 at 0xfd000000, irq 21", path),
                  cardIdentity(longName, path));
         QVERIFY(cardIdentity(longName, "/sys/devices/pci0000:00/0000:05:01.0")
                 != cardIdentity(longName, path));
@@ -83,7 +83,7 @@ private slots:
         QVERIFY(lacksFirmware("RME Hammerfall DSP at 0xfc000000, irq 16"));
         QVERIFY(!lacksFirmware("RME Hammerfall DSP + Multiface at 0xfc000000, irq 16"));
         QVERIFY(!lacksFirmware("RME Hammerfall HDSP 9652 at 0xfc000000, irq 16"));
-        QVERIFY(!lacksFirmware("HDA NVidia at 0xef080000 irq 17"));
+        QVERIFY(!lacksFirmware("HDA Intel PCH at 0xf7f10000 irq 30"));
     }
 
     // After any other error the card's descriptor may stay readable for ever.
