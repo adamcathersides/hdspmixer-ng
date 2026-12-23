@@ -1,0 +1,276 @@
+# hdspmixer-ng Plan 2: Control Room and Recall
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Main, Speaker B, Phones and talkback roles with dim and mono; undo/redo; eight snapshots; fader, mute and solo groups.
+
+**Architecture:** Roles and monitor switches live in `core::Mixer`, because they shape the gains. History and group arithmetic are pure `core` classes that the `Engine` drives. The service stays the only owner of state; the client learns the new state through protocol version 3 and a foldable panel at the right of the window shows it.
+
+**Tech Stack:** As Plan 1: C++20, CMake + Ninja, Qt 6.6+, ALSA.
+
+**Spec:** `docs/superpowers/specs/2026-12-22-hdspmixer-ng-design.md`
+
+**Plan series, revised:** 1 done. 2 this plan. 3 MIDI. 4 OSC and parameter reference. 5 parity and hardening: layout presets, hidden channels, free routing mode, default presets, file save/load, old preset import, several cards, loopback, meter preferences, clock status, sleep, saving off the mixer thread, a lock per card. 6 packaging and docs.
+
+## Global Constraints
+
+- C++20; Qt >= 6.6; GPL-2.0-or-later, SPDX line in every source file.
+- `core` links neither Qt nor ALSA.
+- One thread owns mixer state. No mutexes or worker threads touch it.
+- Automated tests never open a real card and never open a window on a desktop: `QT_QPA_PLATFORM=offscreen`, simulated card, temporary sockets and config folders. Never start, stop or signal a running `hdspmixerd`, `hdspmixer-ng` or `hdspmixer` that the test did not start.
+- MIDI/OSC/socket in to backend write: under 5 ms, 99th percentile.
+- The UI never waits for the service before the control that is being moved moves.
+- Never cause a level jump the user did not ask for.
+- Channel numbers are 1-based in paths, JSON and UI, 0-based in C++.
+- Anything stored that outlives a layout (roles, groups) names channels by `"<row>/<channel id>"`, as names do. An entry whose channel the present layout lacks is kept in the file and has no effect.
+- UI text: sentence case, plain words, `qsTr`. Colours and sizes from `Theme`. Every control works by keyboard and has an accessible name.
+- Files, comments, tests and commits hold no personal data: no user or host names, no home paths.
+- Work in the worktree and its own `build/`. Build and test: `cmake -B build -G Ninja && cmake --build build && ctest --test-dir build -j8 --output-on-failure`
+
+## Review Focus
+
+1. **Sample rate changes while dim is on:** Main stays dimmed at the new rate; it must never come up 20 dB louder. (Task 4)
+2. **The window dies or loses focus while Talk is held:** talkback ends. (Tasks 6, 8)
+3. **"Read from card" while dim, mono or Speaker B is on:** the sound stays the same, so the switches go off and the levels read are what is shown. (Tasks 2, 4)
+4. **A grouped fader is pulled to off and back up in one drag:** the others return to their own levels. (Task 5)
+5. **Undo after someone else, or a snapshot, changed the same control:** steps are undone in order and give exactly the earlier values, linked strips included. (Tasks 3, 5)
+
+## File Structure
+
+```
+src/core/     param, mixer (extended); history.{h,cpp} groups.{h,cpp} (new)
+src/service/  engine.{h,cpp} (extended); snapshots.{h,cpp} (new)
+src/ipc/      messages.{h,cpp} (version 3)
+src/client/   mixer_client.{h,cpp}, strip_model.{h,cpp} (extended); snapshot_model.{h,cpp} (new)
+src/app/qml/  ControlPanel, MonitorSection, SnapshotList, SnapshotRow, GroupGrid, RoleBadge (new); Main, Strip, StripMenu (extended)
+tests/        tst_history.cpp tst_groups.cpp (new), others extended
+```
+
+---
+
+### Task 1: Faster QML tests
+
+**Files:** Split `tests/qml/tst_strip.qml` (116 s of a 116 s suite) and `tests/qml/tst_matrix.qml` (57 s); shared helpers go to `tests/qml/` files that do not start with `tst_`.
+
+- [ ] **Step 1:** Count the test functions and data rows that `tst_qml -input <file>` reports now, per file.
+- [ ] **Step 2:** Split by topic so that no file takes over 35 s. Do not change, drop or weaken a test. CMake finds the files by itself.
+- [ ] **Step 3:** Run the suite with `-j8`. Expected: all pass; the total of functions is the same as before, apart from each new file's `initTestCase` and `cleanupTestCase`; wall time under 50 s.
+- [ ] **Step 4:** Commit `tests: split the slow QML tests`.
+
+### Task 2: Roles and monitor switches in the mixer
+
+**Files:** Modify `src/core/param.{h,cpp}`, `src/core/mixer.{h,cpp}`; Test `tests/tst_mixer.cpp`
+
+**Interfaces, produces:**
+```cpp
+enum class Kind { SendLevel, SendPan, Mute, Solo, Link, OutputLevel, MuteMaster, SoloMaster,
+                  Dim, DimLevel, Mono, SpeakerB, Talkback, TalkbackLevel,
+                  FaderGroup, MuteGroup, SoloGroup };
+bool isMixControl(Kind);   // the first eight: what a saved mix or snapshot holds
+struct Change { ParamId id; double value; double before = 0.0; }; // before: set by Mixer, never sent
+struct Roles {             // output pairs and an input, -1 for none
+    int main = -1, speakerB = -1;
+    std::array<int, 4> phones{ -1, -1, -1, -1 };
+    int talkInput = -1;
+    bool operator==(const Roles &) const = default;
+};
+const Roles &Mixer::roles() const;
+bool Mixer::setRoles(const Roles &); // out-of-range and duplicate pairs become -1, the first in declaration order wins; true if changed
+```
+Paths: `/master/dim`, `/master/dimLevel`, `/master/mono`, `/master/speakerB`, `/talkback/on`, `/talkback/level`, `/group/fader/1`..`4`, `/group/mute/1`..`4`, `/group/solo/1`..`4` (group number in `ch`). Levels are linear, 0..1. Defaults: dimLevel 0.1, talkback level 1, groups 1, the other switches 0. They exist without strips, and `all()` lists them after the old controls.
+
+Rules for `gains()`, for a source with send level `L`, pan `P` to a pair, output levels `Ol`, `Or`:
+- Main: silent while Speaker B is on and has a pair. Mono: both sides get `L * 0.5` instead of `L*(1-P)` and `L*P`. Dim, or Talkback on: output levels times `dimLevel`, once, not twice.
+- Speaker B's pair, if it has the role: silent unless the SpeakerB switch is on; then Main's sends with B's own output levels, and Main's mono and dim. Without a Main pair the role and the switch do nothing.
+- Phones: normal. While Talkback is on, the talk input's gain on each side is the larger of its own and `talkbackLevel * output level`, whatever its mute and other strips' solo say.
+- Without a Main pair, dim, mono and the switch to B do nothing.
+- `adopt` turns Dim, Mono, SpeakerB and Talkback off, and drops the Speaker B role unless B's pair is all zero at the card. Other roles, levels and groups stay. So `gains()` gives what the card plays.
+
+- [ ] **Step 1: Write failing tests**, one per rule above, with a 9652 at single speed, Main pair 0, B pair 1, Phones pair 12, talk input 25. Among them:
+```cpp
+// source 0: level 1, pan 0 to Main; source 1: level 1, pan 1; outputs 1
+QCOMPARE(gain(src0, mainL), 32768);  // plain
+// mono:      src0 -> mainL 16384, mainR 16384; a centred source keeps its gains
+// dim:       src0 -> mainL 3277; dim and talkback together also 3277
+// speakerB:  src0 -> mainL 0, bL 32768; with b output 0.5: 16384
+// B off:     every gain to pair 1 is 0 even if sends to it are not
+// talkback:  input 25, muted -> phones L and R 32768; its Main gain unchanged by talkback apart from dim
+// no roles:  gains() equal to those of Plan 1 for a random mix (all switches on)
+// adopt:     with every switch on, adopt(read) then gains() == read, B playing and B silent
+```
+  Also: `toPath`/`fromPath` round trips for every new control, `/group/fader/5` and `/talkback/1` rejected; `before` holds the old value for `set`, `setCell`, `restore`, link changes and partners.
+- [ ] **Step 2:** `ctest -R tst_mixer`. Expected: does not compile.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Whole suite. Expected: PASS; saved mixes still hold only mix controls (`toJson` in `engine.cpp` must skip the others).
+- [ ] **Step 5:** Commit `core: roles, dim, mono, speaker switch and talkback`.
+
+### Task 3: History and group arithmetic
+
+**Files:** Create `src/core/history.{h,cpp}`, `src/core/groups.{h,cpp}`; Test `tests/tst_history.cpp`, `tests/tst_groups.cpp`
+
+**Interfaces, consumes** `Change::before`. **Produces:**
+```cpp
+class History {
+public:
+    static constexpr size_t kMaxSteps = 200;
+    // One user action. It joins the newest step if that came from the same origin and
+    // has the same edit number; or if both edit numbers are 0, the first control is the
+    // same and less than 1000 ms have passed since that step last grew. Clears redo.
+    void add(const std::vector<Change> &, int origin, int64_t edit, int64_t nowMs);
+    // The value a control had before the step that such an action would join; nullopt if none.
+    std::optional<double> before(const ParamId &first, const ParamId &control, int origin, int64_t edit, int64_t nowMs) const;
+    std::vector<Change> undo(); // values to store, in no special order; empty if none
+    std::vector<Change> redo();
+    bool canUndo() const; bool canRedo() const;
+    void clear();
+};
+enum class GroupKind { Fader, Mute, Solo };
+struct Strip { Row row; int ch; auto operator<=>(const Strip &) const = default; };
+struct Groups { std::array<std::array<std::set<Strip>, 4>, 3> members; }; // by GroupKind, number
+// What else to set when a user sets id to value: ids and values for Mixer::set.
+// base gives a control's value at the start of the gesture.
+std::vector<Change> followers(const Mixer &, const Groups &, const ParamId &id, double value,
+                              const std::function<double(const ParamId &)> &base);
+```
+Joining keeps the first `before` and the latest value of each control; controls that are back where they began leave the step, and an empty step is removed. Only mix controls are recorded.
+
+Followers: `SendLevel` moves the other input and playback members' sends to the same pair, `OutputLevel` the other output members; each to `base(member) * value / base(id)`; nothing follows if `base(id)` is 0. `Mute` and `Solo` give every member the same value; outputs have neither. A group whose switch is 0 does nothing. A strip in several groups moves each other strip once. A linked partner of the moved strip is not a follower. Pan, link and matrix edits have no followers.
+
+- [ ] **Step 1: Write failing tests** for every sentence above, among them: 300 adds leave 200 steps; drag 1 -> 0.2 -> 1 with one edit number leaves no step; 999 ms joins and 1000 ms does not; another origin does not join; undo then redo gives the exact doubles; members at 1.0 and 0.25, first pulled to 0 then 0.5 in one gesture gives 0 then 0.125.
+- [ ] **Step 2:** Run. Expected: does not compile.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `ctest -R 'tst_history|tst_groups'`. Expected: PASS.
+- [ ] **Step 5:** Commit `core: undo history and groups`.
+
+### Task 4: Roles and monitor state in the service
+
+**Files:** Modify `src/service/engine.{h,cpp}`, `src/service/store.cpp`; Test `tests/tst_engine.cpp`
+
+**Interfaces, produces:**
+```cpp
+enum class Role { None, Main, SpeakerB, Phones1, Phones2, Phones3, Phones4 };
+void Engine::setRole(int pair, Role);      // takes the role from its present pair, and the pair's present role
+void Engine::setTalkInput(int input);      // -1 for none
+signals: void rolesChanged();              // read them from mixer().roles()
+```
+File, all optional: `"roles":{"main":"output/adat1.1","speakerB":...,"phones1":...,"talkInput":"input/spdif.l"}` (a pair goes by its left channel) and `"monitor":{"<path>":value}` for Dim, DimLevel, Mono, SpeakerB, TalkbackLevel and group switches that are not at their default. `Store` rejects a file whose new members have the wrong types, as for the others.
+
+- [ ] **Step 1: Write failing tests:** roles and monitor switches come back after a restart, Talkback never does; with dim on, a change from 48 to 96 kHz writes no gain to a Main output that is above its dimmed value, including while the change is in progress (check every write of the simulated card); a role whose channel 96 kHz lacks is back at 48 kHz; `readFromCard` with dim, mono and B on writes nothing to the card and turns them off, and says so to clients through `reset`; a file of Plan 1 loads unchanged; starting with a Plan 1 file writes no gain; wrong types in `roles` or `monitor` make the file `.bad`; a stock mixer running at start still means that nothing is written.
+- [ ] **Step 2:** Run. Expected: does not compile.
+- [ ] **Step 3:** Implement. Carry monitor values into every new `Mixer`, before anything can be flushed. If adoption dropped the Speaker B role, save that.
+- [ ] **Step 4:** Whole suite. Expected: PASS.
+- [ ] **Step 5:** Commit `service: roles and monitor switches`.
+
+### Task 5: Undo, groups and snapshots in the service
+
+**Files:** Modify `src/service/engine.{h,cpp}`, `src/service/store.cpp`; Create `src/service/snapshots.{h,cpp}`; Test `tests/tst_engine.cpp`
+
+**Interfaces, consumes** Tasks 3 and 4. **Produces:**
+```cpp
+// set, setCell and restoreSend get a last parameter: qint64 edit = 0
+void Engine::undo(); void Engine::redo();
+bool Engine::canUndo() const; bool Engine::canRedo() const;
+void Engine::setGroupMember(GroupKind, int group, Row, int ch, bool member); // a linked partner goes along
+const Groups &Engine::groups() const;      // of the present layout
+struct SnapshotInfo { QString name; bool filled; };          // filled: has a mix for the present speed
+std::array<SnapshotInfo, 8> Engine::snapshots() const;
+int Engine::activeSnapshot() const;        // last stored or recalled, -1 for none
+bool Engine::snapshotModified() const;     // a mix control has changed since
+void Engine::storeSnapshot(int); void Engine::recallSnapshot(int);
+void Engine::renameSnapshot(int, const QString &); void Engine::clearSnapshot(int);
+signals: void historyChanged(); void groupsChanged(); void snapshotsChanged();
+```
+A snapshot holds the mix controls of one or more speeds; storing replaces only the present speed's. Recall does nothing if there is none for the present speed. It leaves names, roles, groups and monitor switches alone, sets exact values without linking or groups, writes only changed crosspoints, and is one undo step. Default name `Snapshot 1`..`8`; names go through `cleanName`; clearing restores the default name. History is cleared by a new layout and by adoption. Undo and redo emit `changed` with origin 0, so that whoever asked is told, too.
+File, optional: `"groups":{"fader":[["input/adat1.1"],[],[],[]],"mute":[...],"solo":[...]}`, `"snapshots":[{"name":"Tracking","speeds":{"single":{"<path>":value}}}, ...]` (8 entries, `{}` for an unused one).
+
+- [ ] **Step 1: Write failing tests:** every sentence above; group drag through off and back with one edit number; undo of a group move returns all members at once; undo after a recall, then again for the edit before it; recall with dim on keeps Main dimmed; recall of a mix with solos and links gives `all()` equal to the stored one; snapshots and groups survive a restart, a rate change and channels missing at the other rate; modified goes on with a fader and not with dim; history and groups are untouched when nothing changed.
+- [ ] **Step 2:** Run. Expected: does not compile.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Whole suite and `build/bench_latency`. Expected: PASS; p99 under 1 ms with two full fader groups active.
+- [ ] **Step 5:** Commit `service: undo, groups and snapshots`.
+
+### Task 6: Protocol version 3
+
+**Files:** Modify `src/ipc/messages.{h,cpp}`, `src/service/server.{h,cpp}`; Test `tests/tst_server.cpp`
+
+**Interfaces, produces:** `kProtocolVersion = 3`. `Numbers` gets `qint64 e = 0`, sent with `set`, `cell` and `restore` if not 0. New requests, all with `n` and `g`:
+```json
+{"t":"role","pair":1,"role":"main"}            {"t":"talkInput","ch":26}   (0 for none)
+{"t":"group","kind":"fader","group":1,"row":"input","ch":3,"on":true}
+{"t":"snapshot","slot":1,"do":"store"}         do: store, recall, clear, or rename with "name"
+{"t":"undo"}                                   {"t":"redo"}
+```
+Roles: `none`, `main`, `speakerB`, `phones1`..`phones4`. The state message gets `roles`, `groups`, `snapshots`, `history`; each is also an event of its own, sent to everyone when it changes, with the same body:
+```json
+{"t":"roles","main":1,"speakerB":0,"phones":[13,0,0,0],"talkInput":26}
+{"t":"groups","fader":[[["input",3]],[],[],[]],"mute":[...],"solo":[...]}
+{"t":"snapshots","slots":[{"name":"Tracking","filled":true}, ...],"active":1,"modified":false}
+{"t":"history","undo":true,"redo":false}
+```
+C++ types: `SetRole`, `SetTalkInput`, `SetGroupMember`, `SnapshotAction`, `Undo`, `Redo`; events `RolesEvent`, `GroupsEvent`, `SnapshotsEvent`, `HistoryEvent`.
+
+Talkback is held by clients: it is on while at least one client that set it on is connected and has not set it off. A client that disconnects, however it does, lets go.
+
+- [ ] **Step 1: Write failing tests:** round trip of every message; each malformed field gives an error and leaves the state alone; a wrong `g` is acknowledged and ignored; two clients see each other's roles, groups, snapshots and history; two holders of talkback, one is killed, the other lets go; a version 2 client is refused with the version; the state of a card without strips.
+- [ ] **Step 2:** Run. Expected: does not compile.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Whole suite. Expected: PASS.
+- [ ] **Step 5:** Commit `ipc: protocol version 3`.
+
+### Task 7: Client
+
+**Files:** Modify `src/client/mixer_client.{h,cpp}`, `src/client/strip_model.{h,cpp}`; Create `src/client/snapshot_model.{h,cpp}`; Test `tests/tst_client.cpp`
+
+**Interfaces, produces** for QML on `Mixer`:
+- Properties: `dim`, `mono`, `speakerB`, `talkback` (bool), `dimLevel`, `talkbackLevel`; `mainPair`, `speakerBPair`, `talkInput` (-1 for none), `phonesPairs` (list of 4); `canUndo`, `canRedo`; `groupSwitches` (list of 12 bools: fader, mute, solo); `snapshots` (`SnapshotModel *` with roles `name`, `filled`, `active`, `modified`, always 8 rows). Setting switches goes through `set(path, v)` as before.
+- Invokables: `setRole(int pair, const QString &role)`, `setTalkInput(int ch)`, `setGroupMember(const QString &kind, int group, int row, int ch, bool)`, `storeSnapshot(int)`, `recallSnapshot(int)`, `renameSnapshot(int, const QString &)`, `clearSnapshot(int)`, `undo()`, `redo()`.
+- `StripModel` roles: `role` ("", "main", "speakerB", "phones1".., for outputs; "talk" for the talk input), `faderGroups`, `muteGroups`, `soloGroups` (bit masks).
+
+Each `beginEdit`..`endEdit` is one edit number, counted from 1; an edit outside of that has number 0, and pair or matrix edits that send several requests at once share one number. Monitor switches show at once, as faders do. Group followers, snapshots, undo and roles are not predicted: the service's answer shows them.
+
+- [ ] **Step 1: Write failing tests** against a real server with a simulated card: every property and invokable; the drag of a grouped fader moves the others and never moves back the one being held; undo during someone else's drag; undo right after an edit gives the value before the edit although the edit is still unacknowledged; a lost connection clears `talkback`, and does not send it again.
+- [ ] **Step 2:** Run. Expected: does not compile.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Whole suite. Expected: PASS.
+- [ ] **Step 5:** Commit `client: control room, snapshots, groups and undo`.
+
+### Task 8: Control panel with roles and monitor section
+
+**Files:** Create `src/app/qml/{ControlPanel,MonitorSection,RoleBadge}.qml`; Modify `Main.qml`, `Strip.qml`, `StripMenu.qml`, `window_memory.{h,cpp}`, `CMakeLists.txt`; Test `tests/qml/tst_control_panel.qml`, `tests/tst_app.cpp`
+
+- Panel at the right of both views, 220 px wide; `C` or its header folds it; the window remembers that. Below 1100 px window width it starts folded.
+- Monitor section: Dim, Mono, Speaker B (shown if it has a pair), Talk (shown if there is a talk input), and the dim and talk levels as editable dB fields. Without a Main pair, one line instead: "Right-click an output and choose Main to use dim, mono and talkback."
+- Talk is on while held: pointer, touch, Space on the focused button, or the `T` key. It ends on release, on cancel, when the window loses focus, and when the button is hidden or disabled. Key repeat does nothing.
+- Shortcuts: `D` dim, `O` mono, `B` Speaker B. Not while text is edited.
+- Strip menu: outputs get "Use as" with None, Main, Speaker B, Phones 1-4, and a check mark at the present one; inputs get "Use as talkback mic" with a check mark. Under "Speaker B" a second line: "Plays the Main mix when switched on, otherwise silent".
+- Strips with a role show a small badge: Main, B, Ph 1..4, Talk. While dim, mono or B is on, that shows at Main's strip, too, so that a quiet Main is explained with the panel folded.
+
+- [ ] **Step 1: Write failing QML tests** for each line above.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement in the look of the existing controls; look at pictures from `build/screenshot` (offscreen, simulated card) at 1920x1080 and 1280x720 and correct what is off.
+- [ ] **Step 4:** Whole suite. Expected: PASS. Frame time with all meters moving stays under 8 ms at 1920x1080.
+- [ ] **Step 5:** Commit `app: control panel with roles, dim, mono and talkback`.
+
+### Task 9: Snapshots, undo and groups in the window
+
+**Files:** Create `src/app/qml/{SnapshotList,SnapshotRow,GroupGrid}.qml`; Modify `ControlPanel.qml`, `StripMenu.qml`, `Main.qml`, `CMakeLists.txt`; Test `tests/qml/tst_snapshots.qml`, `tests/qml/tst_groups.qml`
+
+- Undo and Redo buttons in the header; `Ctrl+Z`, `Ctrl+Shift+Z`. While text is edited these belong to the text. Undo during a drag first ends the drag.
+- Snapshots: 8 rows with number and name. Click recalls a filled one; `Ctrl+1`..`8` as well. The active one is marked, with "edited" if modified. Right-click: Store, Recall, Rename, Clear. Click on an empty one stores there. Store on a filled one, and Clear, ask in the row itself: "Replace Tracking?" with Replace and Cancel.
+- Groups: a grid, three rows (Faders, Mutes, Solos) by four, each button switching its group on or off; those without members are dim. Hovering or focusing one highlights its strips.
+- Strip menu: "Fader group", and for inputs and playbacks "Mute group" and "Solo group", each with 1-4 and check marks. A linked pair is one member.
+
+- [ ] **Step 1: Write failing QML tests** for each line above.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement; look at pictures as in Task 8, with long names too.
+- [ ] **Step 4:** Whole suite. Expected: PASS.
+- [ ] **Step 5:** Commit `app: snapshots, undo and groups`.
+
+### Task 10: Documentation
+
+**Files:** Modify `README.md`
+
+- [ ] **Step 1:** Describe in the README's plain style what is new, the shortcuts, what Speaker B does to its outputs, that snapshots belong to a sample rate range, and that after an update the service has to be stopped once. Update "State of the project" and "Still to come". Claim nothing as tested on a card that was not.
+- [ ] **Step 2:** Commit `docs: control room, snapshots, groups and undo`.
+
+After the final review the controller tries the new version on the real card, with the user's agreement: gains before and after the switch must be identical, with no writes.
