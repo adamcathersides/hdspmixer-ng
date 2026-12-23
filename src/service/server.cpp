@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QLocalSocket>
 
+#include <poll.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -30,6 +31,20 @@ constexpr qint64 kMaxQueued = 8 * 1024 * 1024;
 // A client with more to say has to wait for the others after this.
 constexpr qint64 kMaxPassNs = 1'000'000;
 constexpr int kCloseMs = 1000;
+
+constexpr ParamId kTalkback{ Kind::Talkback };
+
+static_assert(kSnapshotSlots == Snapshots::kSlots);
+static_assert(int(SetRole::Phones4) == int(Role::Phones4)); // both are in the same order
+
+// Whether the other end is closed, even if there is still something to read.
+bool hungUp(const QLocalSocket &socket)
+{
+    if (socket.state() != QLocalSocket::ConnectedState)
+        return true;
+    pollfd end{ int(socket.socketDescriptor()), POLLRDHUP, 0 };
+    return ::poll(&end, 1, 0) != 0;
+}
 
 // Connects to a socket: 0, or the error.
 int probe(const QByteArray &path)
@@ -100,6 +115,7 @@ struct Server::Client {
     bool refused = false; // nothing it says counts any more
     bool gone = false;    // disconnected; what it sent before still counts
     bool scheduled = false;
+    bool talks = false; // holds talkback
 
     bool listens() const
     {
@@ -141,12 +157,19 @@ void Server::setEngine(Engine &engine, CardBackend &card)
         if (layout_ != layout)
             ++g_;
         layout_ = layout;
+        checkTalkback();
         broadcast(state());
         updateMeterTimer();
     };
     connect(engine_, &Engine::changed, this, &Server::onChanged);
     connect(engine_, &Engine::nameChanged, this, &Server::onNameChanged);
     connect(engine_, &Engine::statusChanged, this, &Server::onStatusChanged);
+    connect(engine_, &Engine::rolesChanged, this,
+            [this] { broadcast(RolesEvent{ engine_->mixer().roles() }); });
+    connect(engine_, &Engine::groupsChanged, this,
+            [this] { broadcast(GroupsEvent{ engine_->groups() }); });
+    connect(engine_, &Engine::snapshotsChanged, this, [this] { broadcast(snapshots()); });
+    connect(engine_, &Engine::historyChanged, this, [this] { broadcast(history()); });
     connect(engine_, &Engine::reset, this, sendState);
     sendState();
 }
@@ -188,6 +211,9 @@ void Server::process(int id)
     if (it == clients_.end() || it->second->scheduled)
         return;
     Client &client = *it->second;
+    // However it left, and before its last requests: they may take long.
+    if (client.talks && hungUp(*client.socket))
+        stopTalking(client);
 
     QElapsedTimer elapsed;
     elapsed.start();
@@ -237,10 +263,13 @@ bool Server::processNext(Client &client)
 
     // Before the changes it makes are sent. A refused request is processed too.
     client.ack = std::max(client.ack, numbers.n);
-    if (request)
+    if (request) {
         handle(client, *request, numbers);
-    else
+    } else {
         send(client, Error{ error });
+        if (client.talks)
+            stopTalking(client); // that may be what it wanted to say
+    }
     return true;
 }
 
@@ -271,20 +300,34 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
         send(client, Error{ noCardReason_ });
         return;
     }
+    const SetParam *const param = std::get_if<SetParam>(&request);
+    const bool aboutTalkback = param && param->id == kTalkback;
+    // In any layout. The state with the present one says that talkback is on, so
+    // everyone is told, the sender as well.
+    if (aboutTalkback && limited(Kind::Talkback, param->value) == 0.0) {
+        stopTalking(client);
+        if (talks())
+            send(client, Changed{ { { kTalkback, 1.0 } } });
+        return;
+    }
     // Meant for the channels of another layout. The client has the new state by
     // now, or will find it next.
     if (numbers.g != g_)
         return;
+    if (aboutTalkback) {
+        startTalking(client, *param);
+        return;
+    }
 
     std::visit(
         [&](const auto &message) {
             using T = std::decay_t<decltype(message)>;
             if constexpr (std::is_same_v<T, SetParam>) {
-                set(client, message);
+                set(client, message, numbers.e);
             } else if constexpr (std::is_same_v<T, SetCell>) {
-                setCell(client, message, numbers.n > 0);
+                setCell(client, message, numbers);
             } else if constexpr (std::is_same_v<T, RestoreSend>) {
-                restoreSend(client, message);
+                restoreSend(client, message, numbers.e);
             } else if constexpr (std::is_same_v<T, ChannelName>) {
                 setName(client, message);
             } else if constexpr (std::is_same_v<T, ReadCard>) {
@@ -292,6 +335,18 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
                     engine_->readFromCard();
                 else
                     send(client, Error{ QStringLiteral("The card is not connected.") });
+            } else if constexpr (std::is_same_v<T, SetRole>) {
+                setRole(client, message);
+            } else if constexpr (std::is_same_v<T, SetTalkInput>) {
+                setTalkInput(client, message);
+            } else if constexpr (std::is_same_v<T, SetGroupMember>) {
+                setGroupMember(client, message);
+            } else if constexpr (std::is_same_v<T, SnapshotAction>) {
+                act(client, message);
+            } else if constexpr (std::is_same_v<T, Undo>) {
+                engine_->undo();
+            } else if constexpr (std::is_same_v<T, Redo>) {
+                engine_->redo();
             }
         },
         request);
@@ -299,10 +354,10 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
 
 // The sender already shows what it sent, so it is told only what differs from
 // that, even if nothing changed here. The others are told by onChanged.
-void Server::set(Client &client, const SetParam &message)
+void Server::set(Client &client, const SetParam &message, qint64 edit)
 {
     ownChanges_.clear();
-    engine_->set(message.id, message.value, client.id);
+    engine_->set(message.id, message.value, client.id, edit);
     const std::optional<double> stored = engine_->mixer().get(message.id);
     if (!stored) {
         send(client, Error{ QStringLiteral("There is no control %1.")
@@ -324,10 +379,10 @@ void Server::set(Client &client, const SetParam &message)
 // values always. But another client may have changed the send meanwhile, and then
 // the sender's result is not ours. So if the request has a number, which lets the
 // sender recognise an outdated answer, it is always told both.
-void Server::setCell(Client &client, const SetCell &message, bool numbered)
+void Server::setCell(Client &client, const SetCell &message, Numbers numbers)
 {
     ownChanges_.clear();
-    engine_->setCell(message.row, message.ch, message.outCh, message.gain, client.id);
+    engine_->setCell(message.row, message.ch, message.outCh, message.gain, client.id, numbers.e);
     const Mixer &mixer = engine_->mixer();
     const ParamId level{ Kind::SendLevel, message.row, message.ch, message.outCh / 2 };
     const ParamId pan{ Kind::SendPan, message.row, message.ch, message.outCh / 2 };
@@ -338,7 +393,7 @@ void Server::setCell(Client &client, const SetCell &message, bool numbered)
 
     std::vector<Change> news;
     const double stored = mixer.cell(message.row, message.ch, message.outCh);
-    if (numbered || std::abs(stored - message.gain) > kSameGain)
+    if (numbers.n > 0 || std::abs(stored - message.gain) > kSameGain)
         news = { { level, *mixer.get(level) }, { pan, *mixer.get(pan) } };
     std::copy_if(ownChanges_.begin(), ownChanges_.end(), std::back_inserter(news),
                  [&](const Change &change) { return change.id != level && change.id != pan; });
@@ -348,9 +403,9 @@ void Server::setCell(Client &client, const SetCell &message, bool numbered)
 
 // The sender is always told all values that it has set at its own place, because
 // only then does it learn that this was refused.
-void Server::restoreSend(Client &client, const RestoreSend &message)
+void Server::restoreSend(Client &client, const RestoreSend &message, qint64 edit)
 {
-    engine_->restoreSend(message.row, message.ch, message.pair, message.state, client.id);
+    engine_->restoreSend(message.row, message.ch, message.pair, message.state, client.id, edit);
     std::vector<Change> values;
     for (int ch : { message.ch, message.ch ^ 1 }) {
         if (ch != message.ch && !message.state.partnerPan)
@@ -377,8 +432,96 @@ void Server::setName(Client &client, const ChannelName &message)
         send(client, ChannelName{ message.row, message.ch, stored });
 }
 
+// What these change is told to everyone, so the sender needs an answer only if it
+// asked for something impossible.
+void Server::setRole(Client &client, const SetRole &message)
+{
+    if (size_t(message.pair) >= engine_->mixer().layout().pairs.size())
+        send(client, Error{ QStringLiteral("There is no such output pair.") });
+    else
+        engine_->setRole(message.pair, Role(message.role));
+}
+
+void Server::setTalkInput(Client &client, const SetTalkInput &message)
+{
+    if (message.ch >= int(engine_->mixer().layout().inputs.size()))
+        send(client, Error{ QStringLiteral("There is no such input.") });
+    else
+        engine_->setTalkInput(message.ch);
+}
+
+void Server::setGroupMember(Client &client, const SetGroupMember &message)
+{
+    if (engine_->name(message.row, message.ch).isEmpty())
+        send(client, Error{ QStringLiteral("There is no such channel.") });
+    else if (message.row == Row::Output && message.kind != GroupKind::Fader)
+        send(client, Error{ QStringLiteral("Outputs can only be in fader groups.") });
+    else
+        engine_->setGroupMember(message.kind, message.group, message.row, message.ch, message.on);
+}
+
+void Server::act(Client &client, const SnapshotAction &message)
+{
+    const auto isActive = [&] {
+        return engine_->activeSnapshot() == message.slot && !engine_->snapshotModified();
+    };
+    switch (message.action) {
+    case SnapshotAction::Store:
+        engine_->storeSnapshot(message.slot);
+        if (!isActive())
+            send(client, Error{ QStringLiteral("There is no mix to store yet.") });
+        break;
+    case SnapshotAction::Recall:
+        engine_->recallSnapshot(message.slot);
+        if (!isActive())
+            send(client, Error{ QStringLiteral("There is no mix to recall.") });
+        break;
+    case SnapshotAction::Clear:
+        engine_->clearSnapshot(message.slot);
+        break;
+    case SnapshotAction::Rename: {
+        const auto name = [&] { return engine_->snapshots()[size_t(message.slot)].name; };
+        const QString before = name();
+        engine_->renameSnapshot(message.slot, message.name);
+        if (name() == before && before != message.name)
+            send(client, snapshots());
+        break;
+    }
+    }
+}
+
+// Not for a client that has gone since: nobody would let go again.
+void Server::startTalking(Client &client, const SetParam &message)
+{
+    if (hungUp(*client.socket))
+        return;
+    set(client, message, 0);
+    client.talks = talks();
+}
+
+void Server::stopTalking(Client &client)
+{
+    client.talks = false;
+    if (talks() && std::none_of(clients_.begin(), clients_.end(),
+                                [](const auto &entry) { return entry.second->talks; }))
+        engine_->set(kTalkback, 0.0, 0);
+}
+
+bool Server::talks() const
+{
+    return engine_ && engine_->mixer().get(kTalkback) == 1.0;
+}
+
+void Server::checkTalkback()
+{
+    if (!talks())
+        for (const auto &[id, client] : clients_)
+            client->talks = false;
+}
+
 void Server::onChanged(const std::vector<Change> &changes, int origin)
 {
+    checkTalkback();
     if (origin != 0)
         ownChanges_ = changes;
     broadcast(Changed{ changes }, origin);
@@ -456,6 +599,8 @@ void Server::refuse(Client &client, const QString &reason, std::optional<int> ve
 {
     send(client, Error{ reason, version });
     client.refused = true;
+    if (client.talks)
+        stopTalking(client);
     // Waits until the client has read the reason, but not forever.
     client.socket->disconnectFromServer();
     QTimer::singleShot(kCloseMs, client.socket, [socket = client.socket] { socket->abort(); });
@@ -464,12 +609,14 @@ void Server::refuse(Client &client, const QString &reason, std::optional<int> ve
 State Server::state() const
 {
     if (!engine_)
-        return { { std::nullopt, {}, {}, {}, false }, {}, {}, {}, { noCardReason_ }, g_ };
+        return { .card = { std::nullopt, {}, {}, {}, false }, .layout = {}, .names = {},
+                 .values = {}, .warnings = { noCardReason_ }, .g = g_, .snapshots = snapshots() };
 
     const Layout &layout = engine_->mixer().layout();
     State state{ { card_->type(), engine_->speed(), engine_->expansion(), card_->displayName(),
                    engine_->cardPresent() },
-                 layout, {}, engine_->mixer().all(), engine_->warnings(), g_ };
+                 layout, {}, engine_->mixer().all(), engine_->warnings(), g_,
+                 engine_->mixer().roles(), engine_->groups(), snapshots(), history() };
     const auto addNames = [&](Row row, const std::vector<Channel> &channels) {
         for (int ch = 0; ch < int(channels.size()); ++ch)
             if (const QString name = engine_->name(row, ch);
@@ -480,6 +627,25 @@ State Server::state() const
     addNames(Row::Playback, layout.playbacks);
     addNames(Row::Output, layout.outputs);
     return state;
+}
+
+SnapshotsEvent Server::snapshots() const
+{
+    // Without a card there are only the default names.
+    const auto infos = engine_ ? engine_->snapshots() : Snapshots().infos({});
+    SnapshotsEvent event;
+    for (size_t slot = 0; slot < infos.size(); ++slot)
+        event.entries[slot] = { infos[slot].name, infos[slot].filled };
+    if (engine_) {
+        event.active = engine_->activeSnapshot();
+        event.modified = engine_->snapshotModified();
+    }
+    return event;
+}
+
+HistoryEvent Server::history() const
+{
+    return { engine_->canUndo(), engine_->canRedo() };
 }
 
 } // namespace hdsp

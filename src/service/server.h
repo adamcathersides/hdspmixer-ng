@@ -60,10 +60,19 @@ private:
     void process(int id);
     bool processNext(Client &); // false if there is no complete frame
     void handle(Client &, const Request &, Numbers);
-    void set(Client &, const SetParam &);
-    void setCell(Client &, const SetCell &, bool numbered);
-    void restoreSend(Client &, const RestoreSend &);
+    void set(Client &, const SetParam &, qint64 edit);
+    void setCell(Client &, const SetCell &, Numbers);
+    void restoreSend(Client &, const RestoreSend &, qint64 edit);
     void setName(Client &, const ChannelName &);
+    void setRole(Client &, const SetRole &);
+    void setTalkInput(Client &, const SetTalkInput &);
+    void setGroupMember(Client &, const SetGroupMember &);
+    void act(Client &, const SnapshotAction &);
+
+    void startTalking(Client &, const SetParam &);
+    void stopTalking(Client &); // ends talkback if nobody else holds it
+    bool talks() const;         // whether talkback is on
+    void checkTalkback();       // nobody holds it if the engine has ended it
 
     void send(Client &, const Event &);
     void sendFrame(Client &, const QByteArray &);
@@ -72,6 +81,8 @@ private:
     void refuse(Client &, const QString &reason, std::optional<int> version = {});
     void updateMeterTimer();
     State state() const;
+    SnapshotsEvent snapshots() const;
+    HistoryEvent history() const;
 
     Engine *engine_ = nullptr; // both are null until there is a card
     CardBackend *card_ = nullptr;

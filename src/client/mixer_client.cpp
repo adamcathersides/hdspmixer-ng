@@ -238,7 +238,8 @@ bool MixerClient::handle(const Frame &frame)
             using T = std::decay_t<decltype(message)>;
             if constexpr (std::is_same_v<T, Status> || std::is_same_v<T, Error>)
                 apply(message);
-            else
+            else if constexpr (std::is_same_v<T, State> || std::is_same_v<T, Changed>
+                               || std::is_same_v<T, ChannelName>)
                 apply(message, ack);
         },
         *event);

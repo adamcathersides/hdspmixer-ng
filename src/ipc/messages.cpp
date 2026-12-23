@@ -11,6 +11,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <set>
 #include <utility>
 
 namespace hdsp {
@@ -38,6 +39,23 @@ constexpr Named<Row> kRows[] = {
     { Row::Input, u"input" },
     { Row::Playback, u"playback" },
     { Row::Output, u"output" },
+};
+constexpr Named<GroupKind> kGroupKinds[] = {
+    { GroupKind::Fader, u"fader" },
+    { GroupKind::Mute, u"mute" },
+    { GroupKind::Solo, u"solo" },
+};
+constexpr Named<SetRole::Role> kRoles[] = {
+    { SetRole::None, u"none" },         { SetRole::Main, u"main" },
+    { SetRole::SpeakerB, u"speakerB" }, { SetRole::Phones1, u"phones1" },
+    { SetRole::Phones2, u"phones2" },   { SetRole::Phones3, u"phones3" },
+    { SetRole::Phones4, u"phones4" },
+};
+constexpr Named<SnapshotAction::Do> kSnapshotActions[] = {
+    { SnapshotAction::Store, u"store" },
+    { SnapshotAction::Recall, u"recall" },
+    { SnapshotAction::Clear, u"clear" },
+    { SnapshotAction::Rename, u"rename" },
 };
 
 template<typename T, size_t N>
@@ -103,6 +121,19 @@ std::optional<int> toIndex(const QJsonValue &value)
     return number && *number >= 1 ? std::optional(*number - 1) : std::nullopt;
 }
 
+// The same for what there are only so many of.
+std::optional<int> toIndex(const QJsonValue &value, int count)
+{
+    const std::optional<int> index = toIndex(value);
+    return index && *index < count ? index : std::nullopt;
+}
+
+// The same with 0 for none, which becomes -1.
+std::optional<int> toIndexOrNone(const QJsonValue &value)
+{
+    return toInt(value) == 0 ? -1 : toIndex(value);
+}
+
 std::optional<QStringList> toStrings(const QJsonValue &value)
 {
     if (!value.isArray())
@@ -138,6 +169,122 @@ std::optional<ChannelName> toChannelName(const QJsonObject &json)
     if (!row || !ch || !json["v"].isString())
         return std::nullopt;
     return ChannelName{ *row, *ch, json["v"].toString() };
+}
+
+// --- Roles, groups, snapshots and history: events, and parts of the state
+
+QJsonObject toJson(const Roles &roles)
+{
+    QJsonArray phones;
+    for (int pair : roles.phones)
+        phones.append(pair + 1);
+    return { { "main", roles.main + 1 },
+             { "speakerB", roles.speakerB + 1 },
+             { "phones", phones },
+             { "talkInput", roles.talkInput + 1 } };
+}
+
+std::optional<Roles> toRoles(const QJsonValue &json)
+{
+    const auto main = toIndexOrNone(json["main"]), speakerB = toIndexOrNone(json["speakerB"]);
+    const auto talkInput = toIndexOrNone(json["talkInput"]);
+    const QJsonArray phones = json["phones"].toArray();
+    Roles roles;
+    if (!main || !speakerB || !talkInput || phones.size() != qsizetype(roles.phones.size()))
+        return std::nullopt;
+    roles.main = *main;
+    roles.speakerB = *speakerB;
+    roles.talkInput = *talkInput;
+    for (size_t i = 0; i < roles.phones.size(); ++i) {
+        const auto pair = toIndexOrNone(phones[qsizetype(i)]);
+        if (!pair)
+            return std::nullopt;
+        roles.phones[i] = *pair;
+    }
+    return roles;
+}
+
+QJsonObject toJson(const Groups &groups)
+{
+    QJsonObject json;
+    for (const auto &[kind, name] : kGroupKinds) {
+        QJsonArray ofKind;
+        for (const std::set<Strip> &members : groups.members[size_t(kind)]) {
+            QJsonArray strips;
+            for (const Strip &strip : members)
+                strips.append(QJsonArray{ nameOf(kRows, strip.row), strip.ch + 1 });
+            ofKind.append(strips);
+        }
+        json[QStringView(name)] = ofKind;
+    }
+    return json;
+}
+
+std::optional<Groups> toGroups(const QJsonValue &json)
+{
+    Groups groups;
+    for (const auto &[kind, name] : kGroupKinds) {
+        const QJsonArray ofKind = json[QStringView(name)].toArray();
+        if (ofKind.size() != kGroups)
+            return std::nullopt;
+        for (int group = 0; group < kGroups; ++group) {
+            if (!ofKind[group].isArray())
+                return std::nullopt;
+            for (const QJsonValue &strip : ofKind[group].toArray()) {
+                const auto row = valueOf(kRows, strip[0].toString());
+                const auto ch = toIndex(strip[1]);
+                if (!row || !ch)
+                    return std::nullopt;
+                groups.members[size_t(kind)][size_t(group)].insert({ *row, *ch });
+            }
+        }
+    }
+    return groups;
+}
+
+QJsonObject toJson(const SnapshotsEvent &snapshots)
+{
+    QJsonArray entries;
+    for (const SnapshotEntry &entry : snapshots.entries)
+        entries.append(QJsonObject{ { "name", entry.name }, { "filled", entry.filled } });
+    return { { "slots", entries },
+             { "active", snapshots.active + 1 },
+             { "modified", snapshots.modified } };
+}
+
+std::optional<SnapshotsEvent> toSnapshots(const QJsonValue &json)
+{
+    const QJsonArray entries = json["slots"].toArray();
+    const auto active = toIndexOrNone(json["active"]);
+    if (entries.size() != kSnapshotSlots || !active || *active >= kSnapshotSlots
+        || !json["modified"].isBool())
+        return std::nullopt;
+    SnapshotsEvent snapshots{ {}, *active, json["modified"].toBool() };
+    for (int slot = 0; slot < kSnapshotSlots; ++slot) {
+        const QJsonValue name = entries[slot]["name"], filled = entries[slot]["filled"];
+        if (!name.isString() || !filled.isBool())
+            return std::nullopt;
+        snapshots.entries[size_t(slot)] = { name.toString(), filled.toBool() };
+    }
+    return snapshots;
+}
+
+QJsonObject toJson(const HistoryEvent &history)
+{
+    return { { "undo", history.undo }, { "redo", history.redo } };
+}
+
+std::optional<HistoryEvent> toHistory(const QJsonValue &json)
+{
+    if (!json["undo"].isBool() || !json["redo"].isBool())
+        return std::nullopt;
+    return HistoryEvent{ json["undo"].toBool(), json["redo"].toBool() };
+}
+
+QJsonObject withType(const char *type, QJsonObject body)
+{
+    body["t"] = QLatin1String(type);
+    return body;
 }
 
 // --- State
@@ -190,7 +337,11 @@ QJsonObject toJson(const State &state)
              { "layout", layout },
              { "names", names },
              { "values", values },
-             { "warnings", QJsonArray::fromStringList(state.warnings) } };
+             { "warnings", QJsonArray::fromStringList(state.warnings) },
+             { "roles", toJson(state.roles) },
+             { "groups", toJson(state.groups) },
+             { "snapshots", toJson(state.snapshots) },
+             { "history", toJson(state.history) } };
 }
 
 bool sameChannels(const QJsonValue &json, const std::vector<Channel> &channels)
@@ -211,12 +362,22 @@ std::optional<State> toState(const QJsonObject &json)
     if (toInt(json["v"]) != kProtocolVersion || !g || !json.contains("g") || !warnings || !card["name"].isString()
         || !card["present"].isBool() || !json["names"].isObject() || !json["values"].isObject())
         return std::nullopt;
+    const auto roles = toRoles(json["roles"]);
+    const auto groups = toGroups(json["groups"]);
+    const auto snapshots = toSnapshots(json["snapshots"]);
+    const auto history = toHistory(json["history"]);
+    if (!roles || !groups || !snapshots || !history)
+        return std::nullopt;
 
     State state{};
     state.card.name = card["name"].toString();
     state.card.present = card["present"].toBool();
     state.warnings = *warnings;
     state.g = *g;
+    state.roles = *roles;
+    state.groups = *groups;
+    state.snapshots = *snapshots;
+    state.history = *history;
 
     if (!card["type"].isUndefined()) {
         const QJsonValue expansion = card["expansion"];
@@ -341,12 +502,42 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
                 return QJsonObject{ { "t", "meters" }, { "on", m.on } };
             },
             [](const ReadCard &) { return QJsonObject{ { "t", "readCard" } }; },
+            [](const SetRole &m) {
+                return QJsonObject{ { "t", "role" },
+                                    { "pair", m.pair + 1 },
+                                    { "role", nameOf(kRoles, m.role) } };
+            },
+            [](const SetTalkInput &m) {
+                return QJsonObject{ { "t", "talkInput" }, { "ch", m.ch + 1 } };
+            },
+            [](const SetGroupMember &m) {
+                return QJsonObject{ { "t", "group" },
+                                    { "kind", nameOf(kGroupKinds, m.kind) },
+                                    { "group", m.group + 1 },
+                                    { "row", nameOf(kRows, m.row) },
+                                    { "ch", m.ch + 1 },
+                                    { "on", m.on } };
+            },
+            [](const SnapshotAction &m) {
+                QJsonObject out{ { "t", "snapshot" },
+                                 { "slot", m.slot + 1 },
+                                 { "do", nameOf(kSnapshotActions, m.action) } };
+                if (m.action == SnapshotAction::Rename)
+                    out["name"] = m.name;
+                return out;
+            },
+            [](const Undo &) { return QJsonObject{ { "t", "undo" } }; },
+            [](const Redo &) { return QJsonObject{ { "t", "redo" } }; },
         },
         request);
     if (numbers.n > 0)
         json["n"] = numbers.n;
     if (!std::holds_alternative<Hello>(request) && !std::holds_alternative<SubscribeMeters>(request))
         json["g"] = numbers.g;
+    if (numbers.e > 0
+        && (std::holds_alternative<SetParam>(request) || std::holds_alternative<SetCell>(request)
+            || std::holds_alternative<RestoreSend>(request)))
+        json["e"] = numbers.e;
     return compact(json);
 }
 
@@ -371,7 +562,9 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
 
     static constexpr QLatin1String changing[] = {
         QLatin1String("set"), QLatin1String("cell"), QLatin1String("restore"),
-        QLatin1String("name"), QLatin1String("readCard"),
+        QLatin1String("name"), QLatin1String("readCard"), QLatin1String("role"),
+        QLatin1String("talkInput"), QLatin1String("group"), QLatin1String("snapshot"),
+        QLatin1String("undo"), QLatin1String("redo"),
     };
     if (std::find(std::begin(changing), std::end(changing), type) != std::end(changing)) {
         const std::optional<qint64> g = toCounter(json["g"]);
@@ -379,6 +572,13 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
             return fail(QStringLiteral("The message's \"g\" is missing or not a whole number from "
                                        "0 up. It is that of the state."));
         numbers->g = *g;
+    }
+    if (type == QLatin1String("set") || type == QLatin1String("cell")
+        || type == QLatin1String("restore")) {
+        const std::optional<qint64> e = toCounter(json["e"]);
+        if (!e)
+            return fail(QStringLiteral("The message's \"e\" is not a whole number from 0 up."));
+        numbers->e = *e;
     }
 
     if (type == QLatin1String("hello")) {
@@ -408,6 +608,29 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
             return SubscribeMeters{ json["on"].toBool() };
     } else if (type == QLatin1String("readCard")) {
         return ReadCard{};
+    } else if (type == QLatin1String("role")) {
+        const auto pair = toIndex(json["pair"]);
+        const auto role = valueOf(kRoles, json["role"].toString());
+        if (pair && role)
+            return SetRole{ *pair, *role };
+    } else if (type == QLatin1String("talkInput")) {
+        if (const auto ch = toIndexOrNone(json["ch"]))
+            return SetTalkInput{ *ch };
+    } else if (type == QLatin1String("group")) {
+        const auto kind = valueOf(kGroupKinds, json["kind"].toString());
+        const auto group = toIndex(json["group"], kGroups), ch = toIndex(json["ch"]);
+        const auto row = valueOf(kRows, json["row"].toString());
+        if (kind && group && row && ch && json["on"].isBool())
+            return SetGroupMember{ *kind, *group, *row, *ch, json["on"].toBool() };
+    } else if (type == QLatin1String("snapshot")) {
+        const auto slot = toIndex(json["slot"], kSnapshotSlots);
+        const auto action = valueOf(kSnapshotActions, json["do"].toString());
+        if (slot && action && (action != SnapshotAction::Rename || json["name"].isString()))
+            return SnapshotAction{ *slot, *action, json["name"].toString() };
+    } else if (type == QLatin1String("undo")) {
+        return Undo{};
+    } else if (type == QLatin1String("redo")) {
+        return Redo{};
     } else {
         return fail(QStringLiteral("Unknown message type \"%1\".").arg(type.left(32)));
     }
@@ -441,6 +664,10 @@ QByteArray buildEvent(const Event &event, qint64 ack)
                     error["version"] = *m.version;
                 return error;
             },
+            [](const RolesEvent &m) { return withType("roles", toJson(m.roles)); },
+            [](const GroupsEvent &m) { return withType("groups", toJson(m.groups)); },
+            [](const SnapshotsEvent &m) { return withType("snapshots", toJson(m)); },
+            [](const HistoryEvent &m) { return withType("history", toJson(m)); },
         },
         event);
     if (!std::holds_alternative<Status>(event) && !std::holds_alternative<Error>(event))
@@ -470,6 +697,16 @@ std::optional<Event> parseEvent(const QByteArray &data, qint64 *ack)
         return event(toChannelName(json));
     if (type == QLatin1String("status"))
         return event(toStatus(json));
+    if (type == QLatin1String("snapshots"))
+        return event(toSnapshots(json));
+    if (type == QLatin1String("history"))
+        return event(toHistory(json));
+    if (type == QLatin1String("roles"))
+        if (const auto roles = toRoles(json))
+            return RolesEvent{ *roles };
+    if (type == QLatin1String("groups"))
+        if (const auto groups = toGroups(json))
+            return GroupsEvent{ *groups };
     if (type == QLatin1String("error") && json["m"].isString())
         return Error{ json["m"].toString(),
                       json["version"].isDouble() ? std::optional(json["version"].toInt())

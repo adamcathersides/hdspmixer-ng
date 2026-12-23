@@ -3,6 +3,7 @@
 // members of a message are ignored.
 #pragma once
 
+#include "core/groups.h"
 #include "core/layout.h"
 #include "core/mixer.h"
 #include "core/param.h"
@@ -13,6 +14,7 @@
 #include <QStringList>
 #include <QStringView>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -21,7 +23,7 @@
 
 namespace hdsp {
 
-inline constexpr int kProtocolVersion = 2;
+inline constexpr int kProtocolVersion = 3;
 // Up to here every integer is exact in JSON.
 inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 
@@ -48,7 +50,15 @@ inline constexpr int kMaxNameLength = 64;
 // The name as the service stores it: on one line, trimmed, and not too long.
 QString cleanName(QString, int maxLength = kMaxNameLength);
 
+inline constexpr int kSnapshotSlots = 8;
+
 // --- From a client
+
+// Talkback, the control /talkback/on, belongs to those who hold it: it is on while
+// at least one client that has set it on is connected and has not set it off. A
+// client whose message cannot be understood lets go, too. Setting it off counts
+// whatever the g of the request. If the service ends it by itself, whoever still
+// holds it has to set it on again.
 
 struct Hello {
     int version = kProtocolVersion;
@@ -76,23 +86,57 @@ struct SubscribeMeters {
     bool on;
 };
 struct ReadCard { };
+// {"t":"role","pair":1,"role":"main"}
+struct SetRole {
+    // "none", "main", "speakerB", "phones1" to "phones4"
+    enum Role { None, Main, SpeakerB, Phones1, Phones2, Phones3, Phones4 };
+    int pair;
+    Role role;
+};
+// {"t":"talkInput","ch":26}, with 0 for none
+struct SetTalkInput {
+    int ch; // -1 for none
+};
+// {"t":"group","kind":"fader","group":1,"row":"input","ch":3,"on":true}
+struct SetGroupMember {
+    GroupKind kind; // "fader", "mute", "solo"
+    int group;
+    Row row;
+    int ch;
+    bool on;
+};
+// {"t":"snapshot","slot":1,"do":"rename","name":"Tracking"}
+struct SnapshotAction {
+    enum Do { Store, Recall, Clear, Rename };
+    int slot;
+    Do action;
+    QString name = {}; // only to rename; empty restores the original
+};
+// What they change is told to everyone, the sender included.
+struct Undo { };
+struct Redo { };
 
 using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, ChannelName, SubscribeMeters,
-                             ReadCard>;
+                             ReadCard, SetRole, SetTalkInput, SetGroupMember, SnapshotAction,
+                             Undo, Redo>;
 
-// A client may number the requests that change something (set, cell,
-// restore, name, readCard), counting up from 1. The service's changed, name and
-// state messages carry an "ack": the highest number it has processed from that
-// client, or 0. So a value for a control that the client has set in a request with
-// a higher number is out of date, and to be ignored.
+// A client may number the requests that change something (all but hello and
+// meters), counting up from 1. All messages of the service but status and error
+// carry an "ack": the highest number it has processed from that client, or 0. So a
+// value for a control that the client has set in a request with a higher number is
+// out of date, and to be ignored.
 //
 // They must also carry the "g" of the state that they are based on. It counts the
 // layouts: at another sample rate the same path is another channel. A request with
 // another g than the service's present one is acknowledged and otherwise ignored;
 // the state with the new layout is on its way then.
+//
+// set, cell and restore can carry an "e": a number that this client has for each
+// gesture, such as a drag. What has the same is undone together.
 struct Numbers {
     qint64 n = 0; // 0 for none
     qint64 g = 0;
+    qint64 e = 0; // 0 for none
 };
 
 // Values must be finite. g is left out of requests that change nothing.
@@ -109,6 +153,22 @@ struct CardInfo {
     QString name;
     bool present;
 };
+// A slot without a name of its own has its default name.
+struct SnapshotEntry {
+    QString name;
+    bool filled = false; // has a mix for the present speed
+};
+// {"t":"snapshots","slots":[{"name":"Tracking","filled":true}, ...],"active":1,"modified":false}
+struct SnapshotsEvent {
+    std::array<SnapshotEntry, kSnapshotSlots> entries;
+    int active = -1; // last stored or recalled; -1 for none, 0 in the JSON
+    bool modified = false; // the mix, since then
+};
+// Whether there is something to undo and to redo.
+// {"t":"history","undo":true,"redo":false}
+struct HistoryEvent {
+    bool undo = false, redo = false;
+};
 struct State {
     CardInfo card;
     Layout layout; // empty if the card has none at this speed
@@ -118,6 +178,21 @@ struct State {
     std::vector<Change> values;
     QStringList warnings;
     qint64 g = 0; // differs from the last state's if the layout does; see Numbers
+    // As in the events that tell their changes. A new state may have others without
+    // such an event.
+    Roles roles = {};
+    Groups groups = {};
+    SnapshotsEvent snapshots = {};
+    HistoryEvent history = {};
+};
+// 0 for none: {"t":"roles","main":1,"speakerB":0,"phones":[13,0,0,0],"talkInput":26}
+struct RolesEvent {
+    Roles roles;
+};
+// Four of each kind, with their strips:
+// {"t":"groups","fader":[[["input",3]],[],[],[]],"mute":[...],"solo":[...]}
+struct GroupsEvent {
+    Groups groups;
 };
 struct Changed {
     std::vector<Change> changes;
@@ -133,7 +208,8 @@ struct Error {
     std::optional<int> version = {};
 };
 
-using Event = std::variant<State, Changed, ChannelName, Status, Error>;
+using Event = std::variant<State, Changed, ChannelName, Status, Error, RolesEvent, GroupsEvent,
+                           SnapshotsEvent, HistoryEvent>;
 
 QByteArray buildEvent(const Event &, qint64 ack = 0);
 // Fails also for a state whose channels are not those of our own layout.
