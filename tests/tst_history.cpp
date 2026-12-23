@@ -178,6 +178,57 @@ private slots:
         QVERIFY(!h.before(kB, kA, 1, 0, 0));
     }
 
+    void aDragGoesOnInANewStepAfterUndo()
+    {
+        History h;
+        h.add({ { kA, 0.8, 1.0 } }, 1, 7, 0);
+        h.add({ { kA, 0.6, 0.8 } }, 1, 7, 10);
+        QCOMPARE(values(h.undo()), (Values{ { kA, 1.0 } }));
+        QVERIFY(!h.before(kA, kA, 1, 7, 20));
+        h.add({ { kA, 0.5, 1.0 } }, 1, 7, 20);
+        QVERIFY(!h.canRedo());
+        QVERIFY(h.before(kA, kA, 1, 7, 30) == 1.0);
+        h.add({ { kA, 0.4, 0.5 } }, 1, 7, 30);
+        QCOMPARE(values(h.undo()), (Values{ { kA, 1.0 } }));
+        QVERIFY(!h.canUndo());
+    }
+
+    void quickEditsAroundUndoAndRedo_data()
+    {
+        QTest::addColumn<int>("edit");
+        QTest::newRow("no number") << 0;
+        QTest::newRow("same number") << 7;
+    }
+
+    void quickEditsAroundUndoAndRedo()
+    {
+        QFETCH(int, edit);
+        History h;
+        h.add({ { kA, 0.9, 1.0 } }, 1, edit, 0);
+        h.add({ { kB, 0.9, 1.0 } }, 2, edit, 1);
+        h.undo(); // kA's step is the newest again
+        QVERIFY(!h.before(kA, kA, 1, edit, 2));
+        // What records nothing does not count as the next edit.
+        h.add({ { { Dim }, 1.0, 0.0 } }, 1, edit, 2);
+        QVERIFY(!h.before(kA, kA, 1, edit, 2));
+        h.add({ { kA, 0.8, 0.9 } }, 1, edit, 3);
+        QVERIFY(h.before(kA, kA, 1, edit, 4) == 0.9);
+
+        h.undo();
+        h.redo();
+        QVERIFY(!h.before(kA, kA, 1, edit, 5));
+        h.add({ { kA, 0.7, 0.8 } }, 1, edit, 5);
+        QVERIFY(h.before(kA, kA, 1, edit, 6) == 0.8);
+        // Back where the new step began: the redone step is still not joined.
+        h.add({ { kA, 0.8, 0.7 } }, 1, edit, 6);
+        QVERIFY(!h.before(kA, kA, 1, edit, 7));
+        h.add({ { kA, 0.6, 0.8 } }, 1, edit, 7);
+        QCOMPARE(values(h.undo()), (Values{ { kA, 0.8 } }));
+        QCOMPARE(values(h.undo()), (Values{ { kA, 0.9 } }));
+        QCOMPARE(values(h.undo()), (Values{ { kA, 1.0 } }));
+        QVERIFY(!h.canUndo());
+    }
+
     void addClearsRedo()
     {
         History h;

@@ -8,7 +8,7 @@ namespace hdsp {
 
 bool History::joins(const ParamId &first, int origin, int64_t edit, int64_t nowMs) const
 {
-    if (undo_.empty())
+    if (sealed_ || undo_.empty())
         return false;
     const Step &step = undo_.back();
     if (step.origin != origin || step.edit != edit)
@@ -35,7 +35,9 @@ void History::add(const std::vector<Change> &changes, int origin, int64_t edit, 
         if (it->second.after == it->second.before)
             step.controls.erase(it);
     }
-    if (step.controls.empty())
+    // A step that goes away leaves an older one, which this gesture is not to join.
+    sealed_ = step.controls.empty();
+    if (sealed_)
         undo_.pop_back();
     else if (undo_.size() > kMaxSteps)
         undo_.pop_front();
@@ -53,6 +55,7 @@ std::optional<double> History::before(const ParamId &first, const ParamId &contr
 
 std::vector<Change> History::undo()
 {
+    sealed_ = true;
     std::vector<Change> changes;
     if (undo_.empty())
         return changes;
@@ -65,6 +68,7 @@ std::vector<Change> History::undo()
 
 std::vector<Change> History::redo()
 {
+    sealed_ = true;
     std::vector<Change> changes;
     if (redo_.empty())
         return changes;

@@ -19,16 +19,18 @@ std::vector<Change> followers(const Mixer &mixer, const Groups &groups, const Pa
         return {};
 
     const Strip moved{ id.row, id.ch };
+    // While two strips are linked they are one: in every group that either is in.
+    const Strip partner =
+        mixer.get({ Kind::Link, id.row, id.ch }) == 1.0 ? Strip{ id.row, id.ch ^ 1 } : moved;
     std::set<Strip> others;
     for (int number = 0; number < kGroups; ++number) {
         const std::set<Strip> &group = groups.members[size_t(kind)][size_t(number)];
-        if (group.contains(moved) && mixer.get({ onOff, {}, number }) != 0.0)
+        if ((group.contains(moved) || group.contains(partner))
+            && mixer.get({ onOff, {}, number }) != 0.0)
             others.insert(group.begin(), group.end());
     }
     others.erase(moved);
-    // A linked partner moves along anyway.
-    if (mixer.get({ Kind::Link, id.row, id.ch }) == 1.0)
-        others.erase({ id.row, id.ch ^ 1 });
+    others.erase(partner); // it moves along anyway
 
     const bool level = kind == GroupKind::Fader;
     const double from = level ? base(id) : 0.0;

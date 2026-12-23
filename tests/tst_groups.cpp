@@ -134,6 +134,37 @@ private slots:
         QCOMPARE(follow(m, g, { Mute, Input, 1 }, 1.0), (Values{ { "/input/3/mute", 1.0 } }));
     }
 
+    void aLinkedPairIsInTheGroupsOfEitherSide()
+    {
+        Mixer m = mixer();
+        Groups g;
+        group(g, GroupKind::Mute, 0) = { { Input, 0 }, { Input, 2 } };
+        group(g, GroupKind::Mute, 1) = { { Input, 3 }, { Input, 4 } };
+        QCOMPARE(follow(m, g, { Mute, Input, 3 }, 1.0), (Values{ { "/input/5/mute", 1.0 } }));
+        m.set({ Link, Input, 2 }, 1.0); // after grouping
+        // The side that is not listed in group 1 moves it too, and the other way round.
+        for (int side : { 2, 3 })
+            QCOMPARE(follow(m, g, { Mute, Input, side }, 1.0),
+                     (Values{ { "/input/1/mute", 1.0 }, { "/input/5/mute", 1.0 } }));
+        // The listed side only: its partner follows through Mixer::set.
+        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0), (Values{ { "/input/3/mute", 1.0 } }));
+    }
+
+    void linkedSidesMoveLevelGroups()
+    {
+        Mixer m = mixer();
+        for (int ch : { 0, 2 })
+            m.set({ SendLevel, Input, ch, 0 }, 0.5);
+        m.set({ Link, Input, 0 }, 1.0);
+        m.set({ Link, Output, 0 }, 1.0);
+        Groups g;
+        group(g, GroupKind::Fader, 0) = { { Input, 0 }, { Input, 2 }, { Output, 0 }, { Output, 2 } };
+        QCOMPARE(follow(m, g, { SendLevel, Input, 1, 0 }, 0.25),
+                 (Values{ { "/input/3/send/1/level", 0.25 } }));
+        QCOMPARE(follow(m, g, { OutputLevel, Output, 1 }, 0.5),
+                 (Values{ { "/output/3/level", 0.5 } }));
+    }
+
     void channelsTheCardLacksHaveNoEffect()
     {
         const Mixer m = mixer();
