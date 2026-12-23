@@ -4,7 +4,7 @@
 # Installs the package with nothing but what it needs, starts it with the simulated
 # card, leaves a picture of the window, and removes it.
 set -euo pipefail
-target=$1 version=$2
+target=$1 version=$2 system=$3
 tree=/hdspmixer
 package=$(echo "$tree"/package/*) # exactly one: the next line fails otherwise
 [[ -f $package ]]
@@ -12,7 +12,7 @@ package=$(echo "$tree"/package/*) # exactly one: the next line fails otherwise
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
 case $target in
-debian | ubuntu)
+deb)
     export DEBIAN_FRONTEND=noninteractive
     # The images leave out documentation. Here it is to be checked.
     rm -f /etc/dpkg/dpkg.cfg.d/excludes
@@ -64,6 +64,9 @@ enabled=$(find / -xdev -type l -name 'hdspmixerd*')
 ! running || fail "something was started"
 
 echo "-- programs"
+# For runuser, which the Fedora image has not. Only now, so that it cannot bring along
+# what the package forgot to ask for.
+[[ $target != fedora ]] || add util-linux
 useradd -m tester
 install -d -m 700 -o tester /tmp/runtime
 as_tester() {
@@ -76,8 +79,11 @@ for program in hdspmixer-ng hdspmixerd; do
     [[ $(as_tester "$program" --version) == "$program $version" ]] || fail "$program --version"
 done
 
+# They would tie the package to the Qt that it was built with, or break with the next.
+! grep -q PRIVATE_API /usr/bin/hdspmixer-ng /usr/bin/hdspmixerd || fail "private functions of Qt are used"
+
 echo "-- window and service"
-picture=$tree/out/$target.png
+picture=$tree/out/$system.png
 mkdir "$tree/out"
 touch "$picture"
 chown tester "$picture"

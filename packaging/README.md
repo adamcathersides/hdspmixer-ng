@@ -3,12 +3,11 @@
 | Target | System | Package |
 |---|---|---|
 | `fedora` | Fedora 45 | `.rpm` |
-| `ubuntu` | Ubuntu 26.04 LTS | `.deb` |
-| `debian` | Debian 13 | `.deb` |
+| `deb` | Debian 13 and Ubuntu 26.04 LTS | `.deb` |
 | `arch` | Arch Linux | `.pkg.tar.zst` |
 
-All are for x86-64. Take the package for your system: the two `.deb` files need the
-libraries of their own release.
+All are for x86-64. The `.deb` is built on Debian 13, which has the older Qt, and tried
+on both systems.
 
 Not supported, because Qt is older than 6.6: Ubuntu 24.04 LTS (6.4) and before,
 Debian 12 (6.4) and before.
@@ -20,9 +19,11 @@ Debian 12 (6.4) and before.
     sudo pacman -U hdspmixer-ng-*.pkg.tar.zst          # Arch
 
 The package installs the systemd user unit, but neither enables it nor asks about it:
-that is a question for each user, which a later version of the window will ask. The window starts the service when
-needed; to have it at every login: `systemctl --user enable --now hdspmixerd`.
-Before removing the package, undo that with `systemctl --user disable --now hdspmixerd`.
+that is a question for each user, which a later version of the window will ask.
+The window starts the service when needed. To have it at every login:
+`systemctl --user enable --now hdspmixerd`. Undo that before removing the package:
+`systemctl --user disable --now hdspmixerd`.
+
 Your mixes in `~/.config/hdspmixer-ng/` stay when the package is removed.
 
 The old `hdspmixer` (`alsa-tools-gui`, or `alsa-tools` on Fedora and Arch) may stay
@@ -30,13 +31,13 @@ installed, but do not run both at the same time.
 
 ## Build
 
-    packaging/build.sh fedora        # or ubuntu, debian, arch
+    packaging/build.sh fedora        # or deb, arch
 
 This needs Docker, about 3 GB of disk space for a while, and nothing else. It builds
-the package and runs the tests in one container. In a second one without build tools it installs
-the package, starts the window and the service with a simulated card, and removes the
-package again. The package is then in `dist/`, and a picture of the window in
-`dist/pictures/`.
+the package and runs the tests in one container. In a fresh one of each system, without
+build tools, it installs the package, starts the window and the service with a simulated
+card, and removes the package again. The package is then in `dist/`, and a picture of
+the window on each system in `dist/pictures/`.
 
 `build` or `check` as a second argument does only that half. `HDSPMIXER_DOCKER_RUN`
 is the command to run containers with, for example

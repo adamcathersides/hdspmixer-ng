@@ -7,7 +7,7 @@ target=$1 version=$2
 tree=/hdspmixer
 work=/tmp/build
 out=$tree/out
-maintainer='hdspmixer-ng developers <packages@example.invalid>'
+maintainer='hdspmixer-ng developers <noreply@github.com>'
 
 useradd -m builder
 mkdir -p "$out/package" "$work"
@@ -26,17 +26,13 @@ as_builder() {
 }
 
 case $target in
-debian | ubuntu)
+deb)
     export DEBIAN_FRONTEND=noninteractive
-    . /etc/os-release
-    suffix=$ID$VERSION_ID
-    # Not "~", which GitHub changes in the names of files.
-    package_version=$version-1+${suffix/debian/deb}
     source=$work/hdspmixer-ng-$version
     cp -r "$tree" "$source"
     rm -r "$source/out"
     cat >"$source/debian/changelog" <<EOF
-hdspmixer-ng ($package_version) $VERSION_CODENAME; urgency=medium
+hdspmixer-ng ($version-1) unstable; urgency=medium
 
   * Version $version.
 
@@ -64,7 +60,7 @@ arch)
     startdir=$tree/packaging/arch
     . "$startdir/PKGBUILD"
     pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}"
-    chown -R builder "$startdir"
+    chown -R builder "$startdir" "$work"
     as_builder env -C "$startdir" PACKAGER="$maintainer" BUILDDIR="$work" PKGDEST="$work" makepkg
     cp "$work"/*.pkg.tar.zst "$out/package/"
     ;;

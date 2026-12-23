@@ -39,7 +39,7 @@ and saves the mix. The window starts it when needed.
 %autosetup
 
 %build
-%cmake -G Ninja -DCMAKE_INSTALL_DOCDIR=%{_licensedir}/%{name}
+%cmake -G Ninja -DHDSPMIXER_ANY_QT=ON -DCMAKE_INSTALL_DOCDIR=%{_licensedir}/%{name}
 %cmake_build
 
 %install

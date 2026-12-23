@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Maintainer: hdspmixer-ng developers <packages@example.invalid>
+# Maintainer: hdspmixer-ng developers <noreply@github.com>
 # Builds the source tree that this file is in.
 _tree="$startdir/../.."
 
@@ -20,6 +20,7 @@ build() {
     cmake -S "$_tree" -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
+        -DHDSPMIXER_ANY_QT=ON \
         -DCMAKE_INSTALL_DOCDIR=/usr/share/licenses/$pkgname
     cmake --build build
 }

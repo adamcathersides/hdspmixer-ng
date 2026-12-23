@@ -1,7 +1,7 @@
 Source: hdspmixer-ng
 Section: sound
 Priority: optional
-Maintainer: hdspmixer-ng developers <packages@example.invalid>
+Maintainer: hdspmixer-ng developers <noreply@github.com>
 Build-Depends:
  debhelper-compat (= 13),
  cmake,

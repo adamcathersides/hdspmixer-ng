@@ -89,6 +89,12 @@ foreach(weight IN ITEMS Medium SemiBold)
     set_source_files_properties(${font} PROPERTIES QT_RESOURCE_ALIAS fonts/${weight}.ttf)
 endforeach()
 qt_add_library(ui STATIC)
+option(HDSPMIXER_ANY_QT "Run with later versions of Qt than this one, for packages" OFF)
+if(HDSPMIXER_ANY_QT)
+    # Machine code made from QML uses private functions of Qt. Bytecode does not,
+    # and another Qt makes its own.
+    set_target_properties(ui PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
+endif()
 qt_add_qml_module(ui
     URI Hdspmixer
     VERSION 1.0
