@@ -16,36 +16,36 @@ FocusScope {
     readonly property string result: {
         switch (Mixer.midi.learnState) {
         case "learned": return Mixer.midi.learnedSource === "" ? "" : learnedText();
-        case "timedOut": return qsTr("No knob or button was moved, so nothing was learned for %1.").arg(Mixer.midi.learnTarget);
-        case "busy": return qsTr("Another window is learning a knob or button. Try again when that is done.");
+        case "timedOut": return qsTr("No MIDI input received. %1 was not assigned.").arg(Mixer.midi.learnTarget);
+        case "busy": return qsTr("MIDI Learn is active in another window. Retry when it has finished.");
         }
         return "";
     }
     readonly property string request: {
         if (Mixer.midi.learnOneWay)
-            return qsTr("Now turn it the other way.");
+            return qsTr("Turn the control in the opposite direction.");
         const shape = Mixer.midi.learnShape;
-        const what = shape === "level" || shape === "pan" ? qsTr("Turn a knob both ways, or move a fader, for %1.")
-            : shape === "hold" ? qsTr("Hold a button for %1, then let go.") : qsTr("Press a button for %1.");
-        return what.arg(Mixer.midi.learnTarget) + (Mixer.midi.anyPresent ? "" : " " + qsTr("No MIDI device is connected yet."));
+        const what = shape === "level" || shape === "pan" ? qsTr("Turn a knob in both directions, or move a fader, to assign %1.")
+            : shape === "hold" ? qsTr("Press and release a button to assign %1.") : qsTr("Press a button to assign %1.");
+        return what.arg(Mixer.midi.learnTarget) + (Mixer.midi.anyPresent ? "" : " " + qsTr("No MIDI device is connected."));
     }
     readonly property string waiting: {
         const path = Mixer.midi.waitingPath, shape = Mixer.midi.waitingShape;
-        return path === "" ? "" : qsTr("The knob for %1 is at %2.").arg(Mixer.midi.waitingTarget).arg(place(path, shape, Mixer.midi.waitingPosition))
+        return path === "" ? "" : qsTr("Controller position for %1: %2.").arg(Mixer.midi.waitingTarget).arg(place(path, shape, Mixer.midi.waitingPosition))
             + " " + goal(path, shape, Mixer.midi.waitingFor);
     }
     readonly property string message: learning ? request : result !== "" ? result : waiting
 
     function learnedText(): string {
-        const said = [qsTr("%1 of %2 now controls %3.").arg(Mixer.midi.learnedSource).arg(Mixer.midi.learnedDevice).arg(Mixer.midi.learnTarget)];
+        const said = [qsTr("%1 of %2 is assigned to %3.").arg(Mixer.midi.learnedSource).arg(Mixer.midi.learnedDevice).arg(Mixer.midi.learnTarget)];
         if (Mixer.midi.learnedWaits)
             said.push(goal(Mixer.midi.learnPath, Mixer.midi.learnShape, Mixer.midi.learnPosition));
         if (also.length > 2)
-            said.push(qsTr("It also controls %1 others.").arg(also.length));
+            said.push(qsTr("Also assigned to %1 other controls.").arg(also.length));
         else if (also.length === 2)
-            said.push(qsTr("It also controls %1 and %2.").arg(also[0]).arg(also[1]));
+            said.push(qsTr("Also assigned to %1 and %2.").arg(also[0]).arg(also[1]));
         else if (also.length === 1)
-            said.push(qsTr("It also controls %1.").arg(also[0]));
+            said.push(qsTr("Also assigned to %1.").arg(also[0]));
         return said.join(" ");
     }
     // A position in words
@@ -58,8 +58,8 @@ FocusScope {
         return level > 0 ? qsTr("%1 dB").arg(Levels.text(level)) : qsTr("off");
     }
     function goal(path: string, shape: string, position: real): string {
-        return shape === "level" && position <= 0 ? qsTr("Turn it all the way down to take over.")
-                                                  : qsTr("Turn it to %1 to take over.").arg(place(path, shape, position));
+        return shape === "level" && position <= 0 ? qsTr("Move to minimum to pick up.")
+                                                  : qsTr("Move to %1 to pick up.").arg(place(path, shape, position));
     }
 
     visible: message !== ""
@@ -140,8 +140,8 @@ FocusScope {
         Action {
             objectName: "learnOnly"
             visible: !root.learning && root.result !== "" && root.also.length > 0
-            text: qsTr("Only this one")
-            tip: qsTr("The knob or button no longer controls the others")
+            text: qsTr("Remove other assignments")
+            tip: qsTr("Keep only the new assignment for this controller")
             onActivated: Mixer.keepOnlyMapping(Mixer.midi.learnedId)
         }
         Item { Layout.fillWidth: true }

@@ -77,7 +77,7 @@ private slots:
             QString warning;
             JsonFile file = rig.open();
             QVERIFY(!file.load(&warning));
-            QVERIFY2(warning.contains(rig.dir.filePath(name) + " now"), qPrintable(warning));
+            QVERIFY2(warning.contains("renamed to " + rig.dir.filePath(name)), qPrintable(warning));
             QVERIFY(file.save({ { "on", true } }));
             QVERIFY(QFile::exists(rig.dir.filePath(name)));
             QCOMPARE(read(rig.dir.filePath(name)), data);

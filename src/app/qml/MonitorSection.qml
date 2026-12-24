@@ -42,7 +42,7 @@ PanelSection {
         wrapMode: Text.Wrap
         lineHeight: 1.2
         color: Theme.dim
-        text: qsTr("Right-click an output and choose Main to use dim, mono and talkback.")
+        text: qsTr("To enable dim, mono and talkback, right-click an output and select Main.")
     }
     RowLayout {
         width: root.width
@@ -53,14 +53,14 @@ PanelSection {
             objectName: "dim"
             path: "/master/dim"
             text: qsTr("Dim")
-            tip: qsTr("Turn Main down by the dim level (D)")
+            tip: qsTr("Attenuate Main by the dim level (D)")
             on: Mixer.dim
         }
         Switch {
             objectName: "mono"
             path: "/master/mono"
             text: qsTr("Mono")
-            tip: qsTr("Play left and right on both speakers (O)")
+            tip: qsTr("Mono sum of the monitor output (O)")
             on: Mixer.mono
         }
         Switch {
@@ -68,7 +68,7 @@ PanelSection {
             path: "/master/speakerB"
             visible: root.hasSpeakerB
             text: qsTr("Speaker B")
-            tip: qsTr("Play the Main mix on speaker B instead of Main (B)")
+            tip: qsTr("Switch monitoring from Main to Speaker B (B)")
             on: Mixer.speakerB
         }
     }

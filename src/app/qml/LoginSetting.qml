@@ -36,7 +36,7 @@ Column {
             holdingColor: root.accent
             on: LoginStart.on
             text: qsTr("Start at login")
-            tip: qsTr("After a reboot the card is silent until the mixer service runs")
+            tip: qsTr("The card is silent after a reboot until the mixer service is running")
             Accessible.name: text
             onActivated: LoginStart.on = !on
         }
@@ -44,7 +44,7 @@ Column {
             width: parent.width
             wrapMode: Text.Wrap
             color: Theme.dim
-            text: qsTr("Your mix is then back before you open this window.")
+            text: qsTr("The mix is then restored without opening this window.")
         }
         Label {
             objectName: "loginProblem"

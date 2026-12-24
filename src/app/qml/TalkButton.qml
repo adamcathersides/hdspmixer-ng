@@ -15,8 +15,8 @@ T.AbstractButton {
     implicitHeight: Theme.talkHeight
     focusPolicy: Qt.StrongFocus
     text: qsTr("Talk")
-    onHoveredChanged: hovered && !on ? Tips.show(root, heard ? qsTr("Hold to talk to the phones (T)")
-        : qsTr("Right-click an output and choose Phones 1 to 4. Until then, Talk only dims Main.")) : Tips.hide(root)
+    onHoveredChanged: hovered && !on ? Tips.show(root, heard ? qsTr("Hold for talkback to phones (T)")
+        : qsTr("To enable talkback, right-click an output and select Phones 1 to 4. Without a phones output, Talk only dims Main.")) : Tips.hide(root)
     Accessible.name: qsTr("Talk to the phones while held")
     Accessible.checkable: true
     Accessible.checked: on
@@ -84,7 +84,7 @@ T.AbstractButton {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             visible: !root.heard
-            text: qsTr("Set phones to talk to")
+            text: qsTr("No phones output set")
             font.pixelSize: Theme.noteFontSize
             color: root.on ? Theme.talkInk : Theme.dim
         }

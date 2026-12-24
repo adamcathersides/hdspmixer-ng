@@ -42,9 +42,9 @@ PanelSection {
         readonly property bool idle: mutes && !Mixer.muteMaster
         onColor: dark ? (hovered ? Theme.hovered : Theme.raised) : idle ? Theme.muteIdle : mutes ? Theme.mute : Theme.groupOn
         onTextColor: dark ? Theme.dim : idle ? Theme.muteIdleInk : mutes ? Theme.muteInk : Theme.groupInk
-        tip: !filled ? qsTr("Empty. Right-click a strip to put it in.")
-                     : mutes ? (on ? qsTr("Unmute this group. Channels muted by their own M stay muted.") : qsTr("Mute this group"))
-                             : on ? qsTr("Switch this group off") : qsTr("Switch this group on")
+        tip: !filled ? qsTr("Empty. Right-click a strip to assign it to this group.")
+                     : mutes ? (on ? qsTr("Unmute group. Individually muted channels remain muted.") : qsTr("Mute group"))
+                             : on ? qsTr("Disable group") : qsTr("Enable group")
         Accessible.name: kindName + " " + (index + 1)
         Accessible.description: filled ? "" : qsTr("Empty")
         onActivated: Mixer.set(path, on ? 0 : 1)

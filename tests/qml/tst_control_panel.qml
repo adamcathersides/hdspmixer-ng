@@ -75,7 +75,7 @@ Item {
         function test_withoutMain() {
             const line = child("noMain");
             verify(line.visible);
-            compare(line.text, "Right-click an output and choose Main to use dim, mono and talkback.");
+            compare(line.text, "To enable dim, mono and talkback, right-click an output and select Main.");
             for (const name of ["dim", "mono", "speakerB", "talk", "dimLevel", "talkLevel"])
                 verify(!child(name).visible, name);
             for (const key of "dobt")
@@ -682,7 +682,7 @@ Item {
             openMenu(2, 5);
             compare(entries().map(entry => entry.text).join(), "Reset to 0 dB,Rename,Fader group,None,Main,Speaker B,Phones 1,Phones 2,Phones 3,Phones 4,Learn MIDI for the fader");
             verify(findChild(mixer().stripMenu.contentItem, "useAs").visible);
-            compare(entry("Speaker B").note, "Plays the Main mix when switched on, otherwise silent");
+            compare(entry("Speaker B").note, "Receives the Main mix when enabled, otherwise silent");
             compare(chosen(), "None");
             const menu = mixer().stripMenu;
             const bottom = menu.contentItem.mapToItem(main.contentItem, 0, menu.contentItem.height).y;

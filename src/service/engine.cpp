@@ -336,7 +336,7 @@ void Engine::showChangedLevels()
     setWarning(Warning::ChangedLevels,
                changed_.contains(speed_)
                    ? QStringLiteral("The old hdspmixer has changed levels on the card. "
-                                    "Restart the mixer service to put your mix back.")
+                                    "Restart the mixer service to restore the mix.")
                    : QString());
 }
 
@@ -963,7 +963,7 @@ bool Engine::syncWithCard()
     if (!card || !rest) {
         retryTimer_.start(kRetryMs);
         setWarning(Warning::Read, QStringLiteral("The card's gains cannot be read, so nothing "
-                                                 "is sent to it. Trying again."));
+                                                 "is sent to it. Retrying."));
         return false;
     }
 
@@ -1115,7 +1115,7 @@ void Engine::flush()
     } else {
         retryTimer_.start(kRetryMs);
         setWarning(Warning::Write,
-                   QStringLiteral("The card does not accept changes. Trying again."));
+                   QStringLiteral("The card does not accept changes. Retrying."));
     }
 }
 

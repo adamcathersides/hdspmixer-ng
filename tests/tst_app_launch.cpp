@@ -430,7 +430,7 @@ private slots:
         App app(world, world.plan({ world.script("bin/slow", "exec /bin/sleep 1") }), { 20, 300 });
         app.launcher.start();
         QTRY_VERIFY(app.failed());
-        QVERIFY(app.launcher.problem().contains("does not answer"));
+        QVERIFY(app.launcher.problem().contains("does not respond"));
         // It may still come.
         QProcess service;
         service.start(HDSPMIXERD_PATH, world.simArguments());

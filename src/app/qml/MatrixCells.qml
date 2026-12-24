@@ -95,8 +95,8 @@ T.Control {
     function showLimit(row: int, column: int, now: real) {
         limitRow = row;
         limitColumn = column;
-        limitText = matrix.isOn(now) ? qsTr("Limited to %1 dB: left and right share +6 dB").arg(Levels.text(now))
-                                     : qsTr("No room: left and right share +6 dB");
+        limitText = matrix.isOn(now) ? qsTr("Limited to %1 dB: L/R sum maximum +6 dB").arg(Levels.text(now))
+                                     : qsTr("No headroom: L/R sum maximum +6 dB");
         Tips.showNow(limitMark, limitText);
         limitTimer.restart();
     }

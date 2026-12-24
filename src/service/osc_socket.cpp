@@ -89,7 +89,7 @@ void OscSocket::open(const NetworkChoice &choice)
     auto socket = std::make_unique<QUdpSocket>();
     if (!socket->bind(choice.address, settings_.port, QAbstractSocket::DontShareAddress)) {
         show({ Failed, socket->error() == QAbstractSocket::AddressInUseError
-                           ? QStringLiteral("Another program uses port %1.").arg(settings_.port)
+                           ? QStringLiteral("Port %1 is in use by another program.").arg(settings_.port)
                            : QStringLiteral("Port %1 cannot be opened: %2.").arg(settings_.port).arg(socket->errorString()),
                {}, 0 });
         return;

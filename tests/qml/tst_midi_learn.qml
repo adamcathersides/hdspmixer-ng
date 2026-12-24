@@ -160,14 +160,14 @@ WindowCase {
         mouseClick(row, 40, 10, Qt.RightButton);
         choose(menu, "Learn MIDI to recall");
         tryVerify(() => Rig.learning() === "/snapshot/2/recall");
-        tryVerify(() => said() === "Press a button for Recall snapshot 2.");
+        tryVerify(() => said() === "Press a button to assign Recall snapshot 2.");
         Rig.move(61, "note");
         tryCompare(Mixer.midi, "learnState", "learned");
         mouseClick(row, 40, 10, Qt.RightButton);
         choose(menu, "Learn MIDI to store");
         tryVerify(() => Rig.learning() === "/snapshot/2/store");
         Mixer.renameSnapshot(1, "Chorus");
-        tryVerify(() => said() === "Press a button for Store snapshot 2, Chorus.", 1000, said());
+        tryVerify(() => said() === "Press a button to assign Store snapshot 2, Chorus.", 1000, said());
         verify(!row.filled);
     }
 
@@ -227,12 +227,12 @@ WindowCase {
 
     function test_problems() {
         const menu = mixer().stripMenu;
-        Rig.setMidiDevices([], "There is no MIDI on this system.");
+        Rig.setMidiDevices([], "MIDI is not available on this system.");
         tryVerify(() => Mixer.midi.problem !== "");
         openStripMenu(0, 0, "fader");
         const offer = entry(menu, "Learn MIDI for the fader");
         verify(!offer.enabled);
-        compare(offer.note, "There is no MIDI on this system.");
+        compare(offer.note, "MIDI is not available on this system.");
         compare(offer.Accessible.description, offer.note);
         keyClick(Qt.Key_Escape);
         tryCompare(menu, "visible", false);
@@ -250,26 +250,26 @@ WindowCase {
         Mixer.set("/input/1/send/1/level", 0.5);
         tryVerify(() => Rig.value("/input/1/send/1/level") === 0.5);
         learn("/input/1/send/1/level");
-        compare(said(), "Turn a knob both ways, or move a fader, for ADAT1 1, mix to ADAT1 1+2.");
+        compare(said(), "Turn a knob in both directions, or move a fader, to assign ADAT1 1, mix to ADAT1 1+2.");
         compare(bar().Accessible.name, said());
         Rig.move(7);
-        tryVerify(() => said() === "CC 7 of " + box + " now controls ADAT1 1, mix to ADAT1 1+2. Turn it to -6.0 dB to take over.", 1000, said());
+        tryVerify(() => said() === "CC 7 of " + box + " is assigned to ADAT1 1, mix to ADAT1 1+2. Move to -6.0 dB to pick up.", 1000, said());
         verify(!child("learnOnly").visible);
         learn("/talkback/on");
-        compare(said(), "Hold a button for Talk, then let go.");
+        compare(said(), "Press and release a button to assign Talk.");
         Rig.setMidiDevices([]);
-        tryVerify(() => said() === "Hold a button for Talk, then let go. No MIDI device is connected yet.");
+        tryVerify(() => said() === "Press and release a button to assign Talk. No MIDI device is connected.");
         Rig.learnTimesOut();
-        tryVerify(() => said() === "No knob or button was moved, so nothing was learned for Talk.");
+        tryVerify(() => said() === "No MIDI input received. Talk was not assigned.");
         Mixer.midi.dismiss();
         tryCompare(bar(), "visible", false);
         // An endless knob has nothing to take over.
         learn("/output/1/level");
         Rig.move(8, "cc", { encoder: "offset" });
-        tryVerify(() => said() === "CC 8 of " + box + " now controls Output ADAT1 1.", 1000, said());
+        tryVerify(() => said() === "CC 8 of " + box + " is assigned to Output ADAT1 1.", 1000, said());
         Rig.learnElsewhere();
         Mixer.learn("/master/dim");
-        tryVerify(() => said().startsWith("Another window is learning"));
+        tryVerify(() => said().startsWith("MIDI Learn is active in another window"));
     }
 
     function test_onlyThisOne() {
@@ -277,7 +277,7 @@ WindowCase {
         Rig.move(7);
         learn("/undo");
         Rig.move(7);
-        tryVerify(() => said() === "CC 7 of " + box + " now controls Undo. It also controls Dim.", 1000, said());
+        tryVerify(() => said() === "CC 7 of " + box + " is assigned to Undo. Also assigned to Dim.", 1000, said());
         const button = child("learnOnly");
         verify(button.visible);
         // By keyboard; the bar stays for as long as that is there.
@@ -286,7 +286,7 @@ WindowCase {
         keyClick(Qt.Key_Return);
         tryVerify(() => Rig.mappings().length === 1);
         compare(Rig.mappings()[0].target, "/undo");
-        tryVerify(() => !said().includes("also"));
+        tryVerify(() => !said().includes("Also"));
         Mixer.midi.dismiss();
         tryCompare(bar(), "visible", false);
         verify(mixer().activeFocus);
@@ -296,13 +296,13 @@ WindowCase {
         Mixer.set("/input/1/send/1/level", 0.5);
         tryVerify(() => Rig.value("/input/1/send/1/level") === 0.5);
         Rig.waits("/input/1/send/1/level", Levels.toPosition(0.1, 2));
-        tryVerify(() => said() === "The knob for ADAT1 1, mix to ADAT1 1+2 is at -20.0 dB. Turn it to -6.0 dB to take over.", 1000, said());
+        tryVerify(() => said() === "Controller position for ADAT1 1, mix to ADAT1 1+2: -20.0 dB. Move to -6.0 dB to pick up.", 1000, said());
         Rig.waits("/input/1/send/1/pan", 0.1);
-        tryVerify(() => said() === "The knob for Pan of ADAT1 1, mix to ADAT1 1+2 is at 80% left. Turn it to 100% left to take over.", 1000, said());
+        tryVerify(() => said() === "Controller position for Pan of ADAT1 1, mix to ADAT1 1+2: 80% left. Move to 100% left to pick up.", 1000, said());
         Rig.waits("/output/1/level", 0);
-        tryVerify(() => said().endsWith("is at off. Turn it to 0.0 dB to take over."), 1000, said());
+        tryVerify(() => said().endsWith(": off. Move to 0.0 dB to pick up."), 1000, said());
         Rig.waits("/input/3/send/1/level", 0.5);
-        tryVerify(() => said().endsWith("Turn it all the way down to take over."), 1000, said());
+        tryVerify(() => said().endsWith("Move to minimum to pick up."), 1000, said());
         tryCompare(bar(), "visible", false, 3000);
     }
 
@@ -376,7 +376,7 @@ WindowCase {
         Rig.move(7);
         learn("/input/1/send/2/level");
         Rig.move(7);
-        tryVerify(() => said().includes("also"));
+        tryVerify(() => said().includes("Also"));
         waitForRendering(main.contentItem, 200);
         const words = findChild(bar(), "learnText"), button = child("learnOnly");
         verify(words.contentHeight <= bar().height && !words.truncated);

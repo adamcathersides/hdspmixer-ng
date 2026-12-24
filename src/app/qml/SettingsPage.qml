@@ -156,8 +156,8 @@ SidePage {
 
         Switch {
             setting: "faderDoubleClick"
-            text: qsTr("Double-click for 0 dB")
-            tip: qsTr("The Home key does that as well, whether this is on or off")
+            text: qsTr("Double-click to set 0 dB")
+            tip: qsTr("The Home key sets 0 dB regardless of this setting")
         }
     }
 
@@ -169,18 +169,18 @@ SidePage {
             title: qsTr("Show")
             setting: "meterShows"
             options: [
-                { value: "both", text: qsTr("RMS and peak"), tip: qsTr("A bar for the RMS level, a line for the peak") },
-                { value: "peak", text: qsTr("Peak"), tip: qsTr("A bar for the peak level, and a line that holds it") },
-                { value: "rms", text: qsTr("RMS"), tip: qsTr("Only a bar for the RMS level, which is closer to how loud it sounds") }
+                { value: "both", text: qsTr("RMS and peak"), tip: qsTr("Bar: RMS. Line: peak") },
+                { value: "peak", text: qsTr("Peak"), tip: qsTr("Bar: peak. Line: peak hold") },
+                { value: "rms", text: qsTr("RMS"), tip: qsTr("Bar: RMS") }
             ]
         }
         Choice {
             title: qsTr("Range")
             setting: "meterRange"
-            options: [40, 60, 90].map(range => ({ value: range, text: qsTr("%1 dB").arg(range), tip: qsTr("The bottom of the meters is at \u2212%1 dB").arg(range) }))
+            options: [40, 60, 90].map(range => ({ value: range, text: qsTr("%1 dB").arg(range), tip: qsTr("Scale from \u2212%1 dB").arg(range) }))
         }
         Choice {
-            title: qsTr("Fall")
+            title: qsTr("Release")
             setting: "meterFall"
             options: [
                 { value: "slow", text: qsTr("Slow"), tip: qsTr("8.3 dB per second") },
@@ -189,22 +189,22 @@ SidePage {
             ]
         }
         Choice {
-            title: qsTr("Hold the peak line")
+            title: qsTr("Peak hold")
             setting: "meterHold"
             enabled: Look.meterShows !== "rms"
             options: [
-                { value: 0, text: qsTr("Off"), tip: qsTr("The line falls at once") },
-                { value: 1.5, text: qsTr("1.5 s"), tip: qsTr("The line stays for 1.5 seconds, then falls") },
-                { value: 5, text: qsTr("5 s"), tip: qsTr("The line stays for 5 seconds, then falls") },
-                { value: -1, text: qsTr("Until clicked"), tip: qsTr("Click any meter to clear them all") }
+                { value: 0, text: qsTr("Off"), tip: qsTr("No peak hold") },
+                { value: 1.5, text: qsTr("1.5 s"), tip: qsTr("1.5-second peak hold") },
+                { value: 5, text: qsTr("5 s"), tip: qsTr("5-second peak hold") },
+                { value: -1, text: qsTr("Until clicked"), tip: qsTr("Infinite hold. Click any meter to reset all") }
             ]
         }
         Choice {
-            title: qsTr("Hold the over light")
+            title: qsTr("Over hold")
             setting: "overHold"
             options: [
-                { value: "3", text: qsTr("3 s"), tip: qsTr("The red light goes out after 3 seconds") },
-                { value: "click", text: qsTr("Until clicked"), tip: qsTr("Click any meter to clear them all") }
+                { value: "3", text: qsTr("3 s"), tip: qsTr("3-second hold") },
+                { value: "click", text: qsTr("Until clicked"), tip: qsTr("Infinite hold. Click any meter to reset all") }
             ]
         }
         Item {
@@ -215,7 +215,7 @@ SidePage {
                 id: overLabel
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.dim
-                text: qsTr("Full-scale samples for an over")
+                text: qsTr("Over threshold (samples)")
             }
             HoverHandler {
                 onHoveredChanged: hovered ? Tips.show(over, over.tip) : Tips.hide(over)
@@ -223,7 +223,7 @@ SidePage {
             T.SpinBox {
                 id: over
                 objectName: "overSamples"
-                readonly property string tip: qsTr("How many samples in a row have to be at full scale to light the over light. A higher number ignores shorter overs.")
+                readonly property string tip: qsTr("Consecutive full-scale samples required to register an over")
 
                 anchors.right: parent.right
                 width: 92
@@ -270,13 +270,13 @@ SidePage {
             Switch {
                 setting: "meterSegments"
                 text: qsTr("Segments")
-                tip: qsTr("Draws the meters as rows of small blocks")
+                tip: qsTr("Segmented meter display")
             }
             Switch {
                 setting: "meterRmsPlus3"
                 enabled: Look.meterShows !== "peak"
                 text: qsTr("RMS +3 dB")
-                tip: qsTr("A sine at full scale then reads 0 dB")
+                tip: qsTr("AES-17: a full-scale sine reads 0 dB")
             }
         }
         Row {
@@ -284,16 +284,16 @@ SidePage {
             PageAction {
                 accent: root.accent
                 objectName: "clearHeld"
-                text: qsTr("Clear peaks and overs")
-                tip: qsTr("Clears the held peak lines and over lights of all meters")
+                text: qsTr("Reset peaks and overs")
+                tip: qsTr("Reset held peaks and overs on all meters")
                 onActivated: Mixer.meters.clearHeld()
             }
             PageAction {
                 accent: root.accent
                 objectName: "defaults"
                 enabled: !Look.metersAreDefault
-                text: qsTr("Back to defaults")
-                tip: qsTr("Resets the meters only, not the theme or the rest")
+                text: qsTr("Restore defaults")
+                tip: qsTr("Restores the meter settings only")
                 onActivated: {
                     const reason = focusReason;
                     Look.resetMeters(); // disables this button

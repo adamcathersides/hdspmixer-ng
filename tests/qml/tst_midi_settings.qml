@@ -52,7 +52,7 @@ WindowCase {
         const names = findChild(part(), "midiDevice");
         compare(names.text, box); // there, and with nothing to do yet
         verify(!findChild(part(), "midiProblem").visible);
-        Rig.setMidiDevices([], "There is no MIDI on this system.");
+        Rig.setMidiDevices([], "MIDI is not available on this system.");
         tryCompare(findChild(part(), "midiProblem"), "visible", true);
         tryVerify(() => !findChild(part(), "midiDevice"));
     }
@@ -67,7 +67,7 @@ WindowCase {
         compare(inRow(2, "midiDevice").text, box);
         compare(inRow(1, "midiDevice").text, keys + " (not connected)");
         Rig.setDoubleSpeed(true); // four channels for each port
-        tryVerify(() => inRow(1, "mappingState").text === "Note 60, channel 1. Not at this sample rate.");
+        tryVerify(() => inRow(1, "mappingState").text === "Note 60, channel 1. Unavailable at this sample rate.");
         compare(inRow(1, "mappingTarget").text, "Mute ADAT1 8");
         tryVerify(() => inRow(2, "mappingState").text === "CC 7, channel 1");
     }
@@ -161,7 +161,7 @@ WindowCase {
         open();
         const button = inRow(1, "midiFeedback");
         verify(button.on && button.visible);
-        compare(button.Accessible.name, "Send values back to " + box);
+        compare(button.Accessible.name, "Send feedback to " + box);
         button.forceActiveFocus(Qt.TabFocusReason);
         keyClick(Qt.Key_Space);
         tryVerify(() => !button.on);

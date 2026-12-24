@@ -213,9 +213,9 @@ void MixerClient::onReadyRead()
         return;
     // Going on could mean to show something wrong.
     qWarning("A message from the mixer service cannot be understood. Connecting again.");
-    setLastError(tr("The mixer service says something that this window does not understand. "
-                    "If this stays, stop the service with “%1” in a terminal, then start it "
-                    "again from here.").arg(stopCommand_));
+    setLastError(tr("The mixer service sent an unrecognised message. "
+                    "If the problem persists, stop the service with “%1” in a terminal, then start it "
+                    "again from this window.").arg(stopCommand_));
     socket_.abort();
 }
 
@@ -451,11 +451,11 @@ void MixerClient::apply(const Error &error)
 {
     QString text = error.text;
     if (error.version && *error.version < kProtocolVersion)
-        text = tr("An older mixer service is running than this window needs. Stop it with “%1” "
-                  "in a terminal, then start the new one from here.").arg(stopCommand_);
+        text = tr("The running mixer service is older than this window requires. Stop it with “%1” "
+                  "in a terminal, then start the new service from this window.").arg(stopCommand_);
     else if (error.version && *error.version > kProtocolVersion)
-        text = tr("A newer mixer service is running than this window can use. "
-                  "Close the window and start the newer hdspmixer-ng.");
+        text = tr("The running mixer service is newer than this window supports. "
+                  "Close this window and start the newer version of hdspmixer-ng.");
     if (text != lastError_)
         qWarning("The mixer service says: %s", qUtf8Printable(error.text));
     setLastError(text);

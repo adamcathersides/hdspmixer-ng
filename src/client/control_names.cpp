@@ -79,8 +79,8 @@ QString controlName(const Target &target, const QString &strip, const QString &p
     case Kind::Solo: return tr("Solo %1").arg(strip);
     case Kind::Link: return tr("Stereo link of %1").arg(strip);
     case Kind::OutputLevel: return tr("Output %1").arg(strip);
-    case Kind::MuteMaster: return tr("Mutes in use");
-    case Kind::SoloMaster: return tr("Solos in use");
+    case Kind::MuteMaster: return tr("Mute enable");
+    case Kind::SoloMaster: return tr("Solo enable");
     case Kind::Dim: return tr("Dim");
     case Kind::DimLevel: return tr("Dim level");
     case Kind::Mono: return tr("Mono");

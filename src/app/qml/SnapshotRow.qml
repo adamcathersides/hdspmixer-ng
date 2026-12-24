@@ -121,8 +121,8 @@ T.AbstractButton {
         onActivated: root.recall()
     }
 
-    readonly property string tip: filled ? qsTr("Recall (Ctrl+%1). Right-click for more.").arg(index + 1)
-                                         : qsTr("Store the mix here. Right-click for more.")
+    readonly property string tip: filled ? qsTr("Recall (Ctrl+%1). Right-click for options.").arg(index + 1)
+                                         : qsTr("Store the current mix. Right-click for options.")
     onHoveredChanged: hovered && !asking && !renaming ? Tips.show(root, label.truncated ? name + "\n" + tip : tip) : Tips.hide(root)
     readonly property string condition: !filled ? qsTr("Empty") : !active ? "" : modified ? qsTr("Active, edited") : qsTr("Active")
     Accessible.name: qsTr("Snapshot %1: %2").arg(index + 1).arg(name)

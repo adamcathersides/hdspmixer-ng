@@ -388,7 +388,7 @@ MatrixScene {
             data.act();
             near(level(5, 5), 0.5);
             near(level(5, 4), 1.5);
-            compare(cells.limitText, "Limited to -6.0 dB: left and right share +6 dB");
+            compare(cells.limitText, "Limited to -6.0 dB: L/R sum maximum +6 dB");
             verify(Tips.visible);
             compare(Tips.text, cells.limitText);
             release(5, 5, 0, -180);
@@ -400,7 +400,7 @@ MatrixScene {
             setLevel(5, 4, 2);
             click(5, 5);
             compare(level(5, 5), 0);
-            compare(cells.limitText, "No room: left and right share +6 dB");
+            compare(cells.limitText, "No headroom: L/R sum maximum +6 dB");
             // It goes with the next thing that is done
             click(8, 8);
             compare(cells.limitText, "");

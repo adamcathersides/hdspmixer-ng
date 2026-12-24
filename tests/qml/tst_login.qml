@@ -101,8 +101,8 @@ Item {
             verify(control.activeFocus);
             compare(control.mapToItem(null, 0, 0), before);
             const text = findChild(question(), "loginText");
-            verify(text.text.startsWith("Start the mixer when you log in?"));
-            verify(text.text.includes("Your mix is then back before you open this window."));
+            verify(text.text.startsWith("Start the mixer service at login?"));
+            verify(text.text.includes("The mix is then restored without opening this window."));
             compare(child("loginYes").text, "Start at login");
             compare(child("loginNo").text, "Not now");
             // In a large window it covers the status bar and nothing else.

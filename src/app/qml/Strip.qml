@@ -283,7 +283,7 @@ Item {
             width: root.metersWidth + 4
             height: parent.height
             hoverEnabled: true
-            onEntered: Tips.show(this, qsTr("Click to clear the held peaks and over lights of all channels"))
+            onEntered: Tips.show(this, qsTr("Click to reset peaks and overs on all channels"))
             onExited: Tips.hide(this)
             onClicked: Mixer.meters.clearHeld()
         }

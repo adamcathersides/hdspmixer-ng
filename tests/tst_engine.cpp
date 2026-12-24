@@ -234,7 +234,7 @@ std::map<int, int> talkGains(Rig &rig)
 const QString kRunning = "The old hdspmixer is running. Close it: the two overwrite each "
                          "other's levels.";
 const QString kChanged = "The old hdspmixer has changed levels on the card. Restart the mixer "
-                         "service to put your mix back.";
+                         "service to restore the mix.";
 
 } // namespace
 
