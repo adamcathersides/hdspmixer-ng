@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Where the keyboard is, and where it goes.
+import QtQuick
+import QtTest
+import Hdspmixer
+import Rig
+
+StripScene {
+    id: scene
+
+    StripCase {
+        mixer: scene.mixer
+
+        function test_arrows() {
+            control(0, 0, "fader").forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Right);
+            focused(0, 1, "fader");
+            keyClick(Qt.Key_Right);
+            focused(0, 2, "fader");
+            keyClick(Qt.Key_Down, Qt.ControlModifier);
+            const position = focused(1, 2, "fader").position;
+            keyClick(Qt.Key_Up);
+            verify(control(1, 2, "fader").position > position);
+            control(1, 2, "level").forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Down);
+            focused(1, 2, "mute");
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            focused(2, 2, "select");
+            keyClick(Qt.Key_Up);
+            focused(1, 2, "solo");
+            keyClick(Qt.Key_Space);
+            verify(strip(1, 2).strip.soloed);
+        }
+
+        function test_arrowsOverLinkedPairsAndPastTheEdge() {
+            mixer.width = 900;
+            Mixer.set("/input/3/link", 1);
+            control(0, 1, "fader").forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Right);
+            focused(0, 2, "fader");
+            keyClick(Qt.Key_Right);
+            focused(0, 4, "fader");
+            for (let i = 5; i < 26; ++i)
+                keyClick(Qt.Key_Right);
+            focused(0, 25, "fader");
+            compare(mixer.scrollX, mixer.maxScrollX);
+            keyClick(Qt.Key_Right);
+            focused(0, 25, "fader");
+        }
+
+        // From one end of the row to the other, in order.
+        function test_tabReachesEverything_data() {
+            return [{ tag: "fresh" }, { tag: "after another layout", again: true }];
+        }
+        function test_tabReachesEverything(data) {
+            mixer.width = 900;
+            if (data.again) {
+                mixer.scrollX = 300;
+                Rig.setDoubleSpeed(true);
+                tryCompare(Mixer.inputs, "count", 14);
+                wait(50);
+                Rig.setDoubleSpeed(false);
+                tryCompare(Mixer.inputs, "count", 26);
+                mixer.scrollX = 0;
+                wait(100);
+            }
+            let last = 0;
+            control(0, 0, "name").forceActiveFocus(Qt.TabFocusReason);
+            const seen = new Set();
+            for (let i = 0; i < 26 * 6 + 13; ++i) {
+                const item = mixer.focusItem;
+                const strip = mixer.stripAround(item);
+                compare(strip ? strip.row : 0, 0);
+                if (strip) {
+                    verify(strip.strip.channel >= last);
+                    last = strip.strip.channel;
+                }
+                verify(item.visualFocus);
+                verify(item.Accessible.name !== "");
+                seen.add(item.Accessible.name);
+                keyClick(Qt.Key_Tab);
+            }
+            compare(seen.size, 26 * 6 + 13);
+        }
+
+        function test_focusStaysWithItsChannel() {
+            mixer.width = 420;
+            for (const name of ["fader", "pan", "mute"]) {
+                mixer.scrollX = 0;
+                tryVerify(() => pair(1, 1) !== null);
+                control(1, 2, name).forceActiveFocus(Qt.MouseFocusReason);
+                const before = levels();
+                for (let x = 0; x <= mixer.maxScrollX; x += 50) {
+                    mixer.scrollX = x;
+                    wait(1);
+                }
+                keyClick(Qt.Key_PageUp);
+                keyClick(Qt.Key_Home);
+                keyClick(Qt.Key_Space);
+                compare(levels(), before);
+                for (let ch = 0; ch < 26; ++ch)
+                    verify(!Rig.value("/playback/" + (ch + 1) + "/mute"));
+            }
+            // An arrow goes back to where it was.
+            keyClick(Qt.Key_Right);
+            focused(1, 2, "mute");
+        }
+
+        // It is there still, but out of view.
+        function test_noKeysForWhatIsScrolledAway() {
+            mixer.width = 900;
+            control(1, 0, "fader").forceActiveFocus(Qt.TabFocusReason);
+            wait(50);
+            const before = levels();
+            mixer.scrollX = 130;
+            wait(50);
+            keyClick(Qt.Key_PageDown);
+            compare(levels(), before);
+        }
+
+        // One that stays in view keeps the focus.
+        function test_resizingKeepsTheFocus() {
+            mouseClick(control(0, 2, "fader"));
+            mixer.height = 700;
+            mixer.width = 1200;
+            wait(50);
+            mixer.toggleRow(1);
+            wait(300);
+            verify(control(0, 2, "fader").activeFocus);
+            mouseClick(control(0, 3, "level"));
+            type("-3");
+            mixer.width = 1000;
+            mixer.toggleRow(1);
+            wait(300);
+            type("0");
+            keyClick(Qt.Key_Return);
+            compare(control(0, 3, "level").text, "-30.0");
+        }
+
+        // M, or an arrow, goes to where the keyboard was last.
+        function test_backToTheLastFocus() {
+            mixer.width = 700;
+            mouseClick(control(1, 2, "fader"));
+            mixer.scrollX = mixer.maxScrollX;
+            wait(50);
+            mouseClick(control(0, 24, "fader"));
+            const header = findChild(mixer.rows[2], "rowHeader");
+            header.forceActiveFocus(Qt.TabFocusReason);
+            mixer.focusFirst();
+            focused(0, 24, "fader");
+            findChild(pair(1, 11), "link").forceActiveFocus(Qt.TabFocusReason);
+            header.forceActiveFocus(Qt.TabFocusReason);
+            mixer.focusFirst();
+            compare(mixer.stripAround(mixer.focusItem), strip(1, 22));
+        }
+
+        function test_foldingTakesTheFocus() {
+            control(1, 2, "fader").forceActiveFocus(Qt.TabFocusReason);
+            const before = levels();
+            mixer.toggleRow(1);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_PageDown);
+            compare(levels(), before);
+            mixer.toggleRow(1);
+            control(1, 0, "fader").forceActiveFocus(Qt.TabFocusReason);
+            mixer.toggleRow(1);
+            verify(findChild(mixer.rows[1], "rowHeader").visualFocus);
+            keyClick(Qt.Key_Return);
+            verify(mixer.rows[1].expanded);
+            // Not even when called
+            const position = control(0, 0, "fader").position;
+            mixer.toggleRow(0);
+            control(0, 0, "fader").step(3);
+            compare(control(0, 0, "fader").position, position);
+        }
+
+        function test_joiningTakesTheFocusAlong() {
+            control(1, 1, "fader").forceActiveFocus(Qt.TabFocusReason);
+            Mixer.set("/playback/1/link", 1);
+            focused(1, 0, "fader");
+            Mixer.set("/playback/1/link", 0);
+            focused(1, 0, "fader");
+            // Typed for one channel, so not for both.
+            mouseClick(control(1, 1, "level"));
+            type("-20");
+            const before = levels();
+            Mixer.set("/playback/1/link", 1);
+            keyClick(Qt.Key_Return);
+            compare(levels(), before);
+        }
+    }
+}

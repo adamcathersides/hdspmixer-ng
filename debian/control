@@ -1,0 +1,39 @@
+Source: hdspmixer-ng
+Section: sound
+Priority: optional
+Maintainer: hdspmixer-ng developers <noreply@github.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ cmake,
+ ninja-build,
+ libasound2-dev,
+ qt6-base-dev (>= 6.6),
+ qt6-declarative-dev (>= 6.6),
+ qml6-module-qtquick <!nocheck>,
+ qml6-module-qtquick-layouts <!nocheck>,
+ qml6-module-qtquick-templates <!nocheck>,
+ qml6-module-qtqml-workerscript <!nocheck>,
+ qml6-module-qttest <!nocheck>,
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: hdspmixer-ng
+Architecture: linux-any
+# The QML modules are loaded by name, so shlibdeps does not see them.
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ qml6-module-qtquick,
+ qml6-module-qtquick-layouts,
+ qml6-module-qtquick-templates,
+ qml6-module-qtqml-workerscript,
+Recommends:
+ qt6-svg-plugins,
+ qt6-wayland,
+Description: mixer for RME HDSP sound cards
+ Sets the levels of the hardware mixer on RME Hammerfall DSP cards: a mixer view
+ with inputs, playbacks and outputs, and a matrix view of every source and every
+ output.
+ .
+ A small service for each user, hdspmixerd, looks after the card in the
+ background and saves the mix. The window starts it when needed.

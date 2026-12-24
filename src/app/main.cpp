@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// hdspmixer-ng: the mixer window. The mixer itself runs in hdspmixerd, which this
+// starts if it does not run yet.
+#include "app/login_start.h"
+#include "app/look.h"
+#include "app/qml_types.h"
+#include "app/service_launcher.h"
+#include "app/window_memory.h"
+#include "client/mixer_client.h"
+
+#include <QCommandLineParser>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+
+#include <unistd.h>
+
+using namespace hdsp;
+
+int main(int argc, char *argv[])
+{
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setApplicationName(QStringLiteral("hdspmixer-ng"));
+    QGuiApplication::setApplicationVersion(QStringLiteral(HDSPMIXER_VERSION));
+    QGuiApplication::setDesktopFileName(QStringLiteral("hdspmixer-ng"));
+    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("hdspmixer-ng")));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Mixer for RME HDSP sound cards."));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    const QCommandLineOption simOption(
+        QStringLiteral("sim"),
+        QStringLiteral("Try it with a simulated card. Leaves the real one alone."));
+    const QCommandLineOption socketOption(
+        QStringLiteral("socket"),
+        QStringLiteral("Another socket of the mixer service. Without --sim, that service must "
+                       "be running already."),
+        QStringLiteral("path"));
+    parser.addOptions({ simOption, socketOption });
+    parser.process(app);
+
+    const bool simulated = parser.isSet(simOption);
+    const ServicePlaces places = servicePlaces(simulated);
+    QString socket = parser.value(socketOption);
+    if (!socket.isEmpty())
+        socket = QFileInfo(socket).absoluteFilePath(); // the service has another directory
+
+    MixerClient client(socket.isEmpty() ? places.socket : socket);
+    const LaunchPlan plan =
+        launchPlan(simulated, QCoreApplication::applicationDirPath(), socket);
+    client.setStopCommand(plan.stopCommand);
+    ServiceLauncher launcher(client, plan);
+    WindowMemory memory(places.configDir + QLatin1String("/window.ini"));
+    Look look(places.configDir + QLatin1String("/window.ini"));
+    Look::instance = &look;
+    LoginStart loginStart(loginStartProgram(simulated, socket, ::geteuid() == 0),
+                          places.configDir + QLatin1String("/window.ini"));
+    LoginStart::instance = &loginStart;
+    MixerForeign::instance = &client;
+    LauncherForeign::instance = &launcher;
+    launcher.start();
+
+    QQmlApplicationEngine engine; // after what it uses, so that it goes first
+    engine.setInitialProperties({ { QStringLiteral("memory"), QVariant::fromValue(&memory) } });
+    engine.loadFromModule("Hdspmixer", "Main");
+    return engine.rootObjects().isEmpty() ? 1 : app.exec();
+}

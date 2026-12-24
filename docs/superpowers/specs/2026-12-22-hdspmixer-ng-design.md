@@ -1,7 +1,7 @@
 # hdspmixer-ng: design
 
-Status: approved in conversation, 2026-12-22. Items marked **(call)** are the
-builder's choices, not things the user asked for; they are open to correction.
+Status: approved, 2026-12-22. Items marked **(call)** are design choices rather
+than requirements; they are open to correction.
 
 ## Intent
 
@@ -9,14 +9,14 @@ Replace alsa-tools' `hdspmixer` with a modern mixer for RME HDSP/HDSPe cards on
 Linux. It keeps everything the original does and adds MIDI learn, OSC, a routing
 matrix, channel names and assignable main/headphone outputs.
 
-Presumed reason (stated to the user, not contradicted): run studio monitoring
-from hardware controllers or a tablet instead of the mouse.
+Presumed use: run studio monitoring from hardware controllers or a tablet instead
+of the mouse.
 
 ## Goals
 
-1. **Looks really slick.** (user's words)
-2. **Feels really responsive.** (user's words)
-3. Control keeps working when the window is closed. (user's words: "ideally")
+1. **A polished, modern look.**
+2. **Immediate response to every control.**
+3. Control keeps working when the window is closed, if possible.
 4. Everything the original does, plus the five requested features.
 
 ## Non-goals
@@ -28,16 +28,16 @@ from hardware controllers or a tablet instead of the mouse.
 
 ## Anti-goals
 
-- State living in widgets, or two threads writing mixer state. That is the flaw
-  in the earlier fork.
+- State living in widgets, or two threads writing mixer state. Either makes races
+  and lost changes hard to avoid.
 - A level jump the user did not ask for, from MIDI, OSC, startup or reconnect.
 - A UI that stutters or waits for the service before a fader moves.
 
 ## Constraints
 
-- Test hardware: one RME HDSP 9652 (PCI), Ubuntu 26.04, KDE on Wayland.
+- Hardware tests need an RME HDSP 9652; everything else runs on a simulated one.
   26 inputs, 26 playbacks, 26 outputs at 32-48 kHz; 14 of each at 64-96 kHz.
-- This card exposes no "Output Loopback" control. Show loopback only on cards
+- The 9652 exposes no "Output Loopback" control. Show loopback only on cards
   that do.
 - Gains are written through the ALSA `Mixer` hwdep control as
   (source, destination, value): 0 = off, 32768 = 0 dB, 65535 = about +6 dB.
@@ -53,12 +53,12 @@ from hardware controllers or a tablet instead of the mouse.
 
 | Approach | Trade-off |
 |---|---|
-| **C++20 + Qt 6 Quick, service + app (chosen)** | Native on KDE, GPU-drawn, direct ALSA access, packaged in Ubuntu. Two processes to keep in sync. |
+| **C++20 + Qt 6 Quick, service + app (chosen)** | Native on Linux desktops, GPU-drawn, direct ALSA access, packaged in Ubuntu. Two processes to keep in sync. |
 | Same stack, single app | Simpler, but MIDI/OSC stop when it closes. |
 | Rust service + Rust GUI | Stronger thread-safety guarantees, but less mature GUI options. |
-| Extend the FLTK fork | Least new code, but state is tied to widgets and the look is fixed bitmaps. |
+| Extend the original (FLTK) | Least new code, but state is tied to widgets and the look is fixed bitmaps. |
 
-The user approved the first, including the background service.
+The first was chosen, including the background service.
 
 ## Architecture
 
@@ -72,7 +72,7 @@ GUI (unix socket) -/   owns ALL mixer state <-- meters, clock, lock status
   group/dim rules, snapshots, undo, parameter addressing. Pure and unit-tested.
 - **`card` library:** `CardBackend` interface with an ALSA implementation and a
   simulated card. The simulator lets the UI and tests run without touching the
-  user's real monitoring.
+  real monitoring.
 - **`hdspmixerd`:** a systemd user service. One event-loop thread owns state;
   MIDI, OSC and GUI input all arrive as the same "set parameter" commands.
 - **`hdspmixer-ng`:** the Qt Quick app. It starts the service if it isn't
@@ -149,8 +149,8 @@ colour otherwise reserved for meaning (meters, mute, solo, over). Tabular
 numerals so readouts don't jitter. Short motion on state changes only, never on
 fader position. **(call)**
 
-The first visible milestone is the real UI running on the simulated card, for
-the user to react to before the other features are layered on. **(call)**
+The first visible milestone is the real UI running on the simulated card,
+for review before the other features are layered on. **(call)**
 
 Responsiveness targets, measured by tests or a benchmark:
 
