@@ -51,8 +51,14 @@ and without asking. Monitors and phones can get much louder.
 
 **Groups:** four each for faders, mutes and solos. Right-click a strip to put it in one;
 outputs can be in fader groups only. Faders in a group move by the same distance, so
-moving one up also makes the others louder. The
-panel switches each group on and off.
+moving one up also makes the others louder. In a solo group, soloing one solos all. The
+panel switches these groups on and off.
+
+**Mute groups** are different: the group's button in the panel mutes all its channels at
+once, and unmutes them again. Each channel keeps its own **M**, which mutes only that
+channel, or its linked pair. So a channel is silent while its own M or one of its groups
+is on, and one that you muted by hand stays muted when the group goes off. A red frame
+around an M says that a group mutes the channel. As with M, a solo is heard all the same.
 
 ## Sample rates
 

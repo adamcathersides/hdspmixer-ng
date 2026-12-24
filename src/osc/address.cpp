@@ -46,7 +46,7 @@ constexpr Entry kTable[] = {
     { Kind::TalkbackLevel, Unit::Position, "/talkback/level", kOutputRange, "How loud talkback is" },
     { Kind::TalkbackLevel, Unit::Db, "/talkback/level/db", kOutputDb, "The same in dB" },
     { Kind::FaderGroup, Unit::Switch, "/group/fader/<n>", kSwitchRange, "Whether a fader group is on" },
-    { Kind::MuteGroup, Unit::Switch, "/group/mute/<n>", kSwitchRange, "Whether a mute group is on" },
+    { Kind::MuteGroup, Unit::Switch, "/group/mute/<n>", kSwitchRange, "Mutes the channels of a mute group" },
     { Kind::SoloGroup, Unit::Switch, "/group/solo/<n>", kSwitchRange, "Whether a solo group is on" },
 };
 

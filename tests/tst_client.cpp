@@ -1458,10 +1458,10 @@ private slots:
         QVERIFY(client.mono() && client.speakerB() && client.talkback());
         QCOMPARE(client.dimLevel(), 0.25);
         QCOMPARE(client.talkbackLevel(), 0.5);
-        QCOMPARE(client.groupSwitches(), QList<bool>(12, true));
-        client.set("/group/mute/2", 0);
-        QList<bool> switches(12, true);
-        switches[5] = false;
+        QList<bool> switches{ true, true, true, true, false, false, false, false, true, true, true, true };
+        QCOMPARE(client.groupSwitches(), switches);
+        client.set("/group/mute/2", 1);
+        switches[5] = true;
         QCOMPARE(client.groupSwitches(), switches);
         QTRY_COMPARE(other.groupSwitches(), switches);
         QVERIFY(other.dim() && other.mono() && other.speakerB() && other.talkback());
@@ -2611,6 +2611,43 @@ private slots:
         QVERIFY(role(client.inputs(), 2, StripModel::MutedRole).toBool());
         QCOMPARE(rig.value(QStringLiteral("/input/3/solo")), 0.0);
         QCOMPARE(rig.value(QStringLiteral("/playback/6/solo")), 0.0);
+    }
+
+    void muteGroup()
+    {
+        Rig rig;
+        MixerClient client(rig.path), other(rig.path);
+        CONNECT(client);
+        CONNECT(other);
+        const auto state = [](MixerClient &c, int ch) {
+            return QString::number(role(c.inputs(), ch, StripModel::MutedRole).toBool())
+                + QString::number(role(c.inputs(), ch, StripModel::AudibleRole).toBool());
+        };
+        client.setGroupMember("mute", 0, kInput, 3, true);
+        QTRY_COMPARE(role(client.inputs(), 3, StripModel::MuteGroupsRole).toInt(), 1);
+        QSignalSpy cells(&client, &MixerClient::cellsChanged);
+        client.set("/group/mute/1", 1);
+        QCOMPARE(state(client, 3), "00"); // at once
+        QCOMPARE(client.muteCount(), 1);
+        QTRY_COMPARE(state(other, 3), "00");
+        QCOMPARE(other.muteCount(), 1);
+        // A channel put in while it is on
+        const int before = int(cells.count());
+        client.setGroupMember("mute", 0, kInput, 4, true);
+        QTRY_COMPARE(state(client, 4), "00");
+        QVERIFY(cells.count() > before); // for the matrix
+        QTRY_COMPARE(other.muteCount(), 2);
+        client.set("/input/4/mute", 1);
+        QCOMPARE(client.muteCount(), 2);
+        QCOMPARE(state(client, 4), "00"); // that is its own
+        client.set("/group/mute/1", 0);
+        QCOMPARE(state(client, 3), "10");
+        QCOMPARE(state(client, 4), "01");
+        QTRY_COMPARE(state(other, 4), "01");
+        MixerClient late(rig.path);
+        client.set("/group/mute/1", 1);
+        CONNECT(late);
+        QTRY_COMPARE(state(late, 4), "00");
     }
 
     void metersOnlyWhileWanted()

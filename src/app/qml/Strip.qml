@@ -23,6 +23,11 @@ Item {
     readonly property string levelPath: strip.path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/level"
     readonly property string panPath: strip.path + "/send/" + (Mixer.selectedPair + 1) + "/pan"
     readonly property bool muted: strip.muted || stereo && partner.muted
+    // The numbers of the mute groups that mute it now
+    readonly property list<int> mutedBy: {
+        const groups = strip.muteGroups | (stereo ? partner.muteGroups : 0);
+        return [1, 2, 3, 4].filter(n => groups & 1 << (n - 1) && Mixer.groupSwitches[3 + n]);
+    }
     readonly property bool soloed: strip.soloed || stereo && partner.soloed
     readonly property bool audible: strip.audible || stereo && partner.audible
     // What it is called, for people who cannot see it.
@@ -349,8 +354,20 @@ Item {
         onColor: Mixer.muteMaster ? Theme.mute : Theme.muteIdle
         onTextColor: Mixer.muteMaster ? Theme.muteInk : Theme.muteIdleInk
         accent: root.accent
+        tip: root.mutedBy.length === 0 ? "" : qsTr("Muted by mute group %1").arg(root.mutedBy.join(", "))
         Accessible.name: qsTr("Mute %1").arg(root.title)
+        Accessible.description: tip
         onActivated: Mixer.set(root.strip.path + "/mute", on ? 0 : 1)
+
+        Rectangle { // not lit by itself, but its group is
+            objectName: "groupMuted"
+            anchors.fill: parent
+            radius: Theme.buttonRadius
+            color: "transparent"
+            border.color: mute.onColor
+            border.width: 2
+            visible: root.mutedBy.length > 0 && !mute.on
+        }
     }
     ToggleButton {
         id: solo

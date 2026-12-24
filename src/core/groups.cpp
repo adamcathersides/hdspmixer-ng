@@ -30,7 +30,6 @@ std::vector<ParamId> members(const Mixer &mixer, const Groups &groups, const Par
     switch (id.kind) {
     case Kind::SendLevel:
     case Kind::OutputLevel: kind = GroupKind::Fader, onOff = Kind::FaderGroup; break;
-    case Kind::Mute: kind = GroupKind::Mute, onOff = Kind::MuteGroup; break;
     case Kind::Solo: kind = GroupKind::Solo, onOff = Kind::SoloGroup; break;
     default: return {};
     }
@@ -56,7 +55,7 @@ std::vector<ParamId> members(const Mixer &mixer, const Groups &groups, const Par
         ParamId target = id;
         target.row = strip.row;
         target.ch = strip.ch;
-        // Sends move sends and outputs move outputs; outputs have no mute or solo.
+        // Sends move sends and outputs move outputs; outputs have no solo.
         if (mixer.get(target))
             targets.push_back(target);
     }

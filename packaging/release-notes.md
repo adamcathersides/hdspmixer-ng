@@ -3,6 +3,7 @@ hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a 
 ## New in 0.1.2
 
 - **Help:** press `F1`, or the **?** button, for the keys, some first steps, the version, and links to the documentation.
+- **Mute groups:** the group's button in the panel now mutes and unmutes its channels, and each channel's own **M** mutes only that channel. All mute groups are off after the update. A MIDI or OSC control for a mute group now mutes it, too.
 - **MIDI:** the kinds of knob are now called absolute and relative.
 - **Settings:** many more have a tip that says what they do. Point at one to see it.
 - **Faders:** you can switch off in the settings that a double-click sets 0 dB.

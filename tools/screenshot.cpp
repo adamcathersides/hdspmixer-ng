@@ -408,6 +408,7 @@ int main(int argc, char *argv[])
         client.setGroupMember(QStringLiteral("mute"), 0, 0, 2, true);
         client.setGroupMember(QStringLiteral("solo"), 2, 0, 8, true);
         client.set(QStringLiteral("/group/fader/2"), 0);
+        client.set(QStringLiteral("/group/mute/1"), 1);
         findItem(window.contentItem(), QStringLiteral("faderGroup1"))->forceActiveFocus(Qt::TabFocusReason);
     }
     if (parser.isSet("snapshots")) {

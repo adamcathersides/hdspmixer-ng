@@ -26,7 +26,8 @@ that the app receives on, often 9000, and its faders follow the mixer.
 | `/master/mute`, `solo`, `dim`, `mono` or `speakerB` | 0 or 1 |
 | `/master/dimLevel`, `/talkback/level` | 0 to 1; 1 is 0 dB |
 | `/talkback/on` | 0 or 1 |
-| `/group/fader/<n>`, `/group/mute/<n>`, `/group/solo/<n>` | 0 or 1 |
+| `/group/mute/<n>` | 0 or 1; 1 mutes the group |
+| `/group/fader/<n>`, `/group/solo/<n>` | 0 or 1; 1 is linked |
 
 Add `/db` to a level's address to give it in dB; -144 is off. For `<pair>`, `main` and
 `phones1` to `phones4` work as well as the number. An address without a value asks for the

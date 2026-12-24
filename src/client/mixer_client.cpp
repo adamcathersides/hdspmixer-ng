@@ -278,6 +278,7 @@ void MixerClient::apply(const State &state, qint64 ack)
     for (const Change &value : state.values)
         confirmed.store(value.id, value.value);
     confirmed.setRoles(state.roles);
+    confirmed.setMuteGroups(state.groups.members[size_t(GroupKind::Mute)]);
     std::erase_if(edits_, [&](const auto &edit) {
         if (edit.second <= ack)
             return true;
@@ -427,9 +428,12 @@ void MixerClient::apply(const RolesEvent &event)
 void MixerClient::apply(const GroupsEvent &event)
 {
     groups_ = event.groups;
+    for (Mixer *mixer : { &mixer_, &confirmed_ })
+        mixer->setMuteGroups(groups_.members[size_t(GroupKind::Mute)]);
     for (Row row : kRows)
         model(int(row))->setGroups(groups_);
     updateGroupsFilled();
+    refresh(true); // others may be muted now
 }
 
 void MixerClient::apply(const HistoryEvent &history)
@@ -534,7 +538,7 @@ void MixerClient::updateSwitches()
     int mutes = 0, solos = 0;
     for (Row row : { Row::Input, Row::Playback })
         for (int ch = 0; ch < model(int(row))->rowCount(); ++ch) {
-            mutes += mixer_.get({ Kind::Mute, row, ch }) == 1.0;
+            mutes += mixer_.muted(row, ch);
             solos += mixer_.get({ Kind::Solo, row, ch }) == 1.0;
         }
     update(muteMaster_, isOn(Kind::MuteMaster), &MixerClient::muteMasterChanged);
@@ -1005,7 +1009,6 @@ bool MixerClient::shareGroup(const ParamId &x, const ParamId &y) const
     switch (x.kind) {
     case Kind::SendLevel:
     case Kind::OutputLevel: kind = GroupKind::Fader; break;
-    case Kind::Mute: kind = GroupKind::Mute; break;
     case Kind::Solo: kind = GroupKind::Solo; break;
     default: return false;
     }

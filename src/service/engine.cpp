@@ -47,15 +47,20 @@ const QString kSpeakerBRole = QStringLiteral("speakerB");
 const QString kTalkInput = QStringLiteral("talkInput");
 const QString kNoSpeakerB = QStringLiteral("noSpeakerB");
 
-// The monitor switches that each speed has its own of.
-constexpr Kind kSwitches[] = { Kind::Dim, Kind::Mono, Kind::SpeakerB };
+// The switches beside the mix that each speed has its own of, because they go off when
+// the card's gains are adopted, and then only there.
+constexpr ParamId kSwitches[] = { { Kind::Dim }, { Kind::Mono }, { Kind::SpeakerB },
+                                  { Kind::MuteGroup, {}, 0 }, { Kind::MuteGroup, {}, 1 },
+                                  { Kind::MuteGroup, {}, 2 }, { Kind::MuteGroup, {}, 3 } };
+static_assert(kGroups == 4);
 
 bool isSwitch(Kind kind)
 {
-    return std::find(std::begin(kSwitches), std::end(kSwitches), kind) != std::end(kSwitches);
+    return std::any_of(std::begin(kSwitches), std::end(kSwitches),
+                       [&](const ParamId &id) { return id.kind == kind; });
 }
 
-// The monitor controls that are the same at every speed and are saved.
+// The controls beside the mix that are the same at every speed and are saved.
 bool isShared(Kind kind)
 {
     return !isMixControl(kind) && !isSwitch(kind) && kind != Kind::Talkback;
@@ -484,6 +489,10 @@ void Engine::setGroupMember(GroupKind kind, int group, Row row, int ch, bool mem
     if (!changed)
         return;
     groupsHere_ = groups_.in(mixer_.layout());
+    if (kind == GroupKind::Mute) {
+        mixer_.setMuteGroups(groupsHere_.members[size_t(kind)]);
+        flushTimer_.start(0); // it may be muted now, or no longer
+    }
     scheduleSave();
     emit groupsChanged();
 }
@@ -870,12 +879,13 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches)
     if (haveMix_) {
         const QJsonObject mix = speeds_.value(speedKey(speed_)).toObject();
         restore(mixer_, mix);
-        for (Kind kind : kSwitches)
-            mixer_.set({ kind }, mix[pathOf({ kind })].toDouble());
+        for (const ParamId &id : kSwitches)
+            mixer_.set(id, mix[pathOf(id)].toDouble());
         noSpeakerB_ = mix[kNoSpeakerB].toDouble() != 0.0;
     }
     mixer_.setRoles(rolesHere());
     groupsHere_ = groups_.in(mixer_.layout());
+    mixer_.setMuteGroups(groupsHere_.members[size_t(GroupKind::Mute)]);
     forgetHistory();
     snapshots_.setActive(-1); // the new mix does not come from it
     if (!haveMix_) { // the card's gains are made with these

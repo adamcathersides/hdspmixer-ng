@@ -33,19 +33,52 @@ WindowCase {
         for (let n = 1; n <= 4; ++n) {
             const button = cell(data.tag, n), path = "/group/" + data.tag + "/" + n;
             compare(button.text, String(n));
-            verify(button.on);
+            const before = data.tag !== "mute"; // those of mutes mute
+            compare(button.on, before);
             mousePress(button); // acts at once
-            verify(!button.on);
+            compare(button.on, !before);
             mouseRelease(button);
-            tryVerify(() => Rig.value(path) === 0);
+            tryVerify(() => Rig.value(path) === Number(!before));
             button.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Space);
-            verify(button.on);
-            tryVerify(() => Rig.value(path) === 1);
+            compare(button.on, before);
+            tryVerify(() => Rig.value(path) === Number(before));
         }
         compare(cell(data.tag, 2).Accessible.name, data.names + " 2");
-        Rig.set("/group/" + data.tag + "/3", 0);
-        tryCompare(cell(data.tag, 3), "on", false);
+        Rig.set("/group/" + data.tag + "/3", data.tag === "mute" ? 1 : 0);
+        tryCompare(cell(data.tag, 3), "on", data.tag === "mute");
+    }
+
+    function test_muteGroup() {
+        const framed = channel => findChild(control(0, channel, "mute"), "groupMuted").visible;
+        const look = channel => [control(0, channel, "mute").on, framed(channel), strip(0, channel).audible].join();
+        for (const channel of [2, 3])
+            Mixer.setGroupMember("mute", 0, 0, channel, true);
+        tryCompare(cell("mute", 1), "filled", true);
+        compare(cell("mute", 1).tip, "Mute this group");
+        // One of them alone
+        mouseClick(control(0, 3, "mute"));
+        compare(look(3), "true,false,false");
+        compare(look(2), "false,false,true");
+        // All of them
+        mouseClick(cell("mute", 1));
+        compare(look(2), "false,true,false");
+        compare(look(3), "true,false,false");
+        compare(look(4), "false,false,true");
+        compare(control(0, 2, "mute").tip, "Muted by mute group 1");
+        compare(control(0, 4, "mute").tip, "");
+        tryVerify(() => Rig.value("/group/mute/1") === 1);
+        compare(Rig.value("/input/3/mute"), 0);
+        // The master switch counts for them, too.
+        compare(cell("mute", 1).onColor, Theme.mute);
+        Mixer.set("/master/mute", 0);
+        compare(look(2), "false,true,true");
+        compare(cell("mute", 1).onColor, Theme.muteIdle);
+        Mixer.set("/master/mute", 1);
+        wait(300); // no double-click
+        mouseClick(cell("mute", 1));
+        compare(look(2), "false,false,true");
+        compare(look(3), "true,false,false");
     }
 
     function test_emptyOnesAreDim() {
