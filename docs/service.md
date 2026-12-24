@@ -31,5 +31,7 @@ Removing a package leaves these files.
 - The window holds at most +6 dB for left and right together. If another program has
   set more, that stays until you change it or the service has to set it again, for
   example after a reboot; then it is up to 6 dB quieter.
+- HDSPe cards with the driver `snd-hdspe`: levels can jump to 0 dB for a moment when a
+  program starts to play. See [Cards](cards.md#hdspe-cards-with-snd-hdspe).
 - HDSPe cards with an outside clock: if its rate changes while nothing plays, the card
   and the mixer may keep the old rate until a program sets the new one.

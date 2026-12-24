@@ -34,6 +34,8 @@ struct TestCard : SimCard {
     int failSource = -1; // reads of this source fail
     bool noLayout = false; // pretends to run at a speed the 9652 lacks
     CardType kind = CardType::H9652; // the 9632 has a layout for that speed
+    CardDriver module = CardDriver::Stock;
+    std::function<void()> onRefresh; // called when the engine asks for the speed
     int failNext = 0; // so many writes fail
     int attempts = 0; // writes, failed ones included
     std::vector<GainWrite> writes;
@@ -41,6 +43,18 @@ struct TestCard : SimCard {
     QString identity() const override { return id; }
     QString displayName() const override { return label; }
     CardType type() const override { return kind; }
+    CardDriver driver() const override { return module; }
+    void refreshSpeed() override
+    {
+        if (onRefresh)
+            std::exchange(onRefresh, nullptr)();
+    }
+    // What snd-hdspe does when a program sets up a stream
+    void setUpStream()
+    {
+        for (int ch = 0; ch < 26; ++ch)
+            poke(26 + ch, ch, 32768);
+    }
     Speed speed() const override { return noLayout ? Speed::Quad : SimCard::speed(); }
     std::optional<int> readGain(int src, int dst) override
     {
@@ -1566,6 +1580,101 @@ private slots:
         rig.stop();
         rig.card.setSpeed(Speed::Single);
         QVERIFY(sameState(rig.start().mixer(), single));
+    }
+
+    // --- The driver snd-hdspe
+
+    void resetsBySndHdspeAreUndone()
+    {
+        Rig rig;
+        rig.card.module = CardDriver::SndHdspe;
+        Engine &e = rig.start();
+        setOutput(e, 0, 0.1, 0.1);
+        e.set(level(5, 2, Row::Playback), 0.25, 0);
+        rig.settle();
+        const std::vector<int> mix = rig.allGains();
+        const Mixer shown = e.mixer();
+        for (int i = 0; i < 3; ++i) {
+            rig.card.setUpStream();
+            QVERIFY(rig.allGains() != mix);
+            QTRY_VERIFY_WITH_TIMEOUT(rig.allGains() == mix, 500);
+        }
+        QVERIFY(sameState(e.mixer(), shown));
+        QCOMPARE(e.warnings(), QStringList());
+        rig.card.writes.clear();
+        QTest::qWait(100);
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+
+        // A fader that moves right after it does not hide it.
+        rig.card.setUpStream();
+        e.set(level(0, 0, Row::Playback), 0.5, 0);
+        rig.settle();
+        QTRY_VERIFY_WITH_TIMEOUT(rig.showsTheCard(), 500);
+    }
+
+    // The new rate's mix is right then, not the one that is loaded.
+    void resetBySndHdspeAtANewRate()
+    {
+        Rig rig;
+        rig.card.module = CardDriver::SndHdspe;
+        Engine &e = rig.start();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        e.set(level(3), 0.75, 0);
+        setOutput(e, 0, 0.2, 0.2);
+        rig.settle();
+        const Mixer doubleSpeed = e.mixer();
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        setOutput(e, 0, 0.1, 0.1);
+        rig.settle();
+
+        rig.card.onRefresh = [&] { rig.card.setSpeed(Speed::Double); };
+        rig.card.setUpStream();
+        QTRY_VERIFY_WITH_TIMEOUT(e.speed() == Speed::Double, 500);
+        rig.settle();
+        QVERIFY(sameState(e.mixer(), doubleSpeed));
+        QVERIFY(rig.showsTheCard());
+    }
+
+    // It can say 0 for a gain that it does not know.
+    void zerosAreWrittenWithSndHdspe()
+    {
+        for (const bool other : { false, true }) {
+            Rig rig;
+            rig.card.module = other ? CardDriver::SndHdspe : CardDriver::Stock;
+            const std::vector<int> before = rig.allGains();
+            rig.start();
+            QTest::qWait(50);
+            QCOMPARE(rig.card.writes.size(), size_t(other ? 52 * 26 - 26 : 0));
+            QVERIFY(std::all_of(rig.card.writes.begin(), rig.card.writes.end(),
+                                [](const GainWrite &w) { return w.value == 0; }));
+            QCOMPARE(rig.allGains(), before);
+        }
+    }
+
+    void otherChangesAreLeftAlone_data()
+    {
+        QTest::addColumn<bool>("sndHdspe");
+        QTest::addColumn<bool>("oldMixer");
+        QTest::newRow("snd-hdspm") << false << false;
+        QTest::newRow("old mixer runs") << true << true;
+    }
+    void otherChangesAreLeftAlone()
+    {
+        QFETCH(bool, sndHdspe);
+        QFETCH(bool, oldMixer);
+        Rig rig;
+        rig.card.module = sndHdspe ? CardDriver::SndHdspe : CardDriver::Stock;
+        Engine &e = rig.start();
+        setOutput(e, 0, 0.1, 0.1);
+        rig.settle();
+        rig.setOtherMixer(oldMixer);
+        rig.card.writes.clear();
+        rig.card.setUpStream();
+        QTest::qWait(150);
+        QCOMPARE(rig.card.writes.size(), size_t(0));
+        QCOMPARE(rig.card.gain(26, 0), kUnity);
     }
 
     // The window has no control for these, so nothing may play through them.

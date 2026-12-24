@@ -1,12 +1,11 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.1.2
+## New in 0.1.3
 
-- **Help:** press `F1`, or the **?** button, for the keys, some first steps, the version, and links to the documentation.
-- **Mute groups:** the group's button in the panel now mutes and unmutes its channels, and each channel's own **M** mutes only that channel. All mute groups are off after the update. A MIDI or OSC control for a mute group now mutes it, too.
-- **MIDI:** the kinds of knob are now called absolute and relative.
-- **Settings:** many more have a tip that says what they do. Point at one to see it.
-- **Faders:** you can switch off in the settings that a double-click sets 0 dB.
+- **HDSPe cards with the driver `snd-hdspe`** are supported, the AIO Pro among them. Not tried on hardware yet, and levels can jump to 0 dB for a moment with some versions of that driver: please read [Cards](https://adamcathersides.github.io/hdspmixer-ng/cards.html#hdspe-cards-with-snd-hdspe) first. Nothing changes with the kernel's own drivers.
+- **Wording:** the text in the window is shorter and uses standard audio terms, such as Takeover, Pickup, Momentary and Peak hold. Settings and MIDI assignments stay as they are.
+
+If you come from 0.1.1 or older: the buttons of the mute groups now mute their channels, and all mute groups are off after the update.
 
 To update, install the new package, run `hdspmixerd --stop`, and open the window again.
 

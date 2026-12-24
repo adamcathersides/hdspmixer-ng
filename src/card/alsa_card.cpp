@@ -63,6 +63,15 @@ QString identityOf(const QString &sysfs, int index, const QString &longName)
     return cardIdentity(longName, device.canonicalFilePath());
 }
 
+// Only this one module name makes a difference; whatever else it is, or if it cannot be
+// told, the card is treated as with the kernel's driver.
+CardDriver driverOf(const QString &sysfs, int index)
+{
+    const QFileInfo driver(QStringLiteral("%1/card%2/device/driver").arg(sysfs).arg(index));
+    return QFileInfo(driver.canonicalFilePath()).fileName() == QLatin1String("snd_hdspe")
+        ? CardDriver::SndHdspe : CardDriver::Stock;
+}
+
 QString openError(const QString &what, int err)
 {
     if (err == -EACCES)
@@ -119,7 +128,8 @@ std::unique_ptr<AlsaCard> AlsaCard::openFirst(QString *error, Access access, con
 
         const QString name = cardName(longName);
         std::unique_ptr<AlsaCard> card(
-            new AlsaCard(access, *type, name, identityOf(sysfs, index, longName), sysfs));
+            new AlsaCard(access, *type, name, identityOf(sysfs, index, longName), sysfs,
+                         driverOf(sysfs, index)));
         if (const int openErr = card->open(index); openErr < 0)
             return fail(openError(name, openErr));
         return card;
@@ -134,8 +144,9 @@ std::unique_ptr<AlsaCard> AlsaCard::openFirst(QString *error, Access access, con
 }
 
 AlsaCard::AlsaCard(Access access, CardType type, const QString &name, const QString &identity,
-                   const QString &sysfs)
-    : access_(access), type_(type), name_(name), identity_(identity), sysfs_(sysfs)
+                   const QString &sysfs, CardDriver driver)
+    : access_(access), type_(type), name_(name), identity_(identity), sysfs_(sysfs),
+      driver_(driver)
 {
     connect(&timer_, &QTimer::timeout, this, &AlsaCard::poll);
 }
@@ -225,6 +236,12 @@ void AlsaCard::poll()
         updateSpeed();
     else
         reopen();
+}
+
+void AlsaCard::refreshSpeed()
+{
+    if (ctl_)
+        updateSpeed();
 }
 
 void AlsaCard::drainEvents()

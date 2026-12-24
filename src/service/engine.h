@@ -172,6 +172,8 @@ private:
     void onRetry();
     void checkOtherMixer();
     bool lookForOtherMixer(); // whether it runs
+    std::vector<GainWrite> gainsResetByDriver();
+    void undoDriverReset(); // with snd-hdspe only
     // Whether the card holds other gains than we left there; nothing if that
     // cannot be told now.
     std::optional<bool> cardWasChanged();
@@ -281,6 +283,7 @@ private:
     std::map<Warning, QString> warnings_;
 
     QTimer flushTimer_, retryTimer_, saveTimer_, otherMixerTimer_, talkTimer_;
+    QTimer driverTimer_; // runs with snd-hdspe only
     QElapsedTimer firstUnsaved_; // since the save timer was first started
 };
 

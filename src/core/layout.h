@@ -12,6 +12,10 @@ namespace hdsp {
 enum class CardType { Multiface, Digiface, Rpm, H9652, H9632, Madi, Aes, RayDat, Aio };
 enum class Speed { Single, Double, Quad };
 
+// What drives an HDSPe card: the kernel's own snd-hdspm, or snd-hdspe, which is
+// installed separately and numbers some channels in another way. Stock for all others.
+enum class CardDriver { Stock, SndHdspe };
+
 struct Channel {
     int hw;           // source index (inputs, playbacks) or destination (outputs)
     int meter;        // index into the card's peak/RMS arrays
@@ -36,8 +40,9 @@ struct Expansion {
     bool operator==(const Expansion &) const = default;
 };
 
-// nullopt if the card lacks that speed.
-std::optional<Layout> layoutFor(CardType, Speed, Expansion = {});
+// nullopt if the card lacks that speed. The driver changes hw and meter only, never the
+// strips and their names.
+std::optional<Layout> layoutFor(CardType, Speed, Expansion = {}, CardDriver = CardDriver::Stock);
 
 // The largest numbering of any card's mixer, the HDSPe's.
 inline constexpr int kMaxSources = 128, kMaxDestinations = 64;

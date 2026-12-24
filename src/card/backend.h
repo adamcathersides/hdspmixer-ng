@@ -28,6 +28,9 @@ public:
     virtual CardType type() const = 0;
     virtual Speed speed() const = 0;
     virtual Expansion expansion() const = 0;
+    virtual CardDriver driver() const { return CardDriver::Stock; }
+    // Looks at the speed now, not at the next regular time. May emit speedChanged.
+    virtual void refreshSpeed() {}
     // Sources and destinations are numbered as in Layout; values are 0..65535.
     virtual std::optional<int> readGain(int src, int dst) = 0;
     virtual bool writeGain(int src, int dst, int value) = 0;
