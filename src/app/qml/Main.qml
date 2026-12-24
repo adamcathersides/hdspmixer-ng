@@ -119,6 +119,11 @@ Window {
         autoRepeat: false
         onActivated: settings.toggle()
     }
+    Shortcut {
+        sequence: "F1"
+        autoRepeat: false
+        onActivated: help.toggle()
+    }
 
     // First, so that Shift+Tab goes there from the top.
     LoginQuestion {
@@ -150,9 +155,9 @@ Window {
         spacing: 0
         // If nothing that has the focus wants it.
         Keys.onEscapePressed: event => {
-            event.accepted = settings.open || loginQuestion.visible;
-            if (settings.open && !event.isAutoRepeat)
-                settings.close();
+            event.accepted = settings.open || help.open || loginQuestion.visible;
+            if ((settings.open || help.open) && !event.isAutoRepeat)
+                (help.open ? help : settings).close();
             else if (!event.isAutoRepeat)
                 loginQuestion.refuse();
         }
@@ -224,6 +229,13 @@ Window {
                             onChosen: matrix => root.showMatrix(matrix)
                         }
                     }
+                    HelpButton {
+                        id: helpButton
+                        objectName: "help"
+                        accent: mixer.accent
+                        on: help.open
+                        onActivated: help.toggle()
+                    }
                     SettingsButton {
                         id: settingsButton
                         objectName: "settings"
@@ -245,7 +257,7 @@ Window {
                         anchors.rightMargin: panel.width
                         focus: true
                         visible: !root.matrixShown
-                        covered: settings.overlap(mixer)
+                        covered: Math.max(settings.overlap(mixer), help.overlap(mixer))
                         enabled: root.ready && visible
                     }
                     MatrixView {
@@ -254,7 +266,7 @@ Window {
                         anchors.fill: parent
                         anchors.rightMargin: panel.width
                         visible: root.matrixShown
-                        covered: settings.overlap(matrix)
+                        covered: Math.max(settings.overlap(matrix), help.overlap(matrix))
                         enabled: root.ready && visible
                     }
                     // Beside the panel, so that it hides none of it, and Talk can be reached.
@@ -266,6 +278,7 @@ Window {
                         accent: mixer.accent
                         usable: root.ready
                         opener: settingsButton
+                        onOpenChanged: if (open) help.close()
                         view: root.matrixShown ? matrix : mixer
                     }
                     ControlPanel {
@@ -301,6 +314,20 @@ Window {
                 action: Launcher.canStart ? texts[2] : ""
                 onActed: Launcher.start()
             }
+            // In the place of the settings, but also there without a mixer.
+            HelpPage {
+                id: help
+                objectName: "helpPage"
+                anchors.right: parent.right
+                anchors.rightMargin: root.ready ? panel.width : 0
+                anchors.top: parent.top
+                anchors.topMargin: root.ready ? header.height : 0
+                anchors.bottom: parent.bottom
+                accent: mixer.accent
+                opener: helpButton
+                view: root.matrixShown ? matrix : mixer
+                onOpenChanged: if (open) settings.close()
+            }
         }
 
         StatusBar {
@@ -317,7 +344,7 @@ Window {
                 qsTr("X for the mixer")
             ] : [
                 qsTr("Click an output to edit its mix"),
-                qsTr("Double-click a fader for 0 dB, or a name to rename it"),
+                Look.faderDoubleClick ? qsTr("Double-click a fader for 0 dB, or a name to rename it") : qsTr("Double-click a name to rename it"),
                 qsTr("Hold Shift for fine moves"),
                 qsTr("1, 2, 3 show or hide a row"),
                 qsTr("X for the matrix")

@@ -72,6 +72,25 @@ WindowCase {
         tryVerify(() => inRow(2, "mappingState").text === "CC 7, channel 1");
     }
 
+    function withoutTip(item) {
+        if (!item.visible)
+            return [];
+        const own = item instanceof ToggleButton && item.tip === "" ? [item.objectName || item.text] : [];
+        return Array.from(item.children).reduce((all, c) => all.concat(withoutTip(c)), own);
+    }
+    function test_everyChoiceHasATip() {
+        const knob = learn("/input/1/send/1/level", 7), endless = learn("/input/2/send/1/level", 8, "cc", { encoder: "offset" }),
+              button = learn("/input/8/mute", 60, "note");
+        open();
+        for (const id of [knob, endless, button]) {
+            unfold(id);
+            compare(withoutTip(row(id)).join(), "mappingHead"); // it says that only while it is folded
+        }
+        unfold(knob);
+        compare(findChild(row(knob), "knob=false").text, "Absolute");
+        compare(findChild(row(knob), "knob=true").text, "Relative");
+    }
+
     // Only what makes sense
     function test_choices_data() {
         return [{ tag: "level", path: "/output/1/level", number: 7, choices: "knob,pickup" },

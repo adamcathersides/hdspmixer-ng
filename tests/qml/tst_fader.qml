@@ -144,6 +144,27 @@ Item {
             compare(fader.dragging, false);
         }
 
+        // Then its second press is like any other, and can drag.
+        function test_doubleClickSwitchedOff() {
+            Look.faderDoubleClick = false;
+            const fader = createTemporaryObject(faderComponent, parent);
+            mouseDoubleClickSequence(fader, 20, 110);
+            compare(fader.position, 0.5);
+            compare(fader.starts, fader.ends);
+            wait(Application.styleHints.mouseDoubleClickInterval + 50);
+            mouseClick(fader, 20, 110);
+            mousePress(fader, 20, 110);
+            mouseMove(fader, 20, 130);
+            near(fader.position, 0.4);
+            mouseRelease(fader, 20, 130);
+            compare(fader.dragging, false);
+            // A pan still goes to the middle.
+            const pan = createTemporaryObject(panComponent, parent, { value: 0.2 });
+            mouseDoubleClickSequence(pan, 20, 6);
+            Look.faderDoubleClick = true;
+            compare(pan.value, 0.5);
+        }
+
         function test_wheel() {
             const fader = createTemporaryObject(faderComponent, parent);
             const before = db(fader);

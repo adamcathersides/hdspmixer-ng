@@ -148,6 +148,14 @@ void Look::setOverHold(const QString &hold)
     set(m);
 }
 
+void Look::setFaderDoubleClick(bool resets)
+{
+    if (resets == faderDoubleClick_)
+        return;
+    faderDoubleClick_ = resets;
+    emit changed();
+}
+
 void Look::resetMeters()
 {
     set(defaults(theme_));
@@ -190,6 +198,7 @@ void Look::load()
     m.overSamples = settings_->value("overSamples").toInt();
     m.overHold = text("overHold");
     meters_ = valid(m);
+    faderDoubleClick_ = text("faderDoubleClick") != u"false";
 }
 
 void Look::save()
@@ -204,6 +213,7 @@ void Look::save()
     settings_->setValue("segmentsByTheme", meters_.segmentsByTheme);
     settings_->setValue("overSamples", meters_.overSamples);
     settings_->setValue("overHold", meters_.overHold);
+    settings_->setValue("faderDoubleClick", faderDoubleClick_);
     settings_->sync();
 }
 

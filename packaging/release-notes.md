@@ -1,8 +1,11 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.1.1
+## New in 0.1.2
 
-- **MIDI:** a switch that is on while a button is held no longer stays on if the button is let go at a sample rate that lacks the channel. It goes off once the channel is back.
+- **Help:** press `F1`, or the **?** button, for the keys, some first steps, the version, and links to the documentation.
+- **MIDI:** the kinds of knob are now called absolute and relative.
+- **Settings:** many more have a tip that says what they do. Point at one to see it.
+- **Faders:** you can switch off in the settings that a double-click sets 0 dB.
 
 To update, install the new package, run `hdspmixerd --stop`, and open the window again.
 

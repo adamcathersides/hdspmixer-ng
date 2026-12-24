@@ -23,7 +23,7 @@ and is saved, with the window closed. This project is not affiliated with RME.
 ## Guide
 
 - [Install and run](install.md): packages, first start, start at login, the old `hdspmixer`, building from source
-- [The mixer](mixer.md): control room, snapshots, undo, groups, meters, themes and keys
+- [The mixer](mixer.md): control room, snapshots, undo, groups, settings and keys
 - [MIDI](midi.md): learn knobs, faders and buttons
 - [OSC](osc.md): remote control from a phone or tablet
 - [Service and files](service.md): what runs in the background, where things are kept, known limits

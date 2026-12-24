@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(hdspmixer-ng VERSION 0.1.1 LANGUAGES CXX)
+project(hdspmixer-ng VERSION 0.1.2 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, Debug or RelWithDebInfo" FORCE)
@@ -119,7 +119,7 @@ set(ui_components
     MixerRow MixerView MonitorLights MonitorSection NameField PairStrip PanControl PanelLevel PanelSection
     RoleBadge ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewSwitch
-    SettingsButton SettingsPage ThemePreview ThemeValues
+    HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
     LoginQuestion LoginSetting OscSetting
     LearnArea LearnBar LearnEntries LearnMenu
     ChoiceRow MidiSettings

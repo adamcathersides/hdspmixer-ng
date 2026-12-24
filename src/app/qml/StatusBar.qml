@@ -56,7 +56,7 @@ Rectangle {
             // Without a mixer, the message in the middle of the window says the rest.
             text: Mixer.lastError !== "" ? Mixer.lastError
                 : warns ? Mixer.warnings.join("   ")
-                : !root.ready ? ""
+                : !root.ready ? qsTr("F1 for help")
                 : root.notice !== "" ? root.notice : root.hints.join("      ")
 
             HoverHandler {

@@ -131,6 +131,7 @@ Column {
             objectName: "oscOn"
             on: root.shown
             text: qsTr("Phones and tablets over the network")
+            tip: qsTr("Asks which network to listen on before it starts")
             onActivated: {
                 if (root.osc.on)
                     root.osc.turnOff();
@@ -201,6 +202,7 @@ Column {
             Action {
                 objectName: "oscOtherNetwork"
                 text: qsTr("Other network")
+                tip: qsTr("Listen on another network than this one")
                 onActivated: {
                     root.focusSwitch();
                     root.choose();
@@ -247,6 +249,7 @@ Column {
                     objectName: "oscAllow " + stranger.modelData
                     anchors.right: parent.right
                     text: qsTr("Allow")
+                    tip: qsTr("Lets this device change every level")
                     Accessible.name: qsTr("Allow %1").arg(stranger.modelData)
                     onActivated: {
                         const osc = root.osc, address = stranger.modelData;
@@ -302,6 +305,7 @@ Column {
                     objectName: "oscRemove " + device.modelData.address
                     anchors.right: parent.right
                     text: qsTr("Remove")
+                    tip: qsTr("This device can no longer change anything")
                     Accessible.name: qsTr("Remove %1").arg(device.modelData.address)
                     onActivated: {
                         const osc = root.osc, address = device.modelData.address;
@@ -315,6 +319,7 @@ Column {
             objectName: "oscAny"
             on: root.osc.anyDevice
             text: qsTr("Allow any device on this network")
+            tip: qsTr("Every device on this network can then change every level, without asking")
             onActivated: root.osc.anyDevice = !on
         }
     }
