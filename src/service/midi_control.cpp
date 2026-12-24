@@ -165,13 +165,13 @@ bool MidiControl::edit(const Mapping &wanted)
     if (*mapping == wanted)
         return true;
     letGo(wanted.id);
-    holding_.erase(wanted.id);
+    forgetHold(wanted.id);
     *mapping = wanted;
     // Two that are the same would switch something on and off again.
     std::erase_if(mappings, [&](const Mapping &m) {
         const bool twin = m.id != wanted.id && m.source == wanted.source && m.target == wanted.target;
         if (twin)
-            letGo(m.id), holding_.erase(m.id);
+            letGo(m.id), forgetHold(m.id);
         return twin;
     });
     setupChanged();
@@ -183,7 +183,7 @@ bool MidiControl::remove(int id)
     if (std::erase_if(setup_.mappings, [&](const Mapping &m) { return m.id == id; }) == 0)
         return false;
     letGo(id);
-    holding_.erase(id);
+    forgetHold(id);
     setupChanged();
     return true;
 }
@@ -298,6 +298,9 @@ void MidiControl::onReset()
         for (Binding &binding : source.bindings)
             binding.takeover.release();
     }
+    // Not now: others have yet to hear of the new layout.
+    if (!letGo_.empty())
+        QMetaObject::invokeMethod(this, &MidiControl::switchOffLetGo, Qt::QueuedConnection);
 }
 
 // --- Messages
@@ -336,10 +339,12 @@ void MidiControl::handle(const MidiInput &input, Hearing hearing)
         return;
     }
     if (message.type != MidiMessage::ControlChange) {
+        const bool down = message.type == MidiMessage::NoteOn && message.value > 0;
+        hearWithoutControl({ input.device, SourceType::Note, message.channel, message.number }, down,
+                           input.port, hearing);
         const auto it = find(SourceType::Note, message.number);
         if (it == sources_.end())
             return;
-        const bool down = message.type == MidiMessage::NoteOn && message.value > 0;
         if (hearing == Hearing::Echo) {
             if (!down)
                 endTalkOf(it->second);
@@ -360,6 +365,8 @@ void MidiControl::handle(const MidiInput &input, Hearing hearing)
             turn(it->first, source, *source.upper << 7 | message.value, 16383, input.atMs, hearing);
         }
     }
+    hearWithoutControl({ input.device, SourceType::Cc, message.channel, message.number },
+                       message.value >= 64, input.port, hearing);
     const auto it = find(SourceType::Cc, message.number);
     if (it == sources_.end())
         return;
@@ -558,6 +565,47 @@ void MidiControl::release(const Source &source)
             switches.emplace_back(*id, 0.0);
     }
     setAll(switches);
+}
+
+void MidiControl::hearWithoutControl(const MidiSource &from, bool down, int port, Hearing hearing)
+{
+    if (hearing == Hearing::Echo || (down ? letGo_.empty() : holding_.empty()))
+        return;
+    for (const Mapping &mapping : setup_.mappings) {
+        if (mapping.source != from || isBound(mapping.id))
+            continue;
+        if (!down && holding_.erase(mapping.id) > 0)
+            letGo_.insert(mapping.id);
+        else if (down && letGo_.erase(mapping.id) > 0) // as if it had been held all the time
+            holding_[mapping.id] = port;
+    }
+}
+
+void MidiControl::switchOffLetGo()
+{
+    std::vector<std::pair<ParamId, double>> switches;
+    for (const auto &[from, source] : sources_)
+        for (const Binding &binding : source.bindings) {
+            const ParamId *id = std::get_if<ParamId>(&binding.target);
+            if (letGo_.erase(binding.mapping) > 0 && id && !isHeldOn(binding.target))
+                switches.emplace_back(*id, 0.0);
+        }
+    setAll(switches);
+}
+
+bool MidiControl::isBound(int mapping) const
+{
+    for (const auto &[from, source] : sources_)
+        for (const Binding &binding : source.bindings)
+            if (binding.mapping == mapping)
+                return true;
+    return false;
+}
+
+void MidiControl::forgetHold(int mapping)
+{
+    holding_.erase(mapping);
+    letGo_.erase(mapping);
 }
 
 bool MidiControl::isHeldOn(const Target &target) const

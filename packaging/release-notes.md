@@ -1,4 +1,12 @@
-The first release of hdspmixer-ng, a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
+hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
+
+## New in 0.1.1
+
+- **MIDI:** a switch that is on while a button is held no longer stays on if the button is let go at a sample rate that lacks the channel. It goes off once the channel is back.
+
+To update, install the new package, run `hdspmixerd --stop`, and open the window again.
+
+## Before you start
 
 **This is a test release: please keep your monitors low when you first try it.**
 
