@@ -321,7 +321,7 @@ private slots:
         QVERIFY(time.elapsed() < 100);
         QTRY_VERIFY(!login.busy());
         QVERIFY(!login.on());
-        QVERIFY2(login.problem().contains("did not answer"), qPrintable(login.problem()));
+        QVERIFY2(login.problem().contains("did not respond"), qPrintable(login.problem()));
     }
 
     // The administrator has turned it on for everybody.

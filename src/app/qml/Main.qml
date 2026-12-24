@@ -301,14 +301,14 @@ Window {
                 objectName: "message"
                 anchors.fill: parent
                 visible: !root.ready
-                readonly property string calm: qsTr("The card keeps playing as it was set.")
+                readonly property string calm: qsTr("The current card settings remain active.")
                 readonly property list<string> texts: Mixer.connected
-                        ? [qsTr("No sound card"), Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Looking for a card."), ""]
-                    : Mixer.lastError !== "" ? [qsTr("The mixer service cannot be used"), Mixer.lastError, ""]
+                        ? [qsTr("No sound card"), Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Searching for a card."), ""]
+                    : Mixer.lastError !== "" ? [qsTr("Mixer service unavailable"), Mixer.lastError, ""]
                     : Launcher.starting ? [qsTr("Starting the mixer service"), calm, ""]
-                    : Launcher.problem !== "" ? [qsTr("The mixer service could not be started"), Launcher.problem, qsTr("Try again")]
-                    : root.wasReady ? [qsTr("The mixer service has stopped"), calm, qsTr("Start it again")]
-                    : [qsTr("Waiting for the mixer service"), calm + " " + qsTr("The mixer appears here as soon as hdspmixerd runs."), qsTr("Start it")]
+                    : Launcher.problem !== "" ? [qsTr("Unable to start the mixer service"), Launcher.problem, qsTr("Retry")]
+                    : root.wasReady ? [qsTr("The mixer service has stopped"), calm, qsTr("Restart service")]
+                    : [qsTr("Waiting for the mixer service"), calm + " " + qsTr("The mixer is displayed when hdspmixerd is running."), qsTr("Start service")]
                 title: texts[0]
                 reason: texts[1]
                 action: Launcher.canStart ? texts[2] : ""
@@ -336,18 +336,18 @@ Window {
             Layout.fillWidth: true
             ready: root.ready
             readout: root.matrixShown ? matrix.readout : ""
-            notice: matrix.canDraw ? "" : qsTr("No meters and no matrix: they need a graphics driver with OpenGL or Vulkan.")
+            notice: matrix.canDraw ? "" : qsTr("Meters and matrix unavailable: an OpenGL or Vulkan graphics driver is required.")
             hints: root.matrixShown ? [
-                qsTr("Click a cell for 0 dB or off"),
-                qsTr("Drag or scroll to set the level, or type it"),
-                qsTr("Hold Shift for fine moves"),
-                qsTr("X for the mixer")
+                qsTr("Click a cell to toggle 0 dB / off"),
+                qsTr("Drag, scroll or type to set the level"),
+                qsTr("Shift: fine adjustment"),
+                qsTr("X: mixer")
             ] : [
                 qsTr("Click an output to edit its mix"),
-                Look.faderDoubleClick ? qsTr("Double-click a fader for 0 dB, or a name to rename it") : qsTr("Double-click a name to rename it"),
-                qsTr("Hold Shift for fine moves"),
-                qsTr("1, 2, 3 show or hide a row"),
-                qsTr("X for the matrix")
+                Look.faderDoubleClick ? qsTr("Double-click a fader to set 0 dB, or a name to rename it") : qsTr("Double-click a name to rename it"),
+                qsTr("Shift: fine adjustment"),
+                qsTr("1, 2, 3: show or hide a row"),
+                qsTr("X: matrix")
             ]
         }
     }

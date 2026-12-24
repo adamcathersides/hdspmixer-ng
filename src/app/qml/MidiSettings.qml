@@ -10,7 +10,7 @@ Column {
     property bool open: false // the page
     property color accent: Theme.ink
     property int unfolded: 0 // the mapping whose choices are shown
-    readonly property string encoderTip: qsTr("The values that the knob sends for one step up and one step down. Its manual or its own settings may say. With the wrong ones it may do nothing, or go the same way whichever way you turn it.")
+    readonly property string encoderTip: qsTr("Encoder increment and decrement values. Refer to the controller's documentation. An incorrect setting may cause no response, or movement in one direction only.")
 
     // Something else to go to when a mapping is removed
     function focusBeside(index: int, reason: int) {
@@ -45,7 +45,7 @@ Column {
         width: parent.width
         wrapMode: Text.Wrap
         color: Theme.dim
-        text: qsTr("To use a knob, fader or button of a MIDI device, right-click a control of the mixer and choose Learn MIDI.")
+        text: qsTr("To assign a MIDI controller, right-click a mixer control and select Learn MIDI.")
     }
 
     // A device: its name, and whether it is told what the mixer does.
@@ -77,9 +77,9 @@ Column {
             count: 1
             holdingColor: root.accent
             on: heading.about.feedback
-            text: qsTr("Send values back")
-            tip: qsTr("For lights, rings and motor faders that show what the mixer does")
-            Accessible.name: qsTr("Send values back to %1").arg(heading.name)
+            text: qsTr("Send feedback")
+            tip: qsTr("For controllers with indicators, LED rings or motorised faders")
+            Accessible.name: qsTr("Send feedback to %1").arg(heading.name)
             onActivated: Mixer.setMidiFeedback(heading.name, !on)
         }
     }
@@ -129,7 +129,7 @@ Column {
                 Accessible.checkable: false
                 Accessible.name: qsTr("%1 of %2: %3").arg(entry.source).arg(entry.device).arg(entry.target)
                 Accessible.description: condition.text
-                tip: entry.unfolded ? "" : qsTr("Click to change or remove it")
+                tip: entry.unfolded ? "" : qsTr("Click to edit or remove")
                 onActivated: root.unfolded = entry.unfolded ? 0 : entry.mappingId
                 contentItem: Item {
                     Column {
@@ -152,7 +152,7 @@ Column {
                             wrapMode: Text.Wrap
                             font.pixelSize: Theme.noteFontSize
                             color: head.hovered ? Theme.ink : Theme.dim
-                            text: entry.path !== "" ? entry.source : qsTr("%1. Not at this sample rate.").arg(entry.source)
+                            text: entry.path !== "" ? entry.source : qsTr("%1. Unavailable at this sample rate.").arg(entry.source)
                         }
                     }
                     Label {
@@ -176,12 +176,12 @@ Column {
                         width: parent.width
                         visible: entry.turns && entry.type === "cc"
                         accent: root.accent
-                        title: qsTr("Kind of knob")
+                        title: qsTr("Controller type")
                         name: "knob"
                         value: entry.endless
                         options: [
-                            { value: false, text: qsTr("Absolute"), tip: qsTr("Sends its position. For faders, and knobs that stop at both ends.") },
-                            { value: true, text: qsTr("Relative"), tip: qsTr("Sends only which way and how far it was turned, not its position. For endless knobs.") }
+                            { value: false, text: qsTr("Absolute"), tip: qsTr("Transmits position. For faders and potentiometers.") },
+                            { value: true, text: qsTr("Relative"), tip: qsTr("Transmits direction and amount of movement. For endless encoders.") }
                         ]
                         onChosen: value => { if (value !== entry.endless) Mixer.editMapping(entry.mappingId, "encoder", value ? "twosComplement" : "absolute"); }
                     }
@@ -189,7 +189,7 @@ Column {
                         width: parent.width
                         visible: entry.endless
                         accent: root.accent
-                        title: qsTr("It sends, turned up / down")
+                        title: qsTr("Increment / decrement")
                         name: "encoder"
                         value: entry.encoder
                         options: [
@@ -204,12 +204,12 @@ Column {
                         width: parent.width
                         visible: entry.turns && !entry.endless
                         accent: root.accent
-                        title: qsTr("If the control is elsewhere")
+                        title: qsTr("Takeover")
                         name: "pickup"
                         value: entry.pickup
                         options: [
-                            { value: "soft", text: qsTr("Wait"), tip: qsTr("It moves only once the knob has reached it") },
-                            { value: "jump", text: qsTr("Jump"), tip: qsTr("It goes to the knob at once. That may be loud.") }
+                            { value: "soft", text: qsTr("Pickup"), tip: qsTr("No change until the controller matches the current value") },
+                            { value: "jump", text: qsTr("Jump"), tip: qsTr("Immediately follows the controller. May cause a sudden level change.") }
                         ]
                         onChosen: value => Mixer.editMapping(entry.mappingId, "pickup", value)
                     }
@@ -221,8 +221,8 @@ Column {
                         name: "button"
                         value: entry.button
                         options: [
-                            { value: "toggle", text: qsTr("Press to switch"), tip: qsTr("One press switches it on, the next one off") },
-                            { value: "follow", text: qsTr("On while held"), tip: qsTr("On when the button is pressed, off when it is let go") }
+                            { value: "toggle", text: qsTr("Toggle"), tip: qsTr("Latching: each press switches between on and off") },
+                            { value: "follow", text: qsTr("Momentary"), tip: qsTr("On while the button is held") }
                         ]
                         onChosen: value => Mixer.editMapping(entry.mappingId, "button", value)
                     }
@@ -231,7 +231,7 @@ Column {
                         implicitHeight: 28
                         accent: root.accent
                         text: qsTr("Remove")
-                        tip: qsTr("The knob or button no longer controls this")
+                        tip: qsTr("Remove this MIDI assignment")
                         Accessible.role: Accessible.Button
                         Accessible.checkable: false
                         Accessible.name: qsTr("Remove %1 for %2").arg(entry.source).arg(entry.target)

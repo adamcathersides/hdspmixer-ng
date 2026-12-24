@@ -92,7 +92,7 @@ FocusScope {
             Layout.rightMargin: 14
             wrapMode: Text.Wrap
             text: LoginStart.problem !== "" ? LoginStart.problem
-                : qsTr("Start the mixer when you log in?") + " " + qsTr("Your mix is then back before you open this window.")
+                : qsTr("Start the mixer service at login?") + " " + qsTr("The mix is then restored without opening this window.")
         }
         Action {
             objectName: "loginYes"

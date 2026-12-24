@@ -21,7 +21,7 @@ RowLayout {
         onColor: Theme.mute
         onTextColor: Theme.muteInk
         text: qsTr("Clear overs")
-        tip: qsTr("A channel was too loud. Click to put out the over lights.")
+        tip: qsTr("Over detected. Click to reset all over indicators.")
         Accessible.role: Accessible.Button
         onActivated: Mixer.meters.clearOvers()
     }
@@ -34,7 +34,7 @@ RowLayout {
         onColor: Theme.solo
         onTextColor: Theme.soloInk
         text: Mixer.soloCount === 1 ? qsTr("Clear solo") : qsTr("Clear %1 solos").arg(Mixer.soloCount)
-        tip: qsTr("Release all solo buttons")
+        tip: qsTr("Clear all solos")
         Accessible.role: Accessible.Button
         onActivated: Mixer.clearSolos()
     }
@@ -46,8 +46,8 @@ RowLayout {
         count: Mixer.muteCount
         holdingColor: Theme.mute
         holdingInk: Theme.muteInk
-        tip: on ? qsTr("Turn all mutes off for now") : qsTr("All mutes are off. Click to use them again.")
-        Accessible.name: qsTr("Mutes in use")
+        tip: on ? qsTr("Bypass all mutes") : qsTr("Mutes bypassed. Click to re-enable.")
+        Accessible.name: qsTr("Mute enable")
         onActivated: Mixer.set("/master/mute", on ? 0 : 1)
         LearnArea { path: "/master/mute" }
     }
@@ -59,8 +59,8 @@ RowLayout {
         count: Mixer.soloCount
         holdingColor: Theme.solo
         holdingInk: Theme.soloInk
-        tip: on ? qsTr("Turn all solos off for now") : qsTr("All solos are off. Click to use them again.")
-        Accessible.name: qsTr("Solos in use")
+        tip: on ? qsTr("Bypass all solos") : qsTr("Solos bypassed. Click to re-enable.")
+        Accessible.name: qsTr("Solo enable")
         onActivated: Mixer.set("/master/solo", on ? 0 : 1)
         LearnArea { path: "/master/solo" }
     }

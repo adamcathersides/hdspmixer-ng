@@ -506,7 +506,7 @@ void Server::act(Client &client, const SnapshotAction &message)
     switch (message.action) {
     case SnapshotAction::Store:
         if (!engine_->storeSnapshot(message.slot))
-            send(client, Error{ QStringLiteral("There is no mix to store yet.") });
+            send(client, Error{ QStringLiteral("There is no mix to store.") });
         break;
     case SnapshotAction::Recall:
         if (!engine_->recallSnapshot(message.slot))

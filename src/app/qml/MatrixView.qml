@@ -221,8 +221,8 @@ FocusScope {
         objectName: "cannotDraw"
         anchors.fill: parent
         visible: !root.canDraw
-        title: qsTr("The matrix cannot be drawn")
-        reason: qsTr("It needs a graphics driver with OpenGL or Vulkan, and there is none. All levels can be set in the mixer, too.")
+        title: qsTr("Matrix unavailable")
+        reason: qsTr("An OpenGL or Vulkan graphics driver is required. All levels remain adjustable in the mixer.")
 
         MouseArea { // nor is anything under it to be clicked
             anchors.fill: parent

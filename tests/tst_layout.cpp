@@ -309,6 +309,39 @@ private slots:
         QCOMPARE(meterOf(l.outputs), hwOf(l.playbacks));
     }
 
+    // With snd-hdspe, as in its hdspe_raio.c. Only the AIO's ADAT above 48 kHz differs.
+    void sndHdspeNumbers()
+    {
+        const auto with = CardDriver::SndHdspe;
+        const Layout ds = *layoutFor(CardType::Aio, Speed::Double, {}, with);
+        QCOMPARE(hwOf(ds.inputs), Ints({ 0, 1, 8, 9, 10, 11, 12, 13, 14, 15, 2, 3, 4, 5 }));
+        const Ints dsOut = { 0, 1, 8, 9, 10, 11, 12, 13, 14, 15, 6, 7, 2, 3, 4, 5 };
+        const Layout qs = *layoutFor(CardType::Aio, Speed::Quad, {}, with);
+        QCOMPARE(hwOf(qs.inputs), Ints({ 0, 1, 8, 9, 10, 11, 12, 13, 2, 3, 4, 5 }));
+        const Ints qsOut = { 0, 1, 8, 9, 10, 11, 12, 13, 6, 7, 2, 3, 4, 5 };
+        for (const auto &[l, out] : { std::pair(ds, dsOut), std::pair(qs, qsOut) }) {
+            QCOMPARE(meterOf(l.inputs), hwOf(l.inputs));
+            for (const auto *row : { &l.playbacks, &l.outputs }) {
+                QCOMPARE(hwOf(*row), out);
+                QCOMPARE(meterOf(*row), out);
+            }
+        }
+
+        for (CardType type : { CardType::Madi, CardType::Aes, CardType::RayDat, CardType::Aio }) {
+            for (Speed speed : { Speed::Single, Speed::Double, Speed::Quad }) {
+                const Layout stock = *layoutFor(type, speed), other = *layoutFor(type, speed, {}, with);
+                for (auto row : { &Layout::inputs, &Layout::playbacks, &Layout::outputs }) {
+                    QCOMPARE(idsOf(other.*row), idsOf(stock.*row));
+                    QCOMPARE(namesOf(other.*row), namesOf(stock.*row));
+                    if (type != CardType::Aio || speed == Speed::Single) {
+                        QCOMPARE(hwOf(other.*row), hwOf(stock.*row));
+                        QCOMPARE(meterOf(other.*row), meterOf(stock.*row));
+                    }
+                }
+            }
+        }
+    }
+
     // Not those of the original's strips, which are partly those of other channels.
     void aioNames()
     {

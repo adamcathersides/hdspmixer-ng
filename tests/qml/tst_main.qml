@@ -88,8 +88,8 @@ Item {
             compare(message.title, "Starting the mixer service");
             verify(!action.visible);
             compare(child("status").text, "Starting");
-            tryCompare(message, "title", "The mixer service could not be started");
-            verify(message.reason.includes("It does not answer."));
+            tryCompare(message, "title", "Unable to start the mixer service");
+            verify(message.reason.includes("The service does not respond."));
             verify(action.visible);
             start();
             compare(Launcher.problem, "");
@@ -99,10 +99,10 @@ Item {
             const message = child("message"), action = findChild(child("message"), "action");
             Rig.putProgram("echo 'hdspmixerd: The disk is full.' >&2; exit 1");
             Launcher.start();
-            tryCompare(message, "title", "The mixer service could not be started");
+            tryCompare(message, "title", "Unable to start the mixer service");
             verify(message.reason.includes("\u201cThe disk is full.\u201d"));
             verify(message.reason.includes("service.log"));
-            compare(action.text, "Try again");
+            compare(action.text, "Retry");
             Rig.putProgram("");
             waitForRendering(main.contentItem);
             mouseClick(action);
@@ -121,7 +121,7 @@ Item {
             const message = child("message");
             tryCompare(message, "visible", true);
             compare(message.title, "The mixer service has stopped");
-            compare(findChild(child("message"), "action").text, "Start it again");
+            compare(findChild(child("message"), "action").text, "Restart service");
             verify(!Launcher.starting); // not unless the user wants it
             compare(child("status").text, "Not connected");
         }
@@ -130,8 +130,8 @@ Item {
             ignoreWarning(/The mixer service says: Old/);
             Rig.startOldService();
             const message = child("message");
-            tryCompare(message, "title", "The mixer service cannot be used");
-            verify(message.reason.includes("An older mixer service is running"));
+            tryCompare(message, "title", "Mixer service unavailable");
+            verify(message.reason.includes("The running mixer service is older"));
             compare(child("hint").text, Mixer.lastError);
             verify(child("hint").color === Theme.error);
             start();
@@ -168,7 +168,7 @@ Item {
             Rig.poke(0, 0, 9999);
             Rig.setOtherMixer(false);
             const hint = child("hint");
-            tryCompare(hint, "text", "The old hdspmixer has changed levels on the card. Restart the mixer service to put your mix back.", 5000);
+            tryCompare(hint, "text", "The old hdspmixer has changed levels on the card. Restart the mixer service to restore the mix.", 5000);
             verify(!hint.truncated);
             compare(Mixer.cell(0, 0, 0), 0);
         }
@@ -282,7 +282,7 @@ Item {
             tryCompare(window, "ready", true);
             window.requestActivate();
             tryCompare(window, "active", true);
-            verify(findChild(window.contentItem, "hint").text.startsWith("No meters"));
+            verify(findChild(window.contentItem, "hint").text.startsWith("Meters and matrix unavailable"));
             window.showMatrix(true);
             const view = findChild(window.contentItem, "matrix"), before = Rig.cardWrites();
             verify(findChild(view, "cannotDraw").visible);

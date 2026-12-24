@@ -585,8 +585,8 @@ private slots:
     {
         QTest::addColumn<int>("version");
         QTest::addColumn<QString>("expected");
-        QTest::newRow("from before MIDI") << 3 << "An older mixer service is running";
-        QTest::newRow("newer") << kProtocolVersion + 1 << "A newer mixer service is running";
+        QTest::newRow("from before MIDI") << 3 << "The running mixer service is older";
+        QTest::newRow("newer") << kProtocolVersion + 1 << "The running mixer service is newer";
     }
     void otherVersion()
     {

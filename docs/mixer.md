@@ -73,22 +73,22 @@ until you go back.
 
 - Themes: dark, light, high contrast, classic (after the original `hdspmixer`),
   Solarized dark and Solarized light.
-- Meters: RMS, peak or both, range, how fast they fall, how long peaks and over lights
-  stay, how many full-scale samples make an over, segments, and RMS +3 dB.
+- Meters: RMS, peak or both, range, release, peak hold, over hold,
+  the number of full-scale samples that make an over, segments, and RMS +3 dB.
 - Faders: whether a double-click sets 0 dB. The `Home` key always does.
 
 Click any meter to clear held peaks and over lights. The Digiface, Multiface and RPM
 do not measure RMS at the outputs; their output meters show the peak in its place,
 and RMS +3 dB leaves them as they are.
 
-## Keys
+## Keyboard shortcuts
 
 | Key | Does |
 |---|---|
 | `X` | Switch between mixer and matrix |
 | `M` | Mixer view |
-| `1` `2` `3` | Fold a row, in the mixer view |
-| `C` | Fold the control room panel |
+| `1` `2` `3` | Show or hide a row, in the mixer view |
+| `C` | Show or hide the control room |
 | `D` `O` `B` | Dim, mono, Speaker B |
 | `T`, held | Talk |
 | `Ctrl+1` to `Ctrl+8` | Recall a snapshot |

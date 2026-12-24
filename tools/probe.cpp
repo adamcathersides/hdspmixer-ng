@@ -24,9 +24,10 @@ int main(int argc, char **argv)
     static constexpr const char *kSpeeds[] = { "Single", "Double", "Quad" };
     std::printf("Card:     %s\n", qPrintable(card->displayName()));
     std::printf("Identity: %s\n", qPrintable(card->identity()));
+    std::printf("Driver:   %s\n", card->driver() == CardDriver::SndHdspe ? "snd-hdspe" : "stock");
     std::printf("Speed:    %s\n", kSpeeds[int(card->speed())]);
 
-    const auto layout = layoutFor(card->type(), card->speed(), card->expansion());
+    const auto layout = layoutFor(card->type(), card->speed(), card->expansion(), card->driver());
     if (!layout) {
         std::fprintf(stderr, "The card has no such speed.\n");
         return 1;

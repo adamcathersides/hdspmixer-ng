@@ -75,10 +75,17 @@ constexpr int kDestRaydatQs[] = { 4, 6, 8, 10, 0, 2 };
 // outputs are at 12, 13, 16, 17 and 12, 13 here, while the sources and meters above,
 // which are also the kernel driver's, take 12, 14, 16, 18 and 12, 16. The separate
 // driver snd-hdspe has 12, 13, 14, 15 and 12, 13 for all of them, and says that it
-// fixes these speeds. A real AIO at 96 kHz has to settle it.
+// fixes these speeds; with that driver we do the same, see the tables below. For the
+// kernel's, a real AIO at 96 kHz has to settle it.
 constexpr int kDestAioSs[] = { 0, 8, 10, 12, 14, 16, 18, 6, 2, 4 };
 constexpr int kDestAioDs[] = { 0, 8, 10, 12, 16, 6, 2, 4 };
 constexpr int kDestAioQs[] = { 0, 8, 10, 12, 6, 2, 4 };
+// channel_map_aio_* in snd-hdspe's hdspe_raio.c. Its other tables are like the kernel's.
+constexpr int kSndHdspeAioInDs[] = { 0, 1, 8, 9, 10, 11, 12, 13, 14, 15, 2, 3, 4, 5 };
+constexpr int kSndHdspeAioOutDs[] = { 0, 1, 8, 9, 10, 11, 12, 13, 14, 15, 6, 7, 2, 3, 4, 5 };
+constexpr int kSndHdspeAioInQs[] = { 0, 1, 8, 9, 10, 11, 12, 13, 2, 3, 4, 5 };
+constexpr int kSndHdspeAioOutQs[] = { 0, 1, 8, 9, 10, 11, 12, 13, 6, 7, 2, 3, 4, 5 };
+constexpr int kSndHdspeDestAioDs[] = { 0, 8, 10, 12, 14, 6, 2, 4 };
 constexpr int kDestAes[] = { 0, 2, 4, 6, 8, 10, 12, 14 };
 
 // A run of like channels on one row, in strip order.
@@ -223,7 +230,7 @@ Tables raydat(Speed speed)
     return symmetric(ports(2), kRaydatQs, kDestRaydatQs, 64);
 }
 
-Tables aio(Speed speed)
+Tables aio(Speed speed, CardDriver driver)
 {
     const int adat = speed == Speed::Single ? 8 : speed == Speed::Double ? 4 : 2;
     // As in the original's maps and destination names, and in the driver. Its strip
@@ -236,6 +243,10 @@ Tables aio(Speed speed)
     const auto tables = [&](Map inMap, Map outMap, Map dest) {
         return Tables{ in, out, out, inMap, outMap, dest, 64 };
     };
+    if (driver == CardDriver::SndHdspe && speed == Speed::Double)
+        return tables(kSndHdspeAioInDs, kSndHdspeAioOutDs, kSndHdspeDestAioDs);
+    if (driver == CardDriver::SndHdspe && speed == Speed::Quad)
+        return tables(kSndHdspeAioInQs, kSndHdspeAioOutQs, kDestAioQs);
     switch (speed) {
     case Speed::Single: return tables(kAioInSs, kAioOutSs, kDestAioSs);
     case Speed::Double: return tables(kAioInDs, kAioOutDs, kDestAioDs);
@@ -244,7 +255,7 @@ Tables aio(Speed speed)
     return tables(kAioInQs, kAioOutQs, kDestAioQs);
 }
 
-std::optional<Tables> tablesFor(CardType type, Speed speed, Expansion exp)
+std::optional<Tables> tablesFor(CardType type, Speed speed, Expansion exp, CardDriver driver)
 {
     switch (type) {
     case CardType::Multiface: return multiface(speed);
@@ -255,7 +266,7 @@ std::optional<Tables> tablesFor(CardType type, Speed speed, Expansion exp)
     case CardType::Madi: return madi(speed);
     case CardType::Aes: return aes();
     case CardType::RayDat: return raydat(speed);
-    case CardType::Aio: return aio(speed);
+    case CardType::Aio: return aio(speed, driver);
     }
     return std::nullopt;
 }
@@ -282,9 +293,9 @@ std::vector<Channel> row(const Ports &ports, Map hw, Map meter)
 
 } // namespace
 
-std::optional<Layout> layoutFor(CardType type, Speed speed, Expansion exp)
+std::optional<Layout> layoutFor(CardType type, Speed speed, Expansion exp, CardDriver driver)
 {
-    const std::optional<Tables> t = tablesFor(type, speed, exp);
+    const std::optional<Tables> t = tablesFor(type, speed, exp, driver);
     if (!t)
         return std::nullopt;
 

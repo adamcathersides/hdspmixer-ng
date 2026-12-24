@@ -513,6 +513,48 @@ private slots:
         QCOMPARE(driver.mistakes, QStringList());
     }
 
+    // The module's name decides, and only that of snd-hdspe.
+    void cardDriver_data()
+    {
+        QTest::addColumn<QString>("module");
+        QTest::addColumn<bool>("other");
+        QTest::newRow("snd-hdspm") << "snd_hdspm" << false;
+        QTest::newRow("snd-hdspe") << "snd_hdspe" << true;
+        QTest::newRow("unknown") << QString() << false;
+    }
+    void cardDriver()
+    {
+        QFETCH(QString, module);
+        QFETCH(bool, other);
+        const QDir root(sysfs_.path());
+        const QString device = root.filePath(QStringLiteral("card%1/device").arg(kCard));
+        QVERIFY(root.mkpath(device));
+        if (!module.isEmpty()) {
+            QVERIFY(root.mkpath("drivers/" + module));
+            QVERIFY(QFile::link(root.filePath("drivers/" + module), device + "/driver"));
+        }
+        const auto cleanUp = qScopeGuard([&] {
+            QFile::remove(device + "/driver");
+            QDir().rmdir(device);
+        });
+        plugIn(originalFor("AIO double"));
+        driver.longName = "RME AIO Pro S/N 00012345 at 0xfebf0000 irq 16"; // as snd-hdspe has it
+        const auto card = open();
+        QVERIFY(card);
+        QCOMPARE(int(card->type()), int(CardType::Aio));
+        QCOMPARE(card->driver() == CardDriver::SndHdspe, other);
+
+        // ADAT 3 to output ADAT 3
+        QTemporaryDir config;
+        Store store(config.path());
+        Engine engine(*card, store, [] { return false; });
+        engine.start();
+        engine.setCell(Row::Playback, 8, 8, 0.5, 1);
+        const std::pair at = other ? std::pair(64 + 14, 14) : std::pair(64 + 16, 16);
+        QTRY_COMPARE(driver.gains[at], 16384);
+        QCOMPARE(driver.mistakes, QStringList());
+    }
+
     void meters_data() { addOriginals(); }
     void meters()
     {

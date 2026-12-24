@@ -34,12 +34,12 @@ QString openProblem(int error)
     switch (error) {
     case ENOENT:
     case ENODEV:
-    case ENXIO: return QStringLiteral("There is no MIDI on this system.");
+    case ENXIO: return QStringLiteral("MIDI is not available on this system.");
     case EACCES:
     case EPERM:
-        return QStringLiteral("No access to MIDI. Your user has to be in the group audio.");
+        return QStringLiteral("Access to MIDI denied. The user account must be a member of the audio group.");
     default:
-        return QStringLiteral("MIDI does not work: %1.").arg(QString::fromUtf8(snd_strerror(-error)));
+        return QStringLiteral("MIDI error: %1.").arg(QString::fromUtf8(snd_strerror(-error)));
     }
 }
 

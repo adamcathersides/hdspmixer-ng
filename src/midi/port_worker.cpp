@@ -265,7 +265,7 @@ void PortWorker::read()
         case Sequencer::Read::Empty: empty = true; continue;
         case Sequencer::Read::Lost: lost_ = overflowed = true; continue;
         case Sequencer::Read::Failed:
-            fail(QStringLiteral("The connection to MIDI was lost."));
+            fail(QStringLiteral("MIDI connection lost."));
             return;
         }
         switch (event.kind) {

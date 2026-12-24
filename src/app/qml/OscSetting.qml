@@ -130,8 +130,8 @@ Column {
             id: power
             objectName: "oscOn"
             on: root.shown
-            text: qsTr("Phones and tablets over the network")
-            tip: qsTr("Asks which network to listen on before it starts")
+            text: qsTr("Enable network remote control")
+            tip: qsTr("A network must be selected before remote control starts")
             onActivated: {
                 if (root.osc.on)
                     root.osc.turnOff();
@@ -141,8 +141,8 @@ Column {
             }
         }
         Note {
-            text: root.shown ? qsTr("OSC has no password. An allowed device, or one that pretends to be it, can change every level.")
-                             : qsTr("Lets apps such as TouchOSC and Open Stage Control move the mixer's controls.")
+            text: root.shown ? qsTr("OSC does not support authentication. An allowed device, or one impersonating it, can change any level.")
+                             : qsTr("Allows applications such as TouchOSC and Open Stage Control to operate the mixer.")
             color: root.shown ? Theme.ink : Theme.dim
         }
         Problem {
@@ -160,7 +160,7 @@ Column {
         spacing: 4
         visible: root.choosing
 
-        Heading { text: qsTr("Listen on which network?") }
+        Heading { text: qsTr("Select a network") }
         Repeater {
             model: root.osc.choices
             Radio {
@@ -190,19 +190,19 @@ Column {
         Note {
             objectName: "oscState"
             color: Theme.ink
-            text: root.osc.state === "listening" ? qsTr("Listens at %1, port %2, and nowhere else. Type this into the app.").arg(root.osc.address).arg(root.osc.port)
+            text: root.osc.state === "listening" ? qsTr("Listening on %1, port %2 only. Enter these values in the remote application.").arg(root.osc.address).arg(root.osc.port)
                                                  : root.osc.state === "waiting" ? root.osc.problem : ""
         }
         Note {
             objectName: "oscSilence"
-            text: root.osc.state === "listening" && !root.osc.heard ? qsTr("Nothing has arrived yet. If it stays like this, look at this computer's firewall.") : ""
+            text: root.osc.state === "listening" && !root.osc.heard ? qsTr("No messages received. If this persists, check the firewall settings of this computer.") : ""
         }
         Row {
             spacing: 6
             Action {
                 objectName: "oscOtherNetwork"
-                text: qsTr("Other network")
-                tip: qsTr("Listen on another network than this one")
+                text: qsTr("Change network")
+                tip: qsTr("Select a different network")
                 onActivated: {
                     root.focusSwitch();
                     root.choose();
@@ -218,7 +218,7 @@ Column {
             PortField {
                 objectName: "oscPort"
                 port: root.osc.port
-                tip: qsTr("The port that the app sends to")
+                tip: qsTr("The port to which the application sends")
                 Accessible.name: qsTr("Port")
                 onChosen: port => root.osc.setPort(port)
             }
@@ -243,13 +243,13 @@ Column {
                     height: parent.height
                     verticalAlignment: Text.AlignVCenter
                     font.weight: Font.DemiBold
-                    text: qsTr("%1 asks for access").arg(stranger.modelData)
+                    text: qsTr("%1 requests access").arg(stranger.modelData)
                 }
                 Action {
                     objectName: "oscAllow " + stranger.modelData
                     anchors.right: parent.right
                     text: qsTr("Allow")
-                    tip: qsTr("Lets this device change every level")
+                    tip: qsTr("Allow this device to change any level")
                     Accessible.name: qsTr("Allow %1").arg(stranger.modelData)
                     onActivated: {
                         const osc = root.osc, address = stranger.modelData;
@@ -266,7 +266,7 @@ Column {
         Note {
             objectName: "oscNobody"
             text: root.osc.devices.length === 0 && root.osc.strangers.length === 0 && !root.osc.anyDevice
-                  ? qsTr("No device is allowed yet. Move something in the app, and its device appears here.") : ""
+                  ? qsTr("No devices allowed. Operate a control in the remote application to list its device here.") : ""
         }
         Repeater {
             model: root.osc.devices
@@ -296,7 +296,7 @@ Column {
                     anchors.rightMargin: 6
                     width: 48
                     port: device.modelData.feedbackPort
-                    tip: qsTr("The port that the app receives on, often 9000.\nThen its faders follow the mixer.")
+                    tip: qsTr("The port on which the application receives, typically 9000.\nRequired for its faders to follow the mixer.")
                     Accessible.name: qsTr("Port that %1 receives on").arg(device.modelData.address)
                     onChosen: port => root.osc.setFeedbackPort(device.modelData.address, port)
                 }
@@ -305,7 +305,7 @@ Column {
                     objectName: "oscRemove " + device.modelData.address
                     anchors.right: parent.right
                     text: qsTr("Remove")
-                    tip: qsTr("This device can no longer change anything")
+                    tip: qsTr("Revoke access for this device")
                     Accessible.name: qsTr("Remove %1").arg(device.modelData.address)
                     onActivated: {
                         const osc = root.osc, address = device.modelData.address;
@@ -319,7 +319,7 @@ Column {
             objectName: "oscAny"
             on: root.osc.anyDevice
             text: qsTr("Allow any device on this network")
-            tip: qsTr("Every device on this network can then change every level, without asking")
+            tip: qsTr("Any device on this network can change any level without approval")
             onActivated: root.osc.anyDevice = !on
         }
     }
@@ -333,17 +333,17 @@ Column {
 
         Heading {
             id: touchTitle
-            text: qsTr("A touch away from the present level")
+            text: qsTr("Takeover")
         }
         Row {
             id: pickups
 
             readonly property list<string> values: ["untold", "never", "always"]
-            readonly property list<string> texts: [qsTr("Automatic"), qsTr("Jump"), qsTr("Pick up")]
+            readonly property list<string> texts: [qsTr("Automatic"), qsTr("Jump"), qsTr("Pickup")]
             readonly property list<string> tips: [
-                qsTr("Jumps if the app shows our levels, else it has to pick up the level"),
-                qsTr("The level jumps to the finger, also if the app shows another level"),
-                qsTr("Nothing happens until the finger passes the present level")
+                qsTr("Jump if the application receives feedback, otherwise Pickup"),
+                qsTr("Immediately follows the application. May cause a sudden level change."),
+                qsTr("No change until the control passes the current value")
             ]
             function step(by: int) {
                 const to = pickupButtons.itemAt(values.indexOf(root.osc.pickup) + by) as ToggleButton;

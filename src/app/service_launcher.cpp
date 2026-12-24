@@ -160,7 +160,7 @@ void ServiceLauncher::launchUnit()
             run(plan_.systemctl, { user, QStringLiteral("start"), plan_.unit },
                 [this](bool started, const QString &, const QString &error) {
                     if (!started)
-                        finish(withLastWords(tr("systemd could not start it."), lastLine(error)));
+                        finish(withLastWords(tr("systemd was unable to start the service."), lastLine(error)));
                 });
         });
 }
@@ -169,8 +169,8 @@ void ServiceLauncher::launchProgram()
 {
     const auto program = std::find_if(plan_.programs.begin(), plan_.programs.end(), isProgram);
     if (program == plan_.programs.end()) {
-        finish(tr("The program hdspmixerd was not found. It is a part of hdspmixer-ng and "
-                  "belongs beside it. Install hdspmixer-ng again, or build all of it."));
+        finish(tr("The program hdspmixerd was not found. It is part of hdspmixer-ng and "
+                  "must be in the same directory. Reinstall hdspmixer-ng, or build all targets."));
         return;
     }
 
@@ -225,17 +225,17 @@ void ServiceLauncher::onProgramEnded(int exitCode, QProcess::ExitStatus status)
         graceTimer_.start(kInUseMs);
         return;
     }
-    finish(withLastWords(tr("It stopped at once."), lastWords()));
+    finish(withLastWords(tr("The service stopped immediately."), lastWords()));
 }
 
 void ServiceLauncher::onNoAnswer()
 {
     if (client_.reached()) {
-        finish(tr("A mixer service is running, but it does not answer. Stop it with “%1” in a "
-                  "terminal, then try again.").arg(plan_.stopCommand));
+        finish(tr("A mixer service is running but does not respond. Stop it with “%1” in a "
+                  "terminal, then retry.").arg(plan_.stopCommand));
         return;
     }
-    const QString problem = tr("It does not answer.");
+    const QString problem = tr("The service does not respond.");
     if (!usedUnit_) {
         finish(withLastWords(problem, lastWords()));
         return;
@@ -302,10 +302,10 @@ QString ServiceLauncher::withLastWords(const QString &problem, const QString &wo
 {
     QStringList parts{ problem };
     if (!words.isEmpty())
-        parts.append(tr("The last thing it said: “%1”").arg(words));
-    parts.append(usedUnit_ ? tr("If it happens again, “journalctl --user -u hdspmixerd” in a terminal "
-                                "says more.")
-                           : tr("If it happens again, its log may say more: %1").arg(QDir::toNativeSeparators(plan_.logFile)));
+        parts.append(tr("Last message: “%1”").arg(words));
+    parts.append(usedUnit_ ? tr("If the problem persists, run “journalctl --user -u hdspmixerd” in a terminal "
+                                "for details.")
+                           : tr("If the problem persists, refer to the log: %1").arg(QDir::toNativeSeparators(plan_.logFile)));
     return parts.join(u'\n');
 }
 

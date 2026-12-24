@@ -55,7 +55,7 @@ WindowCase {
         for (const channel of [2, 3])
             Mixer.setGroupMember("mute", 0, 0, channel, true);
         tryCompare(cell("mute", 1), "filled", true);
-        compare(cell("mute", 1).tip, "Mute this group");
+        compare(cell("mute", 1).tip, "Mute group");
         // One of them alone
         mouseClick(control(0, 3, "mute"));
         compare(look(3), "true,false,false");
@@ -257,7 +257,7 @@ WindowCase {
         const talk = child("talk"), hint = child("talkHint"), below = child("dimLevel");
         const y = below.mapToItem(main.contentItem, 0, 0).y;
         verify(hint.visible);
-        compare(hint.text, "Set phones to talk to");
+        compare(hint.text, "No phones output set");
         verify(!hint.truncated && hint.y + hint.height <= talk.height);
         compare(talk.Accessible.description, hint.text);
         Mixer.setRole(2, "phones3");

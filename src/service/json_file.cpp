@@ -53,7 +53,7 @@ std::optional<QJsonObject> JsonFile::load(QString *warning)
     const bool kept = keepBad(&name);
     if (warning)
         *warning = kept
-            ? QStringLiteral("The file %1 could not be read. It is %2 now.").arg(path_, name)
+            ? QStringLiteral("The file %1 could not be read and was renamed to %2.").arg(path_, name)
             : QStringLiteral("The file %1 could not be read. Nothing is saved there until it can be "
                              "renamed to %2.").arg(path_, name);
     return std::nullopt;

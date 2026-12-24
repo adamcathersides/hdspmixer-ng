@@ -34,6 +34,8 @@ public:
     CardType type() const override { return type_; }
     Speed speed() const override { return speed_; }
     Expansion expansion() const override { return expansion_; }
+    CardDriver driver() const override { return driver_; }
+    void refreshSpeed() override;
     bool hasOutputRms() const override;
     std::optional<int> readGain(int src, int dst) override;
     bool writeGain(int src, int dst, int value) override;
@@ -41,7 +43,7 @@ public:
 
 private:
     AlsaCard(Access, CardType, const QString &name, const QString &identity,
-             const QString &sysfs);
+             const QString &sysfs, CardDriver);
 
     // These return 0 or a negative error code, as ALSA does.
     int open(int index);
@@ -58,6 +60,7 @@ private:
     const Access access_;
     const CardType type_;
     const QString name_, identity_, sysfs_;
+    const CardDriver driver_;
     Speed speed_ = Speed::Single;
     Expansion expansion_;
     _snd_ctl *ctl_ = nullptr; // both handles are null while the card is gone

@@ -150,7 +150,7 @@ OscEvent OscService::event() const
     }
     if (settings_.on && !remote_) {
         event.state = OscEvent::Waiting;
-        event.problem = QStringLiteral("There is no card yet.");
+        event.problem = QStringLiteral("No card is available.");
     }
     if (event.problem.isEmpty())
         event.problem = fileProblem_;

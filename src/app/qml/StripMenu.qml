@@ -110,7 +110,7 @@ PopupMenu {
     RoleEntry { text: qsTr("Main"); use: "main" }
     RoleEntry {
         text: qsTr("Speaker B")
-        note: qsTr("Plays the Main mix when switched on, otherwise silent")
+        note: qsTr("Receives the Main mix when enabled, otherwise silent")
         use: "speakerB"
     }
     RoleEntry { text: qsTr("Phones 1"); use: "phones1" }

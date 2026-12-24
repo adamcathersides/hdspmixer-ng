@@ -145,11 +145,11 @@ void LoginStart::settle(bool wanted, const Result &result, const QString &state)
     if (on_ == wanted || !available_)
         asking_ = false;
     else if (!result.ok)
-        problem_ = (wanted ? tr("Start at login could not be turned on: %1")
-                           : tr("Start at login could not be turned off: %1")).arg(result.error);
+        problem_ = (wanted ? tr("Unable to enable start at login: %1")
+                           : tr("Unable to disable start at login: %1")).arg(result.error);
     else
-        problem_ = wanted ? tr("Start at login could not be turned on: systemd still says “%1”.").arg(state_)
-                          : tr("It still starts at login. It may be turned on for all users of this "
+        problem_ = wanted ? tr("Unable to enable start at login: systemd reports “%1”.").arg(state_)
+                          : tr("Start at login is still enabled. It may be enabled for all users of this "
                                "computer, which only an administrator can change.");
     emit changed();
 }
@@ -185,7 +185,7 @@ void LoginStart::run(const QStringList &arguments, int limitMs, Done done)
         const bool ended = status == QProcess::NormalExit;
         end({ .ok = ended && exitCode == 0,
               .output = QString::fromLocal8Bit(process->readAllStandardOutput()).section(u'\n', 0, 0).trimmed(),
-              .error = !ended ? tr("systemd did not answer.") : error.isEmpty() ? tr("systemctl did not say why.") : error });
+              .error = !ended ? tr("systemd did not respond.") : error.isEmpty() ? tr("systemctl reported no reason.") : error });
     });
     connect(process, &QProcess::errorOccurred, this, [process, end](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)

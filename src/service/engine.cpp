@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service/engine.h"
 
+#include "core/gain.h"
 #include "ipc/messages.h"
 
 #include <QFile>
@@ -27,6 +28,7 @@ namespace {
 constexpr int kSaveDelayMs = 500;
 constexpr int kMaxSaveDelayMs = 5000; // if there is always another change
 constexpr int kRetryMs = 1000;
+constexpr int kDriverLookMs = 20; // as long as a reset by snd-hdspe may be heard
 constexpr int kLastTries = 3; // to close the microphone at the end
 constexpr int kLastTryMs = 50;
 constexpr size_t kMaxGestures = 64; // far more than go on at once
@@ -215,6 +217,8 @@ Engine::Engine(CardBackend &card, Store &store, std::function<bool()> otherMixer
     connect(&talkTimer_, &QTimer::timeout, this, [this] { closeTalk(false); });
     otherMixerTimer_.setInterval(lookMs);
     connect(&otherMixerTimer_, &QTimer::timeout, this, &Engine::checkOtherMixer);
+    driverTimer_.setInterval(kDriverLookMs);
+    connect(&driverTimer_, &QTimer::timeout, this, &Engine::undoDriverReset);
 }
 
 Engine::~Engine()
@@ -280,6 +284,48 @@ void Engine::start()
     keepPrevious_ = otherMixer && saved;
     // Only here: later speed changes restore even if another mixer is running.
     enterSpeed(!otherMixer, false, false);
+    if (card_.driver() == CardDriver::SndHdspe)
+        driverTimer_.start();
+}
+
+// Whenever a program sets up a stream, snd-hdspe sets each playback to 0 dB on its own
+// output, without telling anybody. Returns where it has, and nothing if a gain is neither
+// that nor what we left there: then somebody else has changed it.
+std::vector<GainWrite> Engine::gainsResetByDriver()
+{
+    std::vector<GainWrite> reset;
+    const Layout &layout = mixer_.layout();
+    for (const Channel &output : layout.outputs) {
+        const int src = layout.playbackOffset + output.hw;
+        if (writer_.isTied(src, output.hw))
+            continue; // holds something else than we think anyway
+        const std::optional<int> value = card_.readGain(src, output.hw);
+        if (!value)
+            return {};
+        const GainWrite gain{ src, output.hw, *value };
+        if (writer_.expects(gain, *value))
+            continue;
+        if (*value != kHwUnity)
+            return {};
+        reset.push_back(gain);
+    }
+    return reset;
+}
+
+void Engine::undoDriverReset()
+{
+    if (!knowsTheCard() || gainsResetByDriver().empty())
+        return;
+    // The stream may have another rate as well. Then the present mix is not for it.
+    const Speed before = speed_;
+    card_.refreshSpeed();
+    if (speed_ != before || !knowsTheCard())
+        return;
+    const std::vector<GainWrite> reset = gainsResetByDriver();
+    for (const GainWrite &g : reset)
+        writer_.forget(g.src, g.dst);
+    if (!reset.empty())
+        flush();
 }
 
 bool Engine::lookForOtherMixer()
@@ -336,7 +382,7 @@ void Engine::showChangedLevels()
     setWarning(Warning::ChangedLevels,
                changed_.contains(speed_)
                    ? QStringLiteral("The old hdspmixer has changed levels on the card. "
-                                    "Restart the mixer service to put your mix back.")
+                                    "Restart the mixer service to restore the mix.")
                    : QString());
 }
 
@@ -648,7 +694,7 @@ void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
     mixer_.setRoles(rolesHere());
 
     for (Speed speed : { Speed::Single, Speed::Double, Speed::Quad }) {
-        const std::optional<Layout> layout = layoutFor(card_.type(), speed, expansion_);
+        const std::optional<Layout> layout = layoutFor(card_.type(), speed, expansion_, card_.driver());
         QJsonObject mix = speeds_.value(speedKey(speed)).toObject();
         if (!layout || mix.isEmpty())
             continue;
@@ -842,7 +888,7 @@ double Engine::lastOutputLevel(const Mixer &previous, const std::string &id) con
     double lowest = 1.0; // if the speeds do not agree
     for (Speed speed : { Speed::Single, Speed::Double, Speed::Quad }) {
         const QJsonValue mix = speeds_.value(speedKey(speed));
-        const std::optional<Layout> layout = layoutFor(card_.type(), speed, expansion_);
+        const std::optional<Layout> layout = layoutFor(card_.type(), speed, expansion_, card_.driver());
         const auto there = layout && mix.isObject() ? find(*layout) : std::nullopt;
         if (!there)
             continue;
@@ -856,7 +902,7 @@ double Engine::lastOutputLevel(const Mixer &previous, const std::string &id) con
 
 bool Engine::hasSavedMix() const
 {
-    return layoutFor(card_.type(), card_.speed(), card_.expansion())
+    return layoutFor(card_.type(), card_.speed(), card_.expansion(), card_.driver())
         && speeds_.value(speedKey(card_.speed())).isObject();
 }
 
@@ -866,7 +912,7 @@ void Engine::enterSpeed(bool mayRestore, bool silenceRest, bool keepSwitches)
 {
     speed_ = card_.speed();
     expansion_ = card_.expansion();
-    const std::optional<Layout> layout = layoutFor(card_.type(), speed_, expansion_);
+    const std::optional<Layout> layout = layoutFor(card_.type(), speed_, expansion_, card_.driver());
 
     const Mixer previous = std::exchange(mixer_, Mixer(layout.value_or(Layout{})));
     for (const Change &control : previous.all())
@@ -963,7 +1009,7 @@ bool Engine::syncWithCard()
     if (!card || !rest) {
         retryTimer_.start(kRetryMs);
         setWarning(Warning::Read, QStringLiteral("The card's gains cannot be read, so nothing "
-                                                 "is sent to it. Trying again."));
+                                                 "is sent to it. Retrying."));
         return false;
     }
 
@@ -980,6 +1026,14 @@ bool Engine::syncWithCard()
     for (size_t i = 0; i + 1 < seen.size(); i += 2)
         if (differs(i) || differs(i + 1))
             writer_.tie(seen[i].src, seen[i].dst, seen[i + 1].dst);
+    // Some versions of snd-hdspe say 0 for a gain that they do not know, because nobody
+    // has set it since they were loaded. So that 0 is true, it is written once.
+    const bool writesZeros = card_.driver() == CardDriver::SndHdspe && !otherMixerRuns_;
+    if (writesZeros)
+        for (const std::vector<GainWrite> *gains : { &atCard, &*rest })
+            for (const GainWrite &g : *gains)
+                if (g.value == 0 && !writer_.isTied(g.src, g.dst))
+                    writer_.forget(g.src, g.dst);
     sync_ = Sync::Done;
     if (adopt) {
         noSpeakerB_ |= card->mixer.roles().speakerB != mixer_.roles().speakerB;
@@ -998,6 +1052,8 @@ bool Engine::syncWithCard()
             writer_.forget(g.src, g.dst);
             flushTimer_.start(0);
         }
+        if (writesZeros)
+            flushTimer_.start(0);
     } else {
         flushTimer_.start(0);
     }
@@ -1115,7 +1171,7 @@ void Engine::flush()
     } else {
         retryTimer_.start(kRetryMs);
         setWarning(Warning::Write,
-                   QStringLiteral("The card does not accept changes. Trying again."));
+                   QStringLiteral("The card does not accept changes. Retrying."));
     }
 }
 

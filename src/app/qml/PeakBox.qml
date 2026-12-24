@@ -40,7 +40,7 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
-        onEntered: Tips.show(root, qsTr("The highest peak. Click to clear the held peaks and over lights of all channels"))
+        onEntered: Tips.show(root, qsTr("Highest peak. Click to reset peaks and overs on all channels"))
         onExited: Tips.hide(root)
         onClicked: Mixer.meters.clearHeld()
     }

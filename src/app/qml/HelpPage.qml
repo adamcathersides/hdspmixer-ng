@@ -52,7 +52,7 @@ SidePage {
         }
         Words {
             color: Theme.dim
-            text: qsTr("A mixer for RME HDSP and HDSPe sound cards. It is free software under the GPL, version 2 or later, and not affiliated with RME.")
+            text: qsTr("A mixer for RME HDSP and HDSPe sound cards. Free software, licensed under the GPL, version 2 or later. Not affiliated with RME.")
         }
         Flow {
             width: parent.width
@@ -78,22 +78,22 @@ SidePage {
             objectName: "unopened"
             visible: root.unopened !== ""
             color: Theme.warning
-            text: qsTr("No browser could be opened. The address is %1").arg(root.unopened)
+            text: qsTr("Unable to open a browser. Address: %1").arg(root.unopened)
         }
     }
 
     PagePart {
-        title: qsTr("First steps")
+        title: qsTr("Operation")
 
         Repeater {
             model: [
-                qsTr("Click an output to see and change the mix that it plays."),
-                qsTr("Drag a fader from anywhere on it. Hold Shift for fine moves."),
-                Look.faderDoubleClick ? qsTr("Double-click a fader for 0 dB, or a name to rename it.")
-                                      : qsTr("Press Home on a fader for 0 dB. Double-click a name to rename it."),
-                qsTr("Right-click a strip for more, such as groups and what an output is used as."),
-                qsTr("Right-click a control and choose Learn MIDI to use a knob or button for it."),
-                qsTr("The mix stays when this window is closed.")
+                qsTr("Click an output to display and edit its mix."),
+                qsTr("Drag to adjust a fader. Hold Shift for fine adjustment."),
+                Look.faderDoubleClick ? qsTr("Double-click a fader to set 0 dB, or a name to rename it.")
+                                      : qsTr("Press Home on a fader to set 0 dB. Double-click a name to rename it."),
+                qsTr("Right-click a strip for group and output assignments."),
+                qsTr("Right-click a control and select Learn MIDI to map a controller."),
+                qsTr("The mix remains active after the window is closed.")
             ]
             Words {
                 required property string modelData
@@ -103,22 +103,22 @@ SidePage {
     }
 
     PagePart {
-        title: qsTr("Keys")
+        title: qsTr("Keyboard shortcuts")
 
         Repeater {
             model: [
                 { keys: "X", does: qsTr("Switch between mixer and matrix") },
                 { keys: "M", does: qsTr("Mixer") },
-                { keys: "1, 2, 3", does: qsTr("Fold a row of the mixer") },
-                { keys: "C", does: qsTr("Fold the control room") },
+                { keys: "1, 2, 3", does: qsTr("Show or hide a mixer row") },
+                { keys: "C", does: qsTr("Show or hide the control room") },
                 { keys: "D, O, B", does: qsTr("Dim, mono, Speaker B") },
                 { keys: qsTr("Hold T"), does: qsTr("Talk") },
                 { keys: "Ctrl+1 \u2026 8", does: qsTr("Recall a snapshot") },
                 { keys: "Ctrl+Z", does: qsTr("Undo") },
                 { keys: "Ctrl+Shift+Z", does: qsTr("Redo") },
                 { keys: "Ctrl+,", does: qsTr("Settings") },
-                { keys: "F1", does: qsTr("This help") },
-                { keys: "Esc", does: qsTr("Close the settings or the help") }
+                { keys: "F1", does: qsTr("Help") },
+                { keys: "Esc", does: qsTr("Close settings or help") }
             ]
             Item {
                 id: line

@@ -58,6 +58,6 @@ Rectangle {
             Mixer.selectedPair = root.index >> 1;
         }
         onContainsMouseChanged: containsMouse ? Tips.show(root, name.truncated ? root.text + "\n" + tip : tip) : Tips.hide(root)
-        readonly property string tip: root.selected ? qsTr("The mixer shows this mix") : qsTr("Show this mix in the mixer")
+        readonly property string tip: root.selected ? qsTr("This mix is displayed in the mixer") : qsTr("Display this mix in the mixer")
     }
 }
