@@ -7,7 +7,7 @@ The first release of hdspmixer-ng, a mixer for RME HDSP and HDSPe cards: mixer a
 - **MIDI is experimental.** It has been tried with one controller.
 - **OSC is experimental.** It has not been tried with a real app yet. It has no password, so use it only on a network that you trust.
 - **Close the old `hdspmixer` first.** The two overwrite each other's levels.
-- **After a reboot the card is silent until the service runs.** The window asks once whether to start it at login. That has not been tried on a real card yet.
+- **After a reboot the card is silent until the service runs.** Opening the window starts it, which has worked after a reboot on an HDSP 9652. The window also asks once whether to start it at login; that has not been tried on a real card yet.
 
 ## Install
 
