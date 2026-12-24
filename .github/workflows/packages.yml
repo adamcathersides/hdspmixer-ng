@@ -82,13 +82,14 @@ jobs:
         run: |
           rm -r dist/pictures
           cd dist
+          # The same again without a version, for links that always give the latest.
+          cp -- *.deb hdspmixer-ng_amd64.deb
+          cp -- *.rpm hdspmixer-ng.x86_64.rpm
+          cp -- *.pkg.tar.zst hdspmixer-ng-x86_64.pkg.tar.zst
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
-          # Versions 0.x are for trying out.
-          options=()
-          if [[ $GITHUB_REF_NAME == v0.* ]]; then options=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes-file ../packaging/release-notes.md --generate-notes "${options[@]}" -- *
+            --notes-file ../packaging/release-notes.md --generate-notes --latest -- *
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
