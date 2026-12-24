@@ -247,7 +247,8 @@ bool MidiFeedback::hear(const MidiSource &from, Source &source, const MidiInput 
         return isSame(s.message, message) && input.atMs - s.atMs <= kEchoMs;
     });
     // Whether a device returns things shows with the first ones that it gets. If it does
-    // not, a button that is pressed twice in a row has to work twice.
+    // not, a button that is pressed twice in a row has to work twice, and a knob may be
+    // turned to where it was just sent.
     Device &device = devices_[input.device];
     if (!device.echoes) {
         if (returned)
@@ -263,7 +264,7 @@ bool MidiFeedback::hear(const MidiSource &from, Source &source, const MidiInput 
             return true;
         source.pressed = press;
         source.shown.reset();
-    } else if (returned) {
+    } else if (returned && device.echoes.value_or(true)) {
         return true;
     } else if (source.endless) {
         source.shown.reset();

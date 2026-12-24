@@ -106,6 +106,7 @@ private:
     bool isHeldOn(const Target &) const;
     void endTalk(); // of all buttons
     void letGo(int mapping);
+    void endTalkOf(Source &); // although this may be no release
 
     bool mayPress(const ParamId &) const;
     void finishLearning(const Learned &);

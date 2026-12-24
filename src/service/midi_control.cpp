@@ -337,12 +337,17 @@ void MidiControl::handle(const MidiInput &input, Hearing hearing)
     }
     if (message.type != MidiMessage::ControlChange) {
         const auto it = find(SourceType::Note, message.number);
-        if (it == sources_.end() || hearing == Hearing::Echo)
+        if (it == sources_.end())
             return;
-        if (message.type == MidiMessage::NoteOn && message.value > 0)
+        const bool down = message.type == MidiMessage::NoteOn && message.value > 0;
+        if (hearing == Hearing::Echo) {
+            if (!down)
+                endTalkOf(it->second);
+        } else if (down) {
             press(it->second, input.port, hearing);
-        else
+        } else {
             release(it->second);
+        }
         return;
     }
     if (const auto it = find(SourceType::Cc14, message.number); it != sources_.end())
@@ -359,9 +364,12 @@ void MidiControl::handle(const MidiInput &input, Hearing hearing)
     if (it == sources_.end())
         return;
     turn(it->first, it->second, message.value, 127, input.atMs, hearing);
-    if (hearing == Hearing::Echo)
-        return;
     const bool down = message.value >= 64;
+    if (hearing == Hearing::Echo) {
+        if (!down)
+            endTalkOf(it->second);
+        return;
+    }
     const bool wasDown = std::exchange(it->second.down, down).value_or(false);
     if (down && !wasDown)
         press(it->second, input.port, hearing);
@@ -566,6 +574,17 @@ void MidiControl::letGo(int mapping)
 {
     if (talking_.erase(mapping) > 0 && talking_.empty() && engine_.holdsTalk(kMidiOrigin))
         engine_.releaseTalk(kMidiOrigin);
+}
+
+// What looks like an echo can be the release, if the same control change is also for a
+// level. A microphone that stays on is worse than one that ends too early.
+void MidiControl::endTalkOf(Source &source)
+{
+    for (const Binding &binding : source.bindings)
+        if (talking_.contains(binding.mapping)) {
+            letGo(binding.mapping);
+            source.down = false; // so that the next press counts
+        }
 }
 
 void MidiControl::endTalk()

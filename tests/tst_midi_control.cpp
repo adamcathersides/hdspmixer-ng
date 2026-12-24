@@ -500,6 +500,66 @@ private slots:
         QVERIFY(near(rig.at(), 90.0 / 127, 1e-6));
     }
 
+    // The box returns nothing. Its knob goes back to what it was just sent.
+    void knobStopsAtWhatWasJustSent()
+    {
+        Rig rig(true);
+        rig.map(SourceType::Cc, 7, kFader);
+        rig.put(0.1);
+        rig.send(cc(7, 10), 1000); // so it has not returned that
+        rig.now += 1000;
+        rig.put(64.0 / 127);
+        for (int value : { 63, 60, 56, 64 })
+            rig.send(cc(7, value));
+        QVERIFY(near(rig.at(), 64.0 / 127, 1e-6));
+    }
+
+    void endlessKnobSendsWhatItWasJustSent()
+    {
+        Rig rig(true);
+        rig.map(SourceType::Cc, 7, kFader, { .encoder = Encoder::Offset });
+        rig.put(0.1);
+        rig.send(cc(7, 65), 1000); // so it has not returned that
+        rig.now += 1000;
+        rig.put(65.0 / 127);
+        for (int i = 0; i < 10; ++i)
+            rig.send(cc(7, 65));
+        QVERIFY(near(rig.at(), 75.0 / 127, 1e-6));
+    }
+
+    // The release has the value that the level was just sent.
+    void talkEndsAlsoIfALevelSharesItsButton_data()
+    {
+        QTest::addColumn<bool>("echoes");
+        QTest::newRow("returns nothing") << false;
+        QTest::newRow("returns everything") << true;
+    }
+    void talkEndsAlsoIfALevelSharesItsButton()
+    {
+        QFETCH(bool, echoes);
+        Rig rig(true);
+        rig.withTalk();
+        rig.map(SourceType::Cc, 5, kFader);
+        rig.map(SourceType::Cc, 5, kTalk);
+        rig.now += 1000;
+        rig.ports.sent.clear();
+        rig.put(0.5);
+        if (echoes)
+            returned(rig);
+        else
+            rig.send(cc(5, 0), 1000);
+        for (int i = 0; i < 2; ++i) { // the next press works, too
+            rig.now += 1000;
+            rig.put(0.5);
+            rig.now += 1000;
+            rig.put(0.0);
+            rig.send(cc(5, 127));
+            QVERIFY(rig.is(kTalk));
+            rig.send(cc(5, 0), 200);
+            QVERIFY(!rig.is(kTalk));
+        }
+    }
+
     void actions()
     {
         Rig rig;
