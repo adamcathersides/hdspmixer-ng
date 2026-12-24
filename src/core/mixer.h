@@ -9,6 +9,7 @@
 #include <compare>
 #include <functional>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace hdsp {
@@ -17,6 +18,12 @@ struct Change {
     ParamId id;
     double value;
     double before = 0.0; // the old value; set by Mixer, never sent
+};
+
+struct Strip {
+    Row row;
+    int ch;
+    auto operator<=>(const Strip &) const = default;
 };
 
 // Of an output pair.
@@ -84,6 +91,13 @@ public:
     // Level times pan side, before mute and output level. 0 if no such cell.
     double cell(Row, int ch, int outCh) const;
 
+    // The strips of each mute group. While the switch of a group is on, they are muted,
+    // whatever their own mute says. Linked strips are in the groups of both.
+    void setMuteGroups(const std::array<std::set<Strip>, kGroups> &);
+
+    // By its own switch or a group's. Whether that counts is up to the master switch.
+    bool muted(Row, int ch) const;
+
     // Whether mute and solo let the strip through. Outputs have neither.
     bool audible(Row, int ch) const;
 
@@ -98,9 +112,9 @@ public:
     std::vector<GainWrite> gains() const;
 
     // Replaces the mix with what the card plays now. read gives the hardware value
-    // of a crosspoint. So that gains gives the same, dim, mono, speaker B and
-    // talkback go off, and speaker B loses its role unless its pair is silent. The
-    // other roles, the levels and the group switches stay. A send whose sides add
+    // of a crosspoint. So that gains gives the same, dim, mono, speaker B,
+    // talkback and the mute groups go off, and speaker B loses its role unless its pair
+    // is silent. The other roles, the levels and the other groups' switches stay. A send whose sides add
     // up to more than kMaxLevel gets quieter, never louder; of what gains gives,
     // that can only be the talk input's to the phones during talkback.
     void adopt(const std::function<int(int src, int dst)> &read);
@@ -115,7 +129,7 @@ public:
     // The same, but dim, mono, the Speaker B switch, the roles, and the output levels
     // of Main and Speaker B stay as they are: the sends become those that make what
     // the card plays with them. If no sends do, these output levels become 1, and if
-    // that is not enough, this is adopt. Talkback goes off in any case.
+    // that is not enough, this is adopt. Talkback and the mute groups go off in any case.
     void adoptKeepingSwitches(const std::function<int(int src, int dst)> &read);
 
     // Takes over the sends that are heard at another speed of the same card, by their
@@ -145,7 +159,8 @@ private:
         double talkback = 0.0;
         double talkbackLevel = 1.0;
         std::array<double, kGroups> faderGroups{ 1.0, 1.0, 1.0, 1.0 };
-        std::array<double, kGroups> muteGroups = faderGroups, soloGroups = faderGroups;
+        std::array<double, kGroups> soloGroups = faderGroups;
+        std::array<double, kGroups> muteGroups{}; // these silence something
     };
 
     void resetMix();
@@ -158,10 +173,12 @@ private:
     bool assign(const ParamId &, double value, std::vector<Change> &changes);
     bool linked(Row, int ch) const;
     bool anySolo() const;
-    bool audible(const Source &, bool anySolo) const;
+    bool muted(size_t source) const;
+    bool audible(size_t source, bool anySolo) const;
 
     Layout layout_;
     std::vector<Source> sources_; // inputs, then playbacks
+    std::vector<unsigned> muteGroupsOf_; // by source, a bit for each it is in
     std::vector<Send> sends_;     // layout_.pairs.size() per source
     std::vector<double> outputs_;
     std::array<std::vector<double>, 3> links_; // by Row, one per whole strip pair

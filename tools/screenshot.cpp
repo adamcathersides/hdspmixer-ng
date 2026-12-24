@@ -327,6 +327,7 @@ int main(int argc, char *argv[])
     parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
     parser.addOption({ "settings", "Show the settings page." });
+    parser.addOption({ "info", "Show the help page." });
     parser.addOption({ "osc", "With OSC: ask, on, or fail, at the end of the settings page.", "what" });
     parser.addOption({ "login", "With the question about starting at login: ask, fail, or on without it.", "what" });
     parser.addOption({ "over", "With over lights." });
@@ -407,6 +408,7 @@ int main(int argc, char *argv[])
         client.setGroupMember(QStringLiteral("mute"), 0, 0, 2, true);
         client.setGroupMember(QStringLiteral("solo"), 2, 0, 8, true);
         client.set(QStringLiteral("/group/fader/2"), 0);
+        client.set(QStringLiteral("/group/mute/1"), 1);
         findItem(window.contentItem(), QStringLiteral("faderGroup1"))->forceActiveFocus(Qt::TabFocusReason);
     }
     if (parser.isSet("snapshots")) {
@@ -461,6 +463,8 @@ int main(int argc, char *argv[])
     }
     if (parser.isSet("settings"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
+    if (parser.isSet("info"))
+        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("helpPage")), "show");
     if (const QString osc = parser.value("osc"); !osc.isEmpty()) {
         QQuickItem *const part = findItem(window.contentItem(), QStringLiteral("oscSetting"));
         if (osc == "ask") {
@@ -487,7 +491,7 @@ int main(int argc, char *argv[])
         wait(300);
         findItem(window.contentItem(), QStringLiteral("midiSettings"))->setProperty("unfolded", 5); // the pan
     }
-    if (parser.isSet("settings") || parser.isSet("fold") || login == "fail")
+    if (parser.isSet("settings") || parser.isSet("info") || parser.isSet("fold") || login == "fail")
         wait(400);
     if (parser.isSet("ask")) {
         QMetaObject::invokeMethod(findItem(window.contentItem(), "snapshot" + parser.value("ask")), "ask",

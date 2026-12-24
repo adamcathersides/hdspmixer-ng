@@ -581,66 +581,69 @@ private slots:
         QVERIFY(!r.history.canUndo());
     }
 
-    void muteAndSoloGiveTheSameValue()
+    void soloGivesTheSameValueAndMuteNone()
     {
-        const Mixer m = mixer();
+        Mixer m = mixer();
         Groups g;
-        group(g, GroupKind::Mute, 2) = { { Input, 0 }, { Playback, 1 }, { Output, 2 } };
+        group(g, GroupKind::Mute, 2) = { { Input, 0 }, { Playback, 1 } };
         group(g, GroupKind::Solo, 3) = { { Input, 0 }, { Input, 5 }, { Output, 2 } };
-        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0), (Values{ { "/playback/2/mute", 1.0 } }));
         QCOMPARE(follow(m, g, { Solo, Input, 0 }, 0.0), (Values{ { "/input/6/solo", 0.0 } }));
+        for (double on : { 0.0, 1.0 }) {
+            m.set({ MuteGroup, {}, 2 }, on);
+            QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0), Values{});
+        }
     }
 
     void aGroupSwitchedOffDoesNothing()
     {
         Mixer m = mixer();
         Groups g;
-        group(g, GroupKind::Mute, 0) = { { Input, 0 }, { Input, 1 } };
-        group(g, GroupKind::Mute, 1) = { { Input, 0 }, { Input, 2 } };
-        m.set({ MuteGroup, {}, 0 }, 0.0);
+        group(g, GroupKind::Solo, 0) = { { Input, 0 }, { Input, 1 } };
+        group(g, GroupKind::Solo, 1) = { { Input, 0 }, { Input, 2 } };
+        m.set({ SoloGroup, {}, 0 }, 0.0);
         // The switches of other kinds do not count.
         m.set({ FaderGroup, {}, 1 }, 0.0);
-        m.set({ SoloGroup, {}, 1 }, 0.0);
-        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0), (Values{ { "/input/3/mute", 1.0 } }));
+        m.set({ MuteGroup, {}, 1 }, 0.0);
+        QCOMPARE(follow(m, g, { Solo, Input, 0 }, 1.0), (Values{ { "/input/3/solo", 1.0 } }));
     }
 
     void eachStripMovesOnce()
     {
         const Mixer m = mixer();
         Groups g;
-        group(g, GroupKind::Mute, 0) = { { Input, 0 }, { Input, 1 } };
-        group(g, GroupKind::Mute, 1) = { { Input, 0 }, { Input, 1 }, { Input, 2 } };
-        group(g, GroupKind::Mute, 2) = { { Input, 2 }, { Input, 3 } };
-        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0),
-                 (Values{ { "/input/2/mute", 1.0 }, { "/input/3/mute", 1.0 } }));
+        group(g, GroupKind::Solo, 0) = { { Input, 0 }, { Input, 1 } };
+        group(g, GroupKind::Solo, 1) = { { Input, 0 }, { Input, 1 }, { Input, 2 } };
+        group(g, GroupKind::Solo, 2) = { { Input, 2 }, { Input, 3 } };
+        QCOMPARE(follow(m, g, { Solo, Input, 0 }, 1.0),
+                 (Values{ { "/input/2/solo", 1.0 }, { "/input/3/solo", 1.0 } }));
     }
 
     void theLinkedPartnerIsNoFollower()
     {
         Mixer m = mixer();
         Groups g;
-        group(g, GroupKind::Mute, 0) = { { Input, 0 }, { Input, 1 }, { Input, 2 } };
-        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0),
-                 (Values{ { "/input/2/mute", 1.0 }, { "/input/3/mute", 1.0 } }));
+        group(g, GroupKind::Solo, 0) = { { Input, 0 }, { Input, 1 }, { Input, 2 } };
+        QCOMPARE(follow(m, g, { Solo, Input, 0 }, 1.0),
+                 (Values{ { "/input/2/solo", 1.0 }, { "/input/3/solo", 1.0 } }));
         m.set({ Link, Input, 0 }, 1.0);
-        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0), (Values{ { "/input/3/mute", 1.0 } }));
-        QCOMPARE(follow(m, g, { Mute, Input, 1 }, 1.0), (Values{ { "/input/3/mute", 1.0 } }));
+        QCOMPARE(follow(m, g, { Solo, Input, 0 }, 1.0), (Values{ { "/input/3/solo", 1.0 } }));
+        QCOMPARE(follow(m, g, { Solo, Input, 1 }, 1.0), (Values{ { "/input/3/solo", 1.0 } }));
     }
 
     void aLinkedPairIsInTheGroupsOfEitherSide()
     {
         Mixer m = mixer();
         Groups g;
-        group(g, GroupKind::Mute, 0) = { { Input, 0 }, { Input, 2 } };
-        group(g, GroupKind::Mute, 1) = { { Input, 3 }, { Input, 4 } };
-        QCOMPARE(follow(m, g, { Mute, Input, 3 }, 1.0), (Values{ { "/input/5/mute", 1.0 } }));
+        group(g, GroupKind::Solo, 0) = { { Input, 0 }, { Input, 2 } };
+        group(g, GroupKind::Solo, 1) = { { Input, 3 }, { Input, 4 } };
+        QCOMPARE(follow(m, g, { Solo, Input, 3 }, 1.0), (Values{ { "/input/5/solo", 1.0 } }));
         m.set({ Link, Input, 2 }, 1.0); // after grouping
         // The side that is not listed in group 1 moves it too, and the other way round.
         for (int side : { 2, 3 })
-            QCOMPARE(follow(m, g, { Mute, Input, side }, 1.0),
-                     (Values{ { "/input/1/mute", 1.0 }, { "/input/5/mute", 1.0 } }));
+            QCOMPARE(follow(m, g, { Solo, Input, side }, 1.0),
+                     (Values{ { "/input/1/solo", 1.0 }, { "/input/5/solo", 1.0 } }));
         // The listed side only: its partner follows through Mixer::set.
-        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0), (Values{ { "/input/3/mute", 1.0 } }));
+        QCOMPARE(follow(m, g, { Solo, Input, 0 }, 1.0), (Values{ { "/input/3/solo", 1.0 } }));
     }
 
     void linkedSidesMoveLevelGroups()
@@ -662,10 +665,10 @@ private slots:
     {
         const Mixer m = mixer();
         Groups g;
-        group(g, GroupKind::Mute, 0) = { { Input, 0 }, { Input, 500 } };
-        group(g, GroupKind::Mute, 1) = { { Input, 600 }, { Input, 1 } };
-        QCOMPARE(follow(m, g, { Mute, Input, 0 }, 1.0), Values{});
-        QCOMPARE(follow(m, g, { Mute, Input, 600 }, 1.0), Values{});
+        group(g, GroupKind::Solo, 0) = { { Input, 0 }, { Input, 500 } };
+        group(g, GroupKind::Solo, 1) = { { Input, 600 }, { Input, 1 } };
+        QCOMPARE(follow(m, g, { Solo, Input, 0 }, 1.0), Values{});
+        QCOMPARE(follow(m, g, { Solo, Input, 600 }, 1.0), Values{});
     }
 
     void otherControlsHaveNoFollowers()

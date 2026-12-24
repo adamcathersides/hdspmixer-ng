@@ -470,11 +470,11 @@ private slots:
         }
         e.set(level(0), 0.5, 0);
         rig.stop();
-        QCOMPARE(rig.saved("single"), (QJsonObject{ { "/input/1/send/1/level", 0.5 }, { "/master/dim", 1 },
-                                                    { "/master/mono", 1 }, { "/master/speakerB", 1 } }));
+        QCOMPARE(rig.saved("single"), (QJsonObject{ { "/input/1/send/1/level", 0.5 }, { "/group/mute/2", 1 },
+                                                    { "/master/dim", 1 }, { "/master/mono", 1 }, { "/master/speakerB", 1 } }));
         QCOMPARE(rig.json()["monitor"].toObject(),
                  (QJsonObject{ { "/master/dimLevel", 0 }, { "/talkback/level", 0 }, { "/group/fader/1", 0 },
-                               { "/group/mute/2", 0 }, { "/group/solo/4", 0 } }));
+                               { "/group/solo/4", 0 } }));
 
         // Nor is anything else taken from there.
         rig.write(quoted("{'version':1,'speeds':{'single':{'/talkback/on':1,'/master/dim':1,"
@@ -1813,7 +1813,8 @@ private slots:
             e.set({ kind }, 1, 0);
         e.set({ Kind::DimLevel }, 0.25, 0);
         e.set({ Kind::TalkbackLevel }, 0.75, 0);
-        e.set({ Kind::MuteGroup, {}, 2 }, 0, 0);
+        e.set({ Kind::MuteGroup, {}, 2 }, 1, 0);
+        e.set({ Kind::FaderGroup, {}, 1 }, 0, 0);
         const Mixer before = e.mixer();
         const Mixer &after = rig.start().mixer();
         QCOMPARE(after.get({ Kind::Talkback }), std::optional(0.0));
@@ -2390,7 +2391,7 @@ private slots:
         rig.otherMixer = true;
         Engine &e = rig.start();
         e.set({ Kind::DimLevel }, 0.5, 0);
-        e.set({ Kind::MuteGroup, {}, 0 }, 0, 0);
+        e.set({ Kind::FaderGroup, {}, 0 }, 0, 0);
         e.setRole(12, Role::Phones1);
         e.setTalkInput(25);
         e.setName(Row::Input, 0, "Vox", 0);
@@ -3071,15 +3072,15 @@ private slots:
     {
         Rig rig;
         Engine &e = rig.start();
-        const ParamId second{ Kind::Mute, Row::Input, 1 };
+        const ParamId second{ Kind::Solo, Row::Input, 1 };
         e.set(second, 1, 1);
         e.set(level(0), 0.5, 1);
         e.set(level(1), 0.5, 1);
         for (int ch : { 0, 1 })
-            for (GroupKind kind : { GroupKind::Fader, GroupKind::Mute })
+            for (GroupKind kind : { GroupKind::Fader, GroupKind::Solo })
                 e.setGroupMember(kind, 0, Row::Input, ch, true);
         const Mixer before = e.mixer();
-        e.set({ Kind::Mute }, 0, 1); // as it is: nothing may open
+        e.set({ Kind::Solo }, 0, 1); // as it is: nothing may open
         e.set(level(0), 0.5, 1);
         e.set(level(0), std::numeric_limits<double>::quiet_NaN(), 1);
         QVERIFY(sameState(e.mixer(), before));
@@ -3089,9 +3090,99 @@ private slots:
         QCOMPARE(e.mixer().get(level(1)), std::optional(0.5));
         e.restoreSend(Row::Input, 0, 0, send, 1);
         QCOMPARE(e.mixer().get(level(1)), std::optional(0.5));
-        e.set({ Kind::Mute }, 1, 1);
-        e.set({ Kind::Mute }, 0, 1);
+        e.set({ Kind::Solo }, 1, 1);
+        e.set({ Kind::Solo }, 0, 1);
         QCOMPARE(e.mixer().get(second), std::optional(0.0));
+    }
+
+    void aMuteGroupMutesItsChannels()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        const ParamId group{ Kind::MuteGroup, {}, 0 };
+        for (int ch = 0; ch < 3; ++ch)
+            e.set(level(ch), 0.5, 0);
+        e.setGroupMember(GroupKind::Mute, 0, Row::Input, 0, true);
+        e.setGroupMember(GroupKind::Mute, 0, Row::Input, 1, true);
+        rig.settle();
+        const auto plays = [&] {
+            QString all;
+            for (int ch = 0; ch < 3; ++ch)
+                all += rig.card.gain(ch, ch % 2) > 0 ? '1' : '0';
+            return all;
+        };
+        QCOMPARE(plays(), "111");
+        // One of them alone
+        e.set({ Kind::Mute, Row::Input, 1 }, 1, 0);
+        rig.settle();
+        QCOMPARE(plays(), "101");
+        e.set(group, 1, 0);
+        rig.settle();
+        QCOMPARE(plays(), "001");
+        QCOMPARE(e.mixer().get({ Kind::Mute, Row::Input, 0 }), std::optional(0.0));
+        // In and out of it while it is on
+        e.setGroupMember(GroupKind::Mute, 0, Row::Input, 2, true);
+        rig.settle();
+        QCOMPARE(plays(), "000");
+        e.setGroupMember(GroupKind::Mute, 0, Row::Input, 2, false);
+        rig.settle();
+        QCOMPARE(plays(), "001");
+        // After a restart the card stays as it is.
+        Engine &again = rig.start();
+        QCOMPARE(again.mixer().get(group), std::optional(1.0));
+        QCOMPARE(plays(), "001");
+        again.set(group, 0, 0);
+        rig.settle();
+        QCOMPARE(plays(), "101");
+    }
+
+    // At a rate without a mix the card's gains are adopted, and that ends the mute there.
+    // Nothing may open when the rate goes back.
+    void aMuteGroupStaysOnAfterAnotherRate()
+    {
+        Rig rig;
+        Engine &e = rig.start();
+        const ParamId group{ Kind::MuteGroup, {}, 0 };
+        for (int ch : { 0, 1 })
+            e.set(level(ch), 0.5, 0);
+        e.setGroupMember(GroupKind::Mute, 0, Row::Input, 0, true);
+        e.set(group, 1, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(0, 0), 0);
+        const std::vector<int> before = rig.allGains();
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QCOMPARE(rig.allGains(), before);
+        QCOMPARE(e.mixer().get(group), std::optional(0.0));
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(e.mixer().get(group), std::optional(1.0));
+        QCOMPARE(rig.allGains(), before);
+        // What the user sets counts for both.
+        e.set(group, 0, 0);
+        rig.card.setSpeed(Speed::Double);
+        e.set(group, 1, 0);
+        rig.card.setSpeed(Speed::Single);
+        QCOMPARE(e.mixer().get(group), std::optional(1.0));
+        rig.settle();
+        QCOMPARE(rig.card.gain(0, 0), 0);
+    }
+
+    // Before 0.1.2 a mute group's switch was 1 for one that worked, and only 0 was saved.
+    void theOldSwitchOfAMuteGroupMutesNothing()
+    {
+        Rig rig;
+        rig.start().set(level(0), 0.5, 0);
+        rig.engine->setGroupMember(GroupKind::Mute, 0, Row::Input, 0, true);
+        rig.stop();
+        QJsonObject state = rig.json();
+        state["monitor"] = QJsonObject{ { "/group/mute/1", 1 }, { "/group/mute/2", 0 }, { "/group/fader/1", 0 } };
+        QVERIFY(rig.store.save(rig.card.identity(), state));
+        const Mixer &m = rig.start().mixer();
+        for (int n : { 0, 1 })
+            QCOMPARE(m.get({ Kind::MuteGroup, {}, n }), std::optional(0.0));
+        QCOMPARE(m.get({ Kind::FaderGroup }), std::optional(0.0));
+        QVERIFY(rig.card.gain(0, 0) > 0);
     }
 
     // The way from where that puts the fader back to the hand is not the hand's: the
@@ -3327,7 +3418,7 @@ private slots:
         e.set({ Kind::Dim }, 1, 0);
         e.set({ Kind::Mono }, 1, 0);
         e.set({ Kind::DimLevel }, 0.2, 0);
-        e.set({ Kind::MuteGroup, {}, 1 }, 0, 0);
+        e.set({ Kind::MuteGroup, {}, 1 }, 1, 0);
         e.setName(Row::Input, 0, "Vox", 0);
         e.setRole(4, Role::Phones1);
         e.setGroupMember(GroupKind::Fader, 0, Row::Input, 0, true);
@@ -3341,7 +3432,7 @@ private slots:
         QCOMPARE(e.mixer().get({ Kind::Dim }), std::optional(1.0));
         QCOMPARE(e.mixer().get({ Kind::Mono }), std::optional(1.0));
         QCOMPARE(e.mixer().get({ Kind::DimLevel }), std::optional(0.2));
-        QCOMPARE(e.mixer().get({ Kind::MuteGroup, {}, 1 }), std::optional(0.0));
+        QCOMPARE(e.mixer().get({ Kind::MuteGroup, {}, 1 }), std::optional(1.0));
         QVERIFY(e.mixer().roles() == roles);
         QCOMPARE(e.name(Row::Input, 0), QStringLiteral("Vox"));
         QCOMPARE(e.groups().members[0][0].size(), size_t(1));

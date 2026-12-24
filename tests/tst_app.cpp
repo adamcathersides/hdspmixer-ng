@@ -506,6 +506,7 @@ private slots:
         QCOMPARE(look.overSamples(), 1);
         QCOMPARE(look.overHold(), "click");
         QCOMPARE(look.theme(), "dark");
+        QCOMPARE(look.faderDoubleClick(), true);
     }
 
     void lookSurvivesARestart()
@@ -516,6 +517,7 @@ private slots:
             { "meterShows", "peak" },    { "meterRange", 90 },      { "meterFall", "slow" },
             { "meterHold", -1.0 },       { "meterRmsPlus3", true }, { "meterSegments", true },
             { "overSamples", 15 },       { "overHold", "3" },       { "theme", "solarizedLight" },
+            { "faderDoubleClick", false },
         };
         {
             WindowMemory memory(file);
@@ -534,9 +536,10 @@ private slots:
         look.resetMeters();
         QCOMPARE(changed.count(), 1);
         for (const auto &[name, value] : chosen.asKeyValueRange())
-            if (name != "theme") // is none of the meters' settings
+            if (name != "theme" && name != "faderDoubleClick") // are none of the meters' settings
                 QCOMPARE(look.property(name.toLatin1()), Look({}).property(name.toLatin1()));
         QCOMPARE(look.theme(), "solarizedLight");
+        QCOMPARE(look.faderDoubleClick(), false);
         look.resetMeters();
         QCOMPARE(changed.count(), 1);
     }
@@ -551,7 +554,7 @@ private slots:
                "meterFall=8.3", "meterHold=2", "meterHold=nan", "meterHold=forever",
                "meterRmsPlus3=perhaps", "meterSegments=2", "overSamples=0", "overSamples=16",
                "overSamples=99999999999", "overHold=5", "overHold=1, 2", "meterRange=@Size(1 2)",
-               "theme=Dark", "theme=", "theme=1",
+               "theme=Dark", "theme=", "theme=1", "faderDoubleClick=", "faderDoubleClick=perhaps",
                "meterHold=@Variant(\\0\\xff)" }) {
             const QByteArray bytes(line);
             QTest::newRow(line) << bytes << bytes.left(bytes.indexOf('='));

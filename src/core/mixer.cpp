@@ -51,6 +51,7 @@ Mixer::Mixer(Layout layout)
     : layout_(std::move(layout))
 {
     resetMix();
+    muteGroupsOf_.assign(sources_.size(), 0);
 }
 
 void Mixer::resetMix()
@@ -265,9 +266,39 @@ bool Mixer::anySolo() const
                        [](const Source &s) { return s.solo != 0.0; });
 }
 
-bool Mixer::audible(const Source &source, bool anySolo) const
+void Mixer::setMuteGroups(const std::array<std::set<Strip>, kGroups> &groups)
 {
-    const bool mute = source.mute != 0.0, solo = source.solo != 0.0;
+    std::fill(muteGroupsOf_.begin(), muteGroupsOf_.end(), 0);
+    for (size_t group = 0; group < groups.size(); ++group)
+        for (const Strip &strip : groups[group])
+            if (find({ Kind::Mute, strip.row, strip.ch }))
+                muteGroupsOf_[sourceIndex(strip.row, strip.ch)] |= 1u << group;
+}
+
+bool Mixer::muted(size_t source) const
+{
+    if (sources_[source].mute != 0.0)
+        return true;
+    const size_t inputs = layout_.inputs.size();
+    const Row row = source < inputs ? Row::Input : Row::Playback;
+    const int ch = int(source < inputs ? source : source - inputs);
+    unsigned groups = muteGroupsOf_[source];
+    if (linked(row, ch))
+        groups |= muteGroupsOf_[sourceIndex(row, ch ^ 1)];
+    for (size_t group = 0; group < monitor_.muteGroups.size(); ++group)
+        if (groups & 1u << group && monitor_.muteGroups[group] != 0.0)
+            return true;
+    return false;
+}
+
+bool Mixer::muted(Row row, int ch) const
+{
+    return find({ Kind::Mute, row, ch }) && muted(sourceIndex(row, ch));
+}
+
+bool Mixer::audible(size_t source, bool anySolo) const
+{
+    const bool mute = muted(source), solo = sources_[source].solo != 0.0;
     const bool muteMaster = muteMaster_ != 0.0, soloMaster = soloMaster_ != 0.0;
     const bool silent =
         (muteMaster && mute && !(solo && soloMaster)) || (soloMaster && anySolo && !solo);
@@ -278,7 +309,7 @@ bool Mixer::audible(Row row, int ch) const
 {
     if (ch < 0 || size_t(ch) >= strips(row).size())
         return false;
-    return row == Row::Output || audible(sources_[sourceIndex(row, ch)], anySolo());
+    return row == Row::Output || audible(sourceIndex(row, ch), anySolo());
 }
 
 bool Mixer::setRoles(const Roles &wanted)
@@ -313,7 +344,7 @@ std::vector<GainWrite> Mixer::gains() const
     writes.reserve(sends_.size() * 2);
     for (size_t s = 0; s < sources_.size(); ++s) {
         const Source &source = sources_[s];
-        const bool on = audible(source, solo);
+        const bool on = audible(s, solo);
         for (size_t p = 0; p < pairs; ++p) {
             const bool isB = hasB && int(p) == roles_.speakerB;
             const bool isMonitor = isB || int(p) == roles_.main;
@@ -345,6 +376,7 @@ void Mixer::adopt(const std::function<int(int src, int dst)> &read)
 {
     resetMix();
     monitor_.dim = monitor_.mono = monitor_.speakerB = monitor_.talkback = 0.0;
+    monitor_.muteGroups = {};
     const size_t pairs = layout_.pairs.size();
     for (size_t s = 0; s < sources_.size(); ++s) {
         for (size_t p = 0; p < pairs; ++p) {
@@ -414,7 +446,7 @@ void Mixer::takeSends(const Mixer &before)
     for (size_t s = 0; s < sources_.size(); ++s) {
         for (size_t from = 0; from < before.sources_.size(); ++from) {
             const Source &source = before.sources_[from];
-            if (source.hw != sources_[s].hw || !before.audible(source, solo))
+            if (source.hw != sources_[s].hw || !before.audible(from, solo))
                 continue;
             for (size_t p = 0; p < pairs; ++p)
                 for (size_t q = 0; q < pairsBefore; ++q)
@@ -459,7 +491,7 @@ void Mixer::fitOutputsTo(const std::vector<int> &card, const Mixer &before)
             };
             const Send &plain = sends_[s * pairs + p], &was = before.sends_[s * pairs + p];
             Send send = plain;
-            if (low && was.level > 0.0 && before.audible(before.sources_[s], solo)
+            if (low && was.level > 0.0 && before.audible(s, solo)
                 && error(was, outLeft, outRight) <= 1) {
                 send = was;
             } else if ((outLeft > 0.0 || card[at] == 0) && (outRight > 0.0 || card[at + 1] == 0)) {

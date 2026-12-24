@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Fader, mute and solo groups: which strips move together.
+// Fader, mute and solo groups. The faders of a group move together, and so do its solo
+// switches. A mute group has a mute of its own; see Mixer::setMuteGroups.
 #pragma once
 
 #include "core/mixer.h"
 
 #include <array>
-#include <compare>
 #include <map>
 #include <set>
 #include <vector>
@@ -13,12 +13,6 @@
 namespace hdsp {
 
 enum class GroupKind { Fader, Mute, Solo };
-
-struct Strip {
-    Row row;
-    int ch;
-    auto operator<=>(const Strip &) const = default;
-};
 
 struct Groups {
     std::array<std::array<std::set<Strip>, kGroups>, 3> members; // by GroupKind, number

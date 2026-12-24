@@ -1,7 +1,7 @@
 ---
 layout: default
 title: The mixer
-description: Control room, snapshots, undo, groups, meters, themes and keys
+description: Control room, snapshots, undo, groups, settings and keys
 ---
 
 # The mixer
@@ -51,8 +51,14 @@ and without asking. Monitors and phones can get much louder.
 
 **Groups:** four each for faders, mutes and solos. Right-click a strip to put it in one;
 outputs can be in fader groups only. Faders in a group move by the same distance, so
-moving one up also makes the others louder. The
-panel switches each group on and off.
+moving one up also makes the others louder. In a solo group, soloing one solos all. The
+panel switches these groups on and off.
+
+**Mute groups** are different: the group's button in the panel mutes all its channels at
+once, and unmutes them again. Each channel keeps its own **M**, which mutes only that
+channel, or its linked pair. So a channel is silent while its own M or one of its groups
+is on, and one that you muted by hand stays muted when the group goes off. A red frame
+around an M says that a group mutes the channel. As with M, a solo is heard all the same.
 
 ## Sample rates
 
@@ -61,7 +67,7 @@ range, the card stays as it is. When the rate changes to a range that has a mix,
 service brings that back, and levels that the window has no controls for there are off
 until you go back.
 
-## Meters and themes
+## Settings
 
 `Ctrl+,` or the button at the top opens the settings.
 
@@ -69,6 +75,7 @@ until you go back.
   Solarized dark and Solarized light.
 - Meters: RMS, peak or both, range, how fast they fall, how long peaks and over lights
   stay, how many full-scale samples make an over, segments, and RMS +3 dB.
+- Faders: whether a double-click sets 0 dB. The `Home` key always does.
 
 Click any meter to clear held peaks and over lights. The Digiface, Multiface and RPM
 do not measure RMS at the outputs; their output meters show the peak in its place,
@@ -86,6 +93,10 @@ and RMS +3 dB leaves them as they are.
 | `T`, held | Talk |
 | `Ctrl+1` to `Ctrl+8` | Recall a snapshot |
 | `Ctrl+Z`, `Ctrl+Shift+Z` | Undo, redo |
-| `Ctrl+,` | Settings; `Esc` closes them |
+| `Home`, on a fader | 0 dB |
+| `Ctrl+,` | Settings |
+| `F1` | Help, with the version and links |
+| `Esc` | Close the settings or the help |
 
-Hold `Shift` for fine moves. Double-click a fader for 0 dB, or a name to rename it.
+Hold `Shift` for fine moves. Double-click a fader for 0 dB, or a name to rename it. In the
+settings you can switch off the double-click on faders.

@@ -189,6 +189,7 @@ T.Control {
         value: root.position
         travel: root.travel
         wheelAdjusts: root.wheelAdjusts
+        doubleClickResets: Look.faderDoubleClick
         onStarted: root.editStarted()
         onMoved: value => root.edited(value)
         onFinished: root.editFinished()

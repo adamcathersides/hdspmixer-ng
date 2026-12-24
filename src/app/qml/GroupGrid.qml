@@ -2,8 +2,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// Switches the groups of faders, mutes and solos on and off. The one the user is at
-// shows its strips.
+// The groups of faders, mutes and solos. A button of the faders or solos says whether
+// they move together, one of the mutes mutes its group. The one the user is at shows its
+// strips.
 PanelSection {
     id: root
 
@@ -24,6 +25,7 @@ PanelSection {
         required property string kind
         required property string kindName
         required property int place // see MixerClient::groupsFilled
+        readonly property bool mutes: kind === "mute"
         readonly property bool filled: Mixer.groupsFilled[place]
         readonly property bool hot: visible && hovered
 
@@ -35,12 +37,14 @@ PanelSection {
         accent: root.accent
         text: index + 1
         on: Mixer.groupSwitches[place]
-        // An empty one is on, too, but a light would say that it does something.
-        readonly property bool dark: Theme.bevel !== null && !filled
-        onColor: dark ? (hovered ? Theme.hovered : Theme.raised) : Theme.groupOn
-        onTextColor: dark ? Theme.dim : Theme.groupInk
-        tip: filled ? (on ? qsTr("Switch this group off") : qsTr("Switch this group on"))
-                    : qsTr("Empty. Right-click a strip to put it in.")
+        // An empty one of the others is on, too, but a light would say that it does something.
+        readonly property bool dark: Theme.bevel !== null && !filled && !mutes
+        readonly property bool idle: mutes && !Mixer.muteMaster
+        onColor: dark ? (hovered ? Theme.hovered : Theme.raised) : idle ? Theme.muteIdle : mutes ? Theme.mute : Theme.groupOn
+        onTextColor: dark ? Theme.dim : idle ? Theme.muteIdleInk : mutes ? Theme.muteInk : Theme.groupInk
+        tip: !filled ? qsTr("Empty. Right-click a strip to put it in.")
+                     : mutes ? (on ? qsTr("Unmute this group. Channels muted by their own M stay muted.") : qsTr("Mute this group"))
+                             : on ? qsTr("Switch this group off") : qsTr("Switch this group on")
         Accessible.name: kindName + " " + (index + 1)
         Accessible.description: filled ? "" : qsTr("Empty")
         onActivated: Mixer.set(path, on ? 0 : 1)

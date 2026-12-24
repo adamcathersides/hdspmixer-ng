@@ -15,6 +15,7 @@ MouseArea {
     // Pixels to go before a drag starts. Less than that, in any direction, is a tap.
     // At 0 every press starts a drag, and a double-click resets.
     property real threshold: 0
+    property bool doubleClickResets: true // else its second press is like any other
     property bool wheelAdjusts: true
     readonly property real shownValue: dragging ? Math.max(0, Math.min(1, wanted)) : value
 
@@ -115,7 +116,7 @@ MouseArea {
     }
     onCanceled: finish()
     onDoubleClicked: {
-        if (threshold > 0 || !pressedBefore.twice)
+        if (threshold > 0 || !doubleClickResets || !pressedBefore.twice)
             return;
         finish(); // so that a shaking hand does not move it off again
         resetRequested();

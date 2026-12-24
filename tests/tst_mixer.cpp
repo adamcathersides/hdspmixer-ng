@@ -118,6 +118,76 @@ class TestMixer : public QObject
     Q_OBJECT
 
 private slots:
+    void muteGroups()
+    {
+        Mixer m = mixer();
+        std::array<std::set<Strip>, kGroups> groups;
+        groups[0] = { { Input, 0 }, { Playback, 3 }, { Output, 1 }, { Input, 500 } };
+        groups[1] = { { Input, 0 }, { Input, 4 } };
+        m.setMuteGroups(groups);
+        const auto silent = [&] {
+            std::string all;
+            for (Row row : { Input, Playback, Output })
+                for (int ch = 0; ch < 26; ++ch)
+                    if (!m.audible(row, ch))
+                        all += (row == Input ? "i" : row == Playback ? "p" : "o") + std::to_string(ch) + " ";
+            return all;
+        };
+        QCOMPARE(silent(), "");
+        // The members keep their own switches.
+        QCOMPARE(m.set({ MuteGroup, {}, 0 }, 1.0).size(), size_t(1));
+        QCOMPARE(silent(), "i0 p3 ");
+        QVERIFY(m.muted(Input, 0) && !m.muted(Input, 4) && !m.muted(Output, 1) && !m.muted(Input, 500));
+        QCOMPARE(value(m, { Mute, Input, 0 }), 0.0);
+        m.set({ Mute, Playback, 3 }, 1.0);
+        m.set({ Mute, Input, 9 }, 1.0);
+        QCOMPARE(silent(), "i0 i9 p3 ");
+        // Those of two groups stay until both are off, those muted by hand after that.
+        m.set({ MuteGroup, {}, 1 }, 1.0);
+        QCOMPARE(silent(), "i0 i4 i9 p3 ");
+        m.set({ MuteGroup, {}, 0 }, 0.0);
+        QCOMPARE(silent(), "i0 i4 i9 p3 ");
+        m.set({ MuteGroup, {}, 1 }, 0.0);
+        QCOMPARE(silent(), "i9 p3 ");
+        // Linked strips are in the groups of both.
+        m.set({ MuteGroup, {}, 1 }, 1.0);
+        m.set({ Link, Input, 4 }, 1.0);
+        QCOMPARE(silent(), "i0 i4 i5 i9 p3 ");
+        // The master switches count as for any mute.
+        m.set({ MuteMaster }, 0.0);
+        QCOMPARE(silent(), "");
+        m.set({ MuteMaster }, 1.0);
+        m.set({ Solo, Input, 0 }, 1.0);
+        QVERIFY(m.audible(Input, 0) && !m.audible(Input, 1));
+    }
+
+    void aMuteGroupSilencesTheCardAndAdoptionEndsIt()
+    {
+        Mixer m = mixer();
+        m.setMuteGroups({ { { { Input, 0 } } } });
+        m.set({ SendLevel, Input, 0, 0 }, 1.0);
+        m.set({ SendLevel, Input, 1, 0 }, 1.0);
+        m.set({ MuteGroup, {}, 0 }, 1.0);
+        const std::vector<GainWrite> gains = m.gains();
+        std::map<std::pair<int, int>, int> card;
+        for (const GainWrite &g : gains) {
+            card[{ g.src, g.dst }] = g.value;
+            QVERIFY(g.src != 0 || g.value == 0);
+        }
+        QVERIFY(std::any_of(gains.begin(), gains.end(), [](const GainWrite &g) { return g.value > 0; }));
+        card[{ 0, 0 }] = 1000; // another mixer has opened it
+        const auto read = [&](int src, int dst) { return card[{ src, dst }]; };
+        for (auto adopt : { &Mixer::adopt, &Mixer::adoptKeepingOutputs, &Mixer::adoptKeepingSwitches }) {
+            Mixer other = m;
+            (other.*adopt)(read);
+            QCOMPARE(value(other, { MuteGroup, {}, 0 }), 0.0);
+            for (const GainWrite &g : other.gains())
+                QCOMPARE(g.value, read(g.src, g.dst));
+            other.set({ MuteGroup, {}, 0 }, 1.0); // it still has its members
+            QVERIFY(!other.audible(Input, 0));
+        }
+    }
+
     void paths()
     {
         QCOMPARE(toPath({ SendLevel, Input, 2, 1 }), "/input/3/send/2/level");
@@ -239,8 +309,7 @@ private slots:
             if (c.id.kind == SendPan)
                 expected = c.id.ch % 2;
             else if (c.id.kind == OutputLevel || c.id.kind == MuteMaster || c.id.kind == SoloMaster
-                     || c.id.kind == TalkbackLevel || c.id.kind == FaderGroup || c.id.kind == MuteGroup
-                     || c.id.kind == SoloGroup)
+                     || c.id.kind == TalkbackLevel || c.id.kind == FaderGroup || c.id.kind == SoloGroup)
                 expected = 1.0;
             else if (c.id.kind == DimLevel)
                 expected = 0.1;
@@ -806,10 +875,11 @@ private slots:
                 QVERIFY(m.set({ kind }, kNan).empty());
             }
             for (Kind kind : { FaderGroup, MuteGroup, SoloGroup }) {
+                const double before = kind == MuteGroup ? 0.0 : 1.0;
                 for (int group = 0; group < 4; ++group) {
-                    QCOMPARE(m.set({ kind, Input, group }, 0.0).size(), size_t(1));
+                    QCOMPARE(m.set({ kind, Input, group }, 1.0 - before).size(), size_t(1));
                     for (int other = 0; other < 4; ++other)
-                        QCOMPARE(value(m, { kind, Input, other }), other > group ? 1.0 : 0.0);
+                        QCOMPARE(value(m, { kind, Input, other }), other > group ? before : 1.0 - before);
                 }
             }
             QVERIFY(m.store({ Dim }, 0.0));
@@ -1040,7 +1110,8 @@ private slots:
         m.set({ SpeakerB }, playingB);
         m.set({ DimLevel }, 0.3);
         m.set({ TalkbackLevel }, 0.6);
-        m.set({ MuteGroup, Input, 2 }, 0.0);
+        m.set({ MuteGroup, Input, 2 }, 1.0);
+        m.set({ SoloGroup, Input, 2 }, 0.0);
         const Matrix card = matrix(m);
 
         m.set({ SpeakerB }, 1.0); // whatever it says itself
@@ -1054,7 +1125,8 @@ private slots:
         QCOMPARE(value(m, { DimLevel }), 0.3);
         QCOMPARE(value(m, { TalkbackLevel }), 0.6);
         QCOMPARE(value(m, { MuteGroup, Input, 2 }), 0.0);
-        QCOMPARE(value(m, { MuteGroup, Input, 1 }), 1.0);
+        QCOMPARE(value(m, { SoloGroup, Input, 2 }), 0.0);
+        QCOMPARE(value(m, { SoloGroup, Input, 1 }), 1.0);
         Roles expected = roles;
         if (playingB)
             expected.speakerB = -1;

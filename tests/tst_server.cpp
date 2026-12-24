@@ -114,7 +114,7 @@ struct TestClient {
     }
     QJsonObject hello()
     {
-        send("{'t':'hello','v':4}");
+        send("{'t':'hello','v':5}");
         return next();
     }
     // Everything the service sent before it answered a message sent now.
@@ -133,7 +133,7 @@ struct TestClient {
     // this client's talkback.
     QList<QJsonObject> beforeState()
     {
-        send("{'t':'hello','v':4}");
+        send("{'t':'hello','v':5}");
         return untilState();
     }
     QList<QJsonObject> untilState()
@@ -341,7 +341,7 @@ private slots:
     void requestsRoundTrip()
     {
         const QList<QByteArray> requests = {
-            "{'t':'hello','v':4}",
+            "{'t':'hello','v':5}",
             "{'g':3,'p':'/input/1/send/2/level','t':'set','v':0.1}",
             "{'ch':1,'g':3,'out':26,'row':'input','t':'cell','v':2}",
             "{'ch':3,'g':3,'row':'output','t':'name','v':'Vox'}",
@@ -562,7 +562,7 @@ private slots:
             QCOMPARE(buildEvent(*event, ack), quoted(json));
         }
         for (const char *bad : { "", "{'t':'changed','c':[['/input/1/mute']]}",
-                                 "{'t':'changed','c':[['/nowhere',1]]}", "{'t':'state','v':4}",
+                                 "{'t':'changed','c':[['/nowhere',1]]}", "{'t':'state','v':5}",
                                  "{'t':'roles','main':1,'speakerB':0,'phones':[0,0,0],'talkInput':0}",
                                  "{'t':'roles','main':-1,'speakerB':0,'phones':[0,0,0,0],'talkInput':0}",
                                  "{'t':'roles','main':1,'speakerB':0,'phones':[0,0,0,'1'],'talkInput':0}",
@@ -654,7 +654,7 @@ private slots:
         const QByteArray json = buildEvent(state);
         QCOMPARE(QJsonDocument::fromJson(json).object(),
                  object("{'ack':0,'card':{'name':'','present':false},'g':0,'layout':{'inputs':[],"
-                        "'outputs':[],'playbacks':[]},'names':{},'t':'state','v':4,"
+                        "'outputs':[],'playbacks':[]},'names':{},'t':'state','v':5,"
                         "'values':{},'warnings':['No card'],"
                         + nothingSet() + "}"));
         const auto event = parseEvent(json);
@@ -714,7 +714,7 @@ private slots:
         TestClient a(rig.path);
         const QJsonObject state = a.hello();
         QCOMPARE(state["t"].toString(), QString("state"));
-        QCOMPARE(state["v"].toInt(), 4);
+        QCOMPARE(state["v"].toInt(), 5);
         QCOMPARE(state["g"].toInt(), 1);
         QCOMPARE(QJsonDocument(state["card"].toObject()).toJson(QJsonDocument::Compact),
                  quoted("{'expansion':{'in':false,'out':false},'name':'Simulated HDSP 9652',"
@@ -781,13 +781,13 @@ private slots:
     {
         Rig rig;
         for (int ch : { 0, 2 })
-            rig.engine.setGroupMember(GroupKind::Mute, 0, Row::Input, ch, true);
+            rig.engine.setGroupMember(GroupKind::Solo, 0, Row::Input, ch, true);
         TestClient a(rig.path), b(rig.path);
         a.hello();
         b.hello();
-        a.send("{'t':'set','p':'/input/1/mute','v':1}");
-        QCOMPARE(a.pending(), { changed("[['/input/3/mute',1]]") });
-        QCOMPARE(b.pending(), { changed("[['/input/1/mute',1],['/input/3/mute',1]]") });
+        a.send("{'t':'set','p':'/input/1/solo','v':1}");
+        QCOMPARE(a.pending(), { changed("[['/input/3/solo',1]]") });
+        QCOMPARE(b.pending(), { changed("[['/input/1/solo',1],['/input/3/solo',1]]") });
     }
 
     void cell()
@@ -1328,7 +1328,7 @@ private slots:
         connect(&rig.engine, &Engine::changed, this, [&] { opened += rig.talks(); });
         {
             DeafClient a(rig.path);
-            a.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk)
+            a.write(jsonFrame("{'t':'hello','v':5}") + jsonFrame(kTalk)
                     + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}"));
         }
         QTRY_COMPARE(rig.value("/input/1/mute"), 1.0);
@@ -1345,7 +1345,7 @@ private slots:
         int reads = 0, readsWhileOpen = 0;
         {
             DeafClient a(rig.path);
-            a.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk));
+            a.write(jsonFrame("{'t':'hello','v':5}") + jsonFrame(kTalk));
             QTRY_VERIFY(rig.micIsOpen());
             connect(&rig.engine, &Engine::groupsChanged, this, [&] {
                 ++reads;
@@ -1374,11 +1374,11 @@ private slots:
         Rig rig;
         rig.setUpTalkback();
         DeafClient a(rig.path);
-        a.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk));
+        a.write(jsonFrame("{'t':'hello','v':5}") + jsonFrame(kTalk));
         QTRY_VERIFY(rig.micIsOpen());
         // The service waits a second for it to read all this and the reason.
         while (rig.newestSocket()->bytesToWrite() == 0) {
-            a.write(jsonFrame("{'t':'hello','v':4}"));
+            a.write(jsonFrame("{'t':'hello','v':5}"));
             QCoreApplication::processEvents();
         }
         a.write(last);
@@ -1436,12 +1436,12 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame(kTalk));
+        deaf.write(jsonFrame("{'t':'hello','v':5}") + jsonFrame(kTalk));
         QTRY_VERIFY(rig.micIsOpen());
         // It asks for states until it is dropped.
         for (int i = 0; i < 5000 && rig.server.findChildren<QLocalSocket *>().size() == 2; ++i) {
             QVERIFY(rig.talks() || rig.newestSocket()->state() != QLocalSocket::ConnectedState);
-            deaf.write(jsonFrame("{'t':'hello','v':4}"));
+            deaf.write(jsonFrame("{'t':'hello','v':5}"));
             QCoreApplication::processEvents();
         }
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
@@ -1634,7 +1634,7 @@ private slots:
     {
         Rig rig;
         TestClient a(rig.path);
-        for (const char byte : jsonFrame("{'t':'hello','v':4}")
+        for (const char byte : jsonFrame("{'t':'hello','v':5}")
                  + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}")) {
             a.socket.write(&byte, 1);
             a.socket.flush();
@@ -1675,11 +1675,11 @@ private slots:
         Rig rig;
         TestClient a(rig.path);
         a.send("{'t':'hello','v':3}"); // a window from before MIDI
-        a.send("{'t':'hello','v':4}"); // too late
+        a.send("{'t':'hello','v':5}"); // too late
         const QJsonObject answer = a.next();
         QCOMPARE(answer["t"].toString(), QString("error"));
-        QCOMPARE(answer["version"].toInt(), 4);
-        QCOMPARE(answer["m"].toString(), QString("This service speaks version 4 of the protocol, not 3."));
+        QCOMPARE(answer["version"].toInt(), 5);
+        QCOMPARE(answer["m"].toString(), QString("This service speaks version 5 of the protocol, not 3."));
         QTRY_VERIFY(!a.connected());
         QVERIFY(a.inbox.isEmpty());
     }
@@ -1843,7 +1843,7 @@ private slots:
         Rig rig;
         {
             DeafClient a(rig.path);
-            a.write(jsonFrame("{'t':'hello','v':4}")
+            a.write(jsonFrame("{'t':'hello','v':5}")
                     + jsonFrame("{'t':'set','p':'/input/1/mute','v':1}"));
         }
         QTRY_COMPARE(rig.value("/input/1/mute"), 1.0);
@@ -1889,7 +1889,7 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':4}") + jsonFrame("{'t':'meters','on':true}"));
+        deaf.write(jsonFrame("{'t':'hello','v':5}") + jsonFrame("{'t':'meters','on':true}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 2);
         QLocalSocket *socket = rig.newestSocket();
         for (int i = 0; i < 100 && socket->bytesToWrite() <= 256 * 1024; ++i) {
@@ -1922,7 +1922,7 @@ private slots:
         TestClient a(rig.path);
         a.hello();
         DeafClient deaf(rig.path);
-        deaf.write(jsonFrame("{'t':'hello','v':4}"));
+        deaf.write(jsonFrame("{'t':'hello','v':5}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 2);
         qint64 most = 0;
         for (int i = 0; i < 2000 && rig.server.findChildren<QLocalSocket *>().size() == 2; ++i) {
@@ -1941,7 +1941,7 @@ private slots:
     {
         Rig rig;
         DeafClient flood(rig.path); // the first to connect is served first
-        flood.write(jsonFrame("{'t':'hello','v':4}"));
+        flood.write(jsonFrame("{'t':'hello','v':5}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
         TestClient b(rig.path);
         b.hello();
@@ -1966,7 +1966,7 @@ private slots:
     {
         Rig rig;
         DeafClient flood(rig.path);
-        flood.write(jsonFrame("{'t':'hello','v':4}"));
+        flood.write(jsonFrame("{'t':'hello','v':5}"));
         QTRY_COMPARE(rig.server.findChildren<QLocalSocket *>().size(), 1);
         TestClient b(rig.path);
         b.hello();
@@ -1998,7 +1998,7 @@ private slots:
         Rig rig;
         for (int i = 0; i < 20; ++i) {
             DeafClient flood(rig.path);
-            QByteArray data = jsonFrame("{'t':'hello','v':4}");
+            QByteArray data = jsonFrame("{'t':'hello','v':5}");
             for (int n = 0; n < 2000; ++n)
                 data += jsonFrame("{'t':'set','p':'/input/1/mute','v':1.5}"); // each is corrected
             flood.write(data);
@@ -2070,7 +2070,7 @@ private slots:
         without["osc"] = osc;
         QCOMPARE(without,
                  QJsonDocument::fromJson(
-                     quoted("{'t':'state','v':4,'g':0,'ack':0,'card':{'present':false,'name':''},"
+                     quoted("{'t':'state','v':5,'g':0,'ack':0,'card':{'present':false,'name':''},"
                             "'layout':{'inputs':[],'playbacks':[],'outputs':[]},'names':{},"
                             "'values':{},'warnings':['No card']," + nothingSet() + "}"))
                      .object());

@@ -36,6 +36,7 @@ Column {
             holdingColor: root.accent
             on: LoginStart.on
             text: qsTr("Start at login")
+            tip: qsTr("After a reboot the card is silent until the mixer service runs")
             Accessible.name: text
             onActivated: LoginStart.on = !on
         }

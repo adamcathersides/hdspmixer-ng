@@ -32,6 +32,7 @@ Item {
         }
         function cleanup() {
             Look.theme = "dark";
+            Look.faderDoubleClick = true;
             Look.resetMeters();
             Rig.stop();
             tryCompare(Mixer, "connected", false);
@@ -356,6 +357,36 @@ Item {
                 keyClick(Qt.Key_Space);
                 compare(Look[name], false);
             }
+        }
+
+        function test_faderDoubleClick() {
+            open();
+            const button = reveal("faderDoubleClick"), fader = findChild(strip(0, 0), "fader");
+            verify(button.on && child("hint").text.includes("0 dB"));
+            mouseClick(button);
+            compare(Look.faderDoubleClick, false);
+            verify(!button.on && !child("hint").text.includes("0 dB"));
+            const before = fader.position;
+            mouseDoubleClickSequence(fader);
+            compare(fader.position, before);
+            wait(Application.styleHints.mouseDoubleClickInterval + 50);
+            Look.resetMeters(); // is none of theirs
+            compare(Look.faderDoubleClick, false);
+            mouseClick(button);
+            mouseDoubleClickSequence(fader);
+            tryVerify(() => Math.abs(fader.position - fader.defaultPosition) < 1e-3);
+        }
+
+        function withoutTip(item) {
+            if (!item.visible)
+                return [];
+            const own = item instanceof ToggleButton && item.tip === "" ? [item.objectName || item.text] : [];
+            return Array.from(item.children).reduce((all, c) => all.concat(withoutTip(c)), own);
+        }
+        function test_everySettingHasATip() {
+            open();
+            compare(withoutTip(page()).join(), "closeSettings");
+            verify(child("overSamples").tip !== "");
         }
 
         function test_overSamples() {
