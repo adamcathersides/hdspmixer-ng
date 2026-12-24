@@ -1,0 +1,91 @@
+---
+layout: default
+title: The mixer
+description: Control room, snapshots, undo, groups, meters, themes and keys
+---
+
+# The mixer
+
+## The control room
+
+The panel at the right holds the monitor controls, snapshots and groups. `C` or its
+header folds it. In a narrow window it starts folded.
+
+First say what is what: right-click an output, choose **Use as**, and pick Main (your
+monitors), Speaker B (a second pair) or Phones 1 to 4. For talkback, right-click an input
+and choose **Use as talkback mic**. Small badges show the roles.
+
+- **Dim** turns Main down, by 20 dB unless you set another amount.
+- **Mono** plays both sides of Main in mono.
+- **Speaker B** moves the Main mix to the second pair and silences Main.
+- **Talk** is on only while you hold it. It puts the talk mic on the phones, even if
+  the mic is muted there, and dims Main. It ends when you let go or leave the window.
+  You set its level in the panel. With no output chosen as phones, it only dims Main.
+
+**Speaker B takes over its outputs:** they play the Main mix while it is switched on,
+and are otherwise silent. Their own mix is not heard. When you choose the pair, its
+output level is set to Main's; after that you set it separately. (If you choose
+Speaker B before Main, a level lower than Main's stays.) Dim and mono act on whichever
+of the two pairs is playing.
+
+Dim, mono and Speaker B come back after a restart; Talk never does. Without a Main
+output, these controls do nothing.
+
+## Snapshots, undo and groups
+
+**Snapshots** keep eight mixes: levels, pans, mutes, solos, links and output levels,
+but not names, roles, groups, dim, mono or Speaker B. Click an empty slot to store, a filled one to
+recall. Right-click to store, recall, rename or clear. Storing over a snapshot, or
+clearing it, asks first. The one in use says "edited" once you change the mix.
+
+A snapshot belongs to a **sample rate range**: up to 48 kHz, up to 96 kHz, or above. A
+slot that you filled at 48 kHz is empty at 96 kHz until you store there, too. Clearing
+a slot empties it for all ranges.
+
+**Undo** and **Redo** step through changes to the mix, recalled snapshots included.
+The history is gone after a restart of the service or a change of range, and when a
+change of roles changes output levels.
+
+**Mind your ears:** recalling a snapshot, undo and redo set output levels too, at once
+and without asking. Monitors and phones can get much louder.
+
+**Groups:** four each for faders, mutes and solos. Right-click a strip to put it in one;
+outputs can be in fader groups only. Faders in a group move by the same distance, so
+moving one up also makes the others louder. The
+panel switches each group on and off.
+
+## Sample rates
+
+Each range (up to 48 kHz, up to 96 kHz, above) has its own mix. The first time at a
+range, the card stays as it is. When the rate changes to a range that has a mix, the
+service brings that back, and levels that the window has no controls for there are off
+until you go back.
+
+## Meters and themes
+
+`Ctrl+,` or the button at the top opens the settings.
+
+- Themes: dark, light, high contrast, classic (after the original `hdspmixer`),
+  Solarized dark and Solarized light.
+- Meters: RMS, peak or both, range, how fast they fall, how long peaks and over lights
+  stay, how many full-scale samples make an over, segments, and RMS +3 dB.
+
+Click any meter to clear held peaks and over lights. The Digiface, Multiface and RPM
+do not measure RMS at the outputs; their output meters show the peak in its place,
+and RMS +3 dB leaves them as they are.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| `X` | Switch between mixer and matrix |
+| `M` | Mixer view |
+| `1` `2` `3` | Fold a row, in the mixer view |
+| `C` | Fold the control room panel |
+| `D` `O` `B` | Dim, mono, Speaker B |
+| `T`, held | Talk |
+| `Ctrl+1` to `Ctrl+8` | Recall a snapshot |
+| `Ctrl+Z`, `Ctrl+Shift+Z` | Undo, redo |
+| `Ctrl+,` | Settings; `Esc` closes them |
+
+Hold `Shift` for fine moves. Double-click a fader for 0 dB, or a name to rename it.

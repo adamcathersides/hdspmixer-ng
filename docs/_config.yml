@@ -1,0 +1,4 @@
+# The site at https://adamcathersides.github.io/hdspmixer-ng/, made by GitHub Pages.
+title: hdspmixer-ng
+description: A mixer for RME HDSP and HDSPe sound cards on Linux
+exclude: [superpowers]
