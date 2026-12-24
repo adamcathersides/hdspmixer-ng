@@ -405,6 +405,62 @@ private slots:
         QVERIFY(!rig.is(kTalk) && rig.is(kMute));
     }
 
+    // The switch cannot follow while the layout lacks it, but does once it is back.
+    void letGoAtAnotherRate_data()
+    {
+        QTest::addColumn<QString>("what");
+        for (const char *what : { "note", "cc", "still held", "pressed again", "other button", "removed", "unplugged" })
+            QTest::newRow(what) << QString(what);
+    }
+    void letGoAtAnotherRate()
+    {
+        QFETCH(QString, what);
+        Rig rig;
+        const ParamId last{ Kind::Mute, Row::Input, 4 }; // not at 96 kHz
+        const MappingOptions held{ .button = ButtonMode::Follow };
+        const bool isCc = what == "cc";
+        const int id = rig.map(isCc ? SourceType::Cc : SourceType::Note, 1, last, held);
+        rig.map(SourceType::Note, 2, last, held);
+        const MidiMessage down = isCc ? cc(1, 127) : noteOn(1), up = isCc ? cc(1, 0) : noteOff(1);
+        rig.send(down);
+        if (what == "other button")
+            rig.send(noteOn(2));
+        QVERIFY(rig.is(last));
+
+        rig.card.setSpeed(Speed::Double);
+        rig.settle();
+        QVERIFY(!controlFor(rig.engine->mixer().layout(), rig.saved.mappings[0].target));
+        if (what != "still held")
+            rig.send(up);
+        if (what == "pressed again")
+            rig.send(down);
+        if (what == "removed")
+            QVERIFY(rig.midi->remove(id));
+        if (what == "unplugged")
+            rig.ports.unplug(rig.box);
+        rig.card.setSpeed(Speed::Single);
+        rig.settle();
+
+        if (what == "still held" || what == "pressed again") {
+            QVERIFY(rig.is(last));
+            rig.send(up);
+        } else if (what == "other button") {
+            QVERIFY(rig.is(last));
+            rig.send(noteOff(2));
+        } else if (what == "removed") {
+            QVERIFY(rig.is(last)); // nothing has a say in it any more
+            return;
+        }
+        QVERIFY(!rig.is(last));
+        if (what == "unplugged")
+            return;
+        // Nothing is left of it that would keep another button from working.
+        rig.send(noteOn(2));
+        QVERIFY(rig.is(last));
+        rig.send(noteOff(2));
+        QVERIFY(!rig.is(last));
+    }
+
     // --- Feedback
 
     // Everything that was sent to the box comes back at once.

@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -102,6 +103,11 @@ private:
     void press(Source &, int port, Hearing);
     void perform(const Action &);
     void release(const Source &);
+    // The same for those switches of a button that the present layout lacks
+    void hearWithoutControl(const MidiSource &, bool down, int port, Hearing);
+    void switchOffLetGo(); // those of letGo_ that the layout has again
+    bool isBound(int mapping) const;
+    void forgetHold(int mapping);
     void setAll(const std::vector<std::pair<ParamId, double>> &); // as one step for undo
     bool isHeldOn(const Target &) const;
     void endTalk(); // of all buttons
@@ -128,6 +134,8 @@ private:
     std::map<int, Port> known_;
     std::map<int, int> talking_; // the port of each mapping that holds talkback
     std::map<int, int> holding_; // and of each that holds another switch on
+    // Mappings that held a switch on, and were let go while the layout lacked it
+    std::set<int> letGo_;
     std::unique_ptr<Learning> learning_;
     QTimer learnTimer_, lowerTimer_;
     qint64 lastEdit_ = 0;
