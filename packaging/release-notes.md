@@ -17,4 +17,4 @@ Packages are for x86-64. Download the one for your system, then:
     sudo dnf install ./hdspmixer-ng-*.rpm              # Fedora 45
     sudo pacman -U hdspmixer-ng-*.pkg.tar.zst          # Arch
 
-Start **HDSP Mixer NG** from the menu, or `hdspmixer-ng --sim` to look around without touching a card.
+Start **HDSPMixer-NG** from the menu, or `hdspmixer-ng --sim` to look around without touching a card.

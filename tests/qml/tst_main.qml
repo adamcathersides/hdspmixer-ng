@@ -447,7 +447,7 @@ Item {
             verify(mixer().visible && !matrix().visible);
             keyClick("x");
             verify(!mixer().visible && matrix().visible && matrix().cells.activeFocus);
-            compare(child("title").text, "Every source, every output");
+            compare(child("title").text, "Routing Matrix");
             verify(child("showMatrix").on && !child("showMixer").on);
             compare(Mixer.metersWanted, false);
             keyClick("x");

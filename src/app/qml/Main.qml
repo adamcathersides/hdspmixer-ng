@@ -188,7 +188,7 @@ Window {
                         elide: Text.ElideRight
                         font.pixelSize: 19
                         font.weight: Font.DemiBold
-                        text: root.matrixShown ? qsTr("Every source, every output") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
+                        text: root.matrixShown ? qsTr("Routing Matrix") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
 
                         Box {
                             x: 8 - title.x - header.x

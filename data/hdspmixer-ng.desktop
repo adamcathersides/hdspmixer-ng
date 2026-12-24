@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 [Desktop Entry]
 Type=Application
-Name=HDSP Mixer NG
+Name=HDSPMixer-NG
 GenericName=Sound Card Mixer
 Comment=Mixer for RME HDSP sound cards
 Exec=hdspmixer-ng
