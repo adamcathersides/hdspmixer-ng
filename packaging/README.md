@@ -18,9 +18,9 @@ Debian 12 (6.4) and before.
     sudo apt install ./hdspmixer-ng_*.deb              # Ubuntu, Debian
     sudo pacman -U hdspmixer-ng-*.pkg.tar.zst          # Arch
 
-The package installs the systemd user unit, but neither enables it nor asks about it:
-that is a question for each user, which a later version of the window will ask.
-The window starts the service when needed. To have it at every login:
+The package installs the systemd user unit, but does not enable it: that is up to each
+user, and the window asks once. The window starts the service when needed. To have it
+at every login without the window:
 `systemctl --user enable --now hdspmixerd`. Undo that before removing the package:
 `systemctl --user disable --now hdspmixerd`.
 
@@ -57,6 +57,14 @@ commit, and push a tag with the same number, such as `v0.2.0`. The workflow
 
 Versions 0.x become pre-releases. The release begins with `release-notes.md`: bring that
 up to date first.
+
+The pictures in `docs/images/` come from a simulated card. To take one again, if the
+window has changed:
+
+    build/screenshot --size 1600x960 --link --roles --snapshots --still docs/images/mixer.png
+
+`matrix.png` has `--matrix` in place of `--snapshots`, `midi-settings.png` has
+`--settings --midi none`, and `light.png` has `--look theme=light` in addition.
 
 For a new release of Fedora, Ubuntu or Debian, change the image in `build.sh` and
 the table above.

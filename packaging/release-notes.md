@@ -1,10 +1,20 @@
-A test release: please keep your monitors low when you first try it.
+The first release of hdspmixer-ng, a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the README.
 
-- **Tried on one card only**, an HDSP 9652. All others are untested; see the table in the README.
+**This is a test release: please keep your monitors low when you first try it.**
+
+- **Tried on one card only**, an HDSP 9652 at 48 kHz. All others are untested; see the table in the README.
+- **Not tested on a card yet:** other sample rates, sleep and resume, and most of the control room, snapshots, groups and undo. They are tested with a simulated card.
 - **MIDI is experimental.** It has been tried with one controller.
 - **OSC is experimental.** It has not been tried with a real app yet. It has no password, so use it only on a network that you trust.
-- **Not tested on a card yet:** sleep and resume, and other sample rates than 48 kHz.
 - **Close the old `hdspmixer` first.** The two overwrite each other's levels.
-- After a reboot the card is silent until the service runs. The window asks once whether to start it at login.
+- **After a reboot the card is silent until the service runs.** The window asks once whether to start it at login. That has not been tried on a real card yet.
 
-Packages are for x86-64: `.deb` for Debian 13 and Ubuntu 26.04, `.rpm` for Fedora, and one for Arch.
+## Install
+
+Packages are for x86-64. Download the one for your system, then:
+
+    sudo apt install ./hdspmixer-ng_*.deb              # Debian 13, Ubuntu 26.04
+    sudo dnf install ./hdspmixer-ng-*.rpm              # Fedora 45
+    sudo pacman -U hdspmixer-ng-*.pkg.tar.zst          # Arch
+
+Start **HDSP Mixer NG** from the menu, or `hdspmixer-ng --sim` to look around without touching a card.

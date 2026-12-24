@@ -5,6 +5,8 @@ from alsa-tools with a modern window: mixer and matrix views, your own channel n
 a control room, undo, snapshots, groups, themes, adjustable meters, and remote control
 over MIDI and OSC.
 
+![The mixer: inputs, playbacks and outputs, with the control room at the right](docs/images/mixer.png)
+
 A small service, `hdspmixerd`, looks after the card in the background. The mix stays,
 and is saved, with the window closed. This project is not affiliated with RME.
 
@@ -31,6 +33,22 @@ controller.
 
 Still to come: layout presets, hidden channels, saving and loading files, several cards,
 loopback and clock status.
+
+## Pictures
+
+All are of the simulated card (`hdspmixer-ng --sim` shows one like it).
+
+The matrix, with every source and every output:
+
+![The matrix view](docs/images/matrix.png)
+
+The settings, with some MIDI mappings:
+
+![The settings page beside the mixer](docs/images/midi-settings.png)
+
+The light theme, one of six:
+
+![The mixer in the light theme](docs/images/light.png)
 
 ## Install
 
@@ -140,6 +158,8 @@ what was learned; there you can change or remove it.
   level does not jump. You can choose **Jump** for a knob instead; that may be loud.
 - **Buttons** switch at each press, or are on while held. Talk is always on only while held.
 - **Send values back** is for lights, rings and motor faders that show what the mixer does.
+  Some devices return what they are sent. With those, a move to the value that was just
+  sent can be ignored for half a second. If that is a nuisance, switch this off.
 
 `hdspmixerd --midi off` starts the service without MIDI.
 
