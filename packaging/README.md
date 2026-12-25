@@ -55,7 +55,8 @@ commit, and push a tag with the same number, such as `v0.2.0`. The workflow
 `packages.yml` builds all targets, and makes a GitHub release of them with
 `SHA256SUMS` if all succeed. A tag that is not the version fails.
 
-Versions 0.x become pre-releases. The release begins with `release-notes.md`: bring that
+The release is marked as the latest. Each package is there twice, once without the version
+in its name, for the links in `README.md` and `docs/install.md`. The release begins with `release-notes.md`: bring that
 up to date first.
 
 The pictures in `docs/images/` come from a simulated card. To take one again, if the
