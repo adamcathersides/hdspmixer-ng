@@ -16,7 +16,7 @@ over MIDI and OSC.
 A small service, `hdspmixerd`, looks after the card in the background. The mix stays,
 and is saved, with the window closed. This project is not affiliated with RME.
 
-[Install it](install.md), or see [which cards are supported](cards.md).
+[Download and install the latest version](install.md), or see [which cards are supported](cards.md).
 
 **This is a test release: keep your monitors low when you first try it.**
 

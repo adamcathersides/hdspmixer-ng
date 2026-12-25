@@ -8,14 +8,32 @@ description: Packages, first start, start at login, and building from source
 
 ## Packages
 
-From version 0.1.0 on, packages for x86-64 are on the
-[releases page](https://github.com/adamcathersides/hdspmixer-ng/releases): `.deb` for
-Debian 13 and Ubuntu 26.04, `.rpm` for Fedora, and one for Arch. Or
-[build from source](#build-from-source).
+These links always give the latest version, for x86-64:
 
-    sudo apt install ./hdspmixer-ng_*.deb              # Debian 13, Ubuntu 26.04
-    sudo dnf install ./hdspmixer-ng-*.rpm              # Fedora 45
-    sudo pacman -U hdspmixer-ng-*.pkg.tar.zst          # Arch
+| System | Package |
+|---|---|
+| Debian 13, Ubuntu 26.04 | [hdspmixer-ng_amd64.deb](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb) |
+| Fedora 45 | [hdspmixer-ng.x86_64.rpm](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm) |
+| Arch | [hdspmixer-ng-x86_64.pkg.tar.zst](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst) |
+
+Or download and install it in a terminal. On Debian and Ubuntu:
+
+    wget -O hdspmixer-ng_amd64.deb https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb
+    sudo apt install ./hdspmixer-ng_amd64.deb
+
+On Fedora:
+
+    wget -O hdspmixer-ng.x86_64.rpm https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm
+    sudo dnf install ./hdspmixer-ng.x86_64.rpm
+
+On Arch:
+
+    wget -O hdspmixer-ng-x86_64.pkg.tar.zst https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst
+    sudo pacman -U hdspmixer-ng-x86_64.pkg.tar.zst
+
+Older versions, and what is new, are on the
+[releases page](https://github.com/adamcathersides/hdspmixer-ng/releases). Or
+[build from source](#build-from-source).
 
 Ubuntu 24.04 is too old: it has Qt 6.4, and 6.6 is needed.
 

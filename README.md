@@ -7,7 +7,19 @@ themes, and remote control over MIDI and OSC.
 **[Documentation](https://adamcathersides.github.io/hdspmixer-ng/)** ·
 **[Install](https://adamcathersides.github.io/hdspmixer-ng/install.html)** ·
 **[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/cards.html)** ·
-[Releases](https://github.com/adamcathersides/hdspmixer-ng/releases)
+[All releases](https://github.com/adamcathersides/hdspmixer-ng/releases)
+
+## Download the latest version
+
+[![Latest release](https://img.shields.io/github/v/release/adamcathersides/hdspmixer-ng?label=latest)](https://github.com/adamcathersides/hdspmixer-ng/releases/latest)
+
+| System | Package (x86-64) |
+|---|---|
+| Debian 13, Ubuntu 26.04 | [hdspmixer-ng_amd64.deb](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb) |
+| Fedora 45 | [hdspmixer-ng.x86_64.rpm](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm) |
+| Arch | [hdspmixer-ng-x86_64.pkg.tar.zst](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst) |
+
+Then follow the [install instructions](https://adamcathersides.github.io/hdspmixer-ng/install.html).
 
 ![The mixer: inputs, playbacks and outputs, with the control room at the right](docs/images/mixer.png)
 
