@@ -425,7 +425,7 @@ StripScene {
             mouseClick(control(1, 2, "outputs"));
             tryCompare(menu, "opened", true);
             compare(menu.count, 32);
-            verify(menu.contentItem.contentHeight > menu.contentItem.height);
+            tryVerify(() => menu.contentItem.contentHeight > menu.contentItem.height); // Qt 6.8 lays it out a little later
             const top = menu.contentItem.mapToItem(scene, 0, 0).y;
             verify(top >= 0 && top + menu.contentItem.height <= scene.height);
             for (let i = menu.currentIndex; i < 31; ++i)
