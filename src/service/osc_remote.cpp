@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 namespace hdsp {
@@ -94,13 +95,8 @@ void OscRemote::setDevices(const std::vector<OscDevice> &devices, bool anyDevice
         if (device.feedbackPort == 0 || known)
             continue;
         // It goes before those that only happen to be here.
-        if (peers_.size() == kMaxPeers) {
-            const auto guest = std::find_if(peers_.begin(), peers_.end(),
-                                            [](const Peer &peer) { return !peer.out->isDevice(); });
-            if (guest == peers_.end())
-                break;
-            remove(size_t(guest - peers_.begin()));
-        }
+        if (!makeRoom())
+            break;
         add(std::make_unique<OscPeer>(controls_, send_, OscPeer::Type::Device, device.address, device.feedbackPort), now);
     }
     if (std::erase_if(strangers_, [&](const QHostAddress &stranger) { return isAllowed(stranger); }) > 0)
@@ -118,9 +114,26 @@ void OscRemote::addStranger(const QHostAddress &address)
     emit strangersChanged();
 }
 
+// Some programs send each command from a new port, so whoever comes last is let in. Those
+// that hold talkback or want to be told something go last, devices never.
+bool OscRemote::makeRoom()
+{
+    if (peers_.size() < kMaxPeers)
+        return true;
+    const auto rank = [&](const Peer &peer) {
+        return std::tuple(peer.out->isDevice(), engine_.holdsTalk(peer.origin), peer.out->subscribes(), peer.heardMs);
+    };
+    const auto first = std::min_element(peers_.begin(), peers_.end(),
+                                        [&](const Peer &a, const Peer &b) { return rank(a) < rank(b); });
+    if (first->out->isDevice())
+        return false;
+    remove(size_t(first - peers_.begin()));
+    return true;
+}
+
 OscRemote::Peer *OscRemote::add(std::unique_ptr<OscPeer> out, qint64 nowMs)
 {
-    if (peers_.size() == kMaxPeers)
+    if (!makeRoom())
         return nullptr;
     int number = 0; // the first that is free
     while (std::any_of(peers_.begin(), peers_.end(),
@@ -383,13 +396,18 @@ void OscRemote::talk(Peer &peer, int control, bool on, qint64 nowMs)
         peer.out->returned(control, 1.0f);
         return;
     }
+    const bool echo = peer.out->wasSent(control, on, nowMs);
     peer.out->got(control, on, nowMs);
     if (on && (roles_.main < 0 || roles_.talkInput < 0))
         error(peer, "Talkback needs an output pair that is Main, and a talk input.", "/talkback/on");
     else if (on)
         engine_.holdTalk(peer.origin);
-    else
+    else if (engine_.holdsTalk(peer.origin))
         letGo(peer.origin);
+    else if (!echo) // "on" may have come from another port of the same device
+        for (const Peer &other : peers_)
+            if (other.out->address() == peer.out->address())
+                letGo(other.origin);
 }
 
 void OscRemote::move(Peer &peer, int control, OscForm form, float given, double value, qint64 nowMs)

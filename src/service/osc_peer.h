@@ -67,6 +67,7 @@ public:
     // The values go out, also if it had subscribed to them before.
     Subscribed subscribe(const std::string &pattern, qint64 nowMs);
     void unsubscribe();
+    bool subscribes() const { return !subscriptions_.empty(); }
     // The layout has changed: everything is unknown and goes out again.
     void restart();
     // Only the roles have.
