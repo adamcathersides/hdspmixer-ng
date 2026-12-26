@@ -9,7 +9,7 @@
 namespace hdsp {
 namespace {
 
-constexpr int kWaitingMs = 50;
+constexpr int kWaitingMs = 16; // about once for each picture on the screen, as a fader moves
 
 } // namespace
 
@@ -28,6 +28,7 @@ MidiClients::MidiClients(Engine &engine, MidiMappings &mappings, Send send, Broa
     });
     waitingTimer_.setSingleShot(true);
     waitingTimer_.setInterval(kWaitingMs);
+    waitingTimer_.setTimerType(Qt::PreciseTimer);
     connect(&waitingTimer_, &QTimer::timeout, this, &MidiClients::sendWaiting);
 }
 
