@@ -7,6 +7,7 @@
 #include "core/param.h"
 
 #include <QAbstractListModel>
+#include <QList>
 #include <QString>
 
 #include <array>
@@ -41,6 +42,10 @@ public:
         FaderGroupsRole,         // "faderGroups"
         MuteGroupsRole,          // "muteGroups"
         SoloGroupsRole,          // "soloGroups"
+        // "routedTo": while the send to the selected pair is off, the other output
+        // pairs that the strip has a send to. Without Speaker B's own, which nobody hears.
+        RoutedToRole,
+        LastRole = RoutedToRole,
     };
     Q_ENUM(Role)
 
@@ -79,6 +84,7 @@ private:
         bool muted = false, soloed = false, linked = false, audible = true;
         QString usedAs;
         std::array<int, 3> groups{}; // by GroupKind, a bit for each
+        QList<int> routedTo;
     };
     using Roles = quint32; // a bit for each, from NameRole
 

@@ -56,13 +56,14 @@ void StripData::report(int role)
     case StripModel::FaderGroupsRole: emit faderGroupsChanged(); break;
     case StripModel::MuteGroupsRole: emit muteGroupsChanged(); break;
     case StripModel::SoloGroupsRole: emit soloGroupsChanged(); break;
+    case StripModel::RoutedToRole: emit routedToChanged(); break;
     }
 }
 
 void StripData::reportAll()
 {
     emit identityChanged();
-    for (int role = StripModel::NameRole; role <= StripModel::SoloGroupsRole; ++role)
+    for (int role = StripModel::NameRole; role <= StripModel::LastRole; ++role)
         report(role);
 }
 

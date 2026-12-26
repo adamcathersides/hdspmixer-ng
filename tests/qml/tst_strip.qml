@@ -290,6 +290,58 @@ StripScene {
             compare(Mixer.meters.anyOver, false);
         }
 
+        // A strip that is off in this mix but plays in others says where.
+        function route(pairs) {
+            Mixer.selectedPair = 5;
+            Mixer.set("/playback/3/link", 1);
+            for (let pair = 1; pair <= 13; ++pair)
+                Mixer.set("/playback/3/send/" + pair + "/level", pairs.includes(pair - 1) ? 1 : 0);
+        }
+        function test_routeMark() {
+            route([]);
+            const mark = control(1, 2, "routeMark"), fader = control(1, 2, "fader");
+            verify(!mark.visible);
+            route([0]);
+            verify(mark.visible);
+            compare(mark.text, "\u2192 " + Mixer.pairNames[0]);
+            const at = mark.mapToItem(fader, 0, 0);
+            verify(at.x >= 0 && at.x + mark.width <= fader.width && at.y >= 0);
+            route([0, 2, 3]);
+            compare(mark.text, "\u2192 3 outputs");
+            for (const pair of [0, 2, 3])
+                verify(mark.tip.includes(Mixer.pairNames[pair]));
+            route([0, 5]); // this mix has it
+            verify(!mark.visible);
+            verify(!control(2, 2, "routeMark").visible);
+        }
+        // The second click must not land on the fader, which it would set to 0 dB.
+        function test_routeMarkClicked_data() {
+            return [{ tag: "once", twice: false }, { tag: "twice", twice: true }];
+        }
+        function test_routeMarkClicked(data) {
+            route([1]);
+            Mixer.set("/playback/3/send/2/level", 0.25);
+            const mark = control(1, 2, "routeMark"), before = levels();
+            if (data.twice)
+                mouseDoubleClickSequence(mark);
+            else
+                mouseClick(mark);
+            compare(Mixer.selectedPair, 1);
+            compare(strip(1, 2).strip.level, 0.25);
+            compare(mark.shown, false);
+            compare(levels(), before);
+            tryVerify(() => !mark.visible); // the fader is free again
+        }
+        function test_routeMarkOnANarrowStrip() {
+            mixer.width = 900;
+            route([0]);
+            Mixer.set("/playback/3/link", 0);
+            const mark = control(1, 2, "routeMark");
+            verify(mark.visible);
+            compare(mark.text, "\u2192");
+            verify(mark.tip.includes(Mixer.pairNames[0]));
+        }
+
         // A double-click by a shaking hand is still exactly 0 dB.
         function test_reset() {
             const fader = control(2, 0, "fader");

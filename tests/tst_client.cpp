@@ -242,7 +242,7 @@ private slots:
         QCOMPARE(role(client.outputs(), 0, StripModel::PosRole).toDouble(), 1.0);
         QCOMPARE(role(client.outputs(), 0, StripModel::AudibleRole).toBool(), true);
         QCOMPARE(in->roleNames().value(StripModel::OriginalNameRole), QByteArray("originalName"));
-        QCOMPARE(in->roleNames().size(), 17);
+        QCOMPARE(in->roleNames().size(), 18);
         QVERIFY(!role(in, 26, StripModel::NameRole).isValid());
     }
 
@@ -1739,6 +1739,50 @@ private slots:
         QVERIFY(edits()[0] > pan);
     }
 
+    void routedElsewhere()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        const auto routed = [&](StripModel *model, int ch) {
+            return role(model, ch, StripModel::RoutedToRole).value<QList<int>>();
+        };
+        client.setSelectedPair(5);
+        for (int pair = 1; pair <= 13; ++pair)
+            client.set(QStringLiteral("/playback/3/send/%1/level").arg(pair), 0);
+        QCOMPARE(routed(client.playbacks(), 2), QList<int>());
+        QSignalSpy changed(client.playbacks(), &StripModel::dataChanged);
+        client.set("/playback/3/send/1/level", 1);
+        QCOMPARE(routed(client.playbacks(), 2), QList<int>{ 0 });
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed[0][0].toModelIndex().row(), 2);
+        QCOMPARE(changed[0][2].value<QList<int>>(), QList<int>{ StripModel::RoutedToRole });
+        client.set("/playback/3/send/1/level", 0.5); // still the same outputs
+        QCOMPARE(changed.count(), 1);
+        client.set("/playback/3/send/3/level", 0.5);
+        QCOMPARE(routed(client.playbacks(), 2), QList<int>({ 0, 2 }));
+
+        // Not while this mix has it too, however low
+        client.set("/playback/3/send/6/level", 0.01);
+        QCOMPARE(routed(client.playbacks(), 2), QList<int>());
+        client.set("/playback/3/send/6/level", 0);
+        QCOMPARE(routed(client.playbacks(), 2), QList<int>({ 0, 2 }));
+        client.setSelectedPair(0);
+        QCOMPARE(routed(client.playbacks(), 2), QList<int>());
+        client.setSelectedPair(5);
+
+        // Speaker B plays Main's sends, not its own.
+        client.setRole(2, "speakerB");
+        client.setRole(4, "main");
+        QTRY_COMPARE(routed(client.playbacks(), 2), QList<int>{ 0 });
+        client.setRole(4, "none");
+        QTRY_COMPARE(routed(client.playbacks(), 2), QList<int>({ 0, 2 }));
+
+        for (int ch = 0; ch < client.outputs()->rowCount(); ++ch)
+            QCOMPARE(routed(client.outputs(), ch), QList<int>());
+        QCOMPARE(client.inputs()->roleNames().value(StripModel::RoutedToRole), QByteArray("routedTo"));
+    }
+
     void groupMembers()
     {
         Rig rig;
@@ -2266,7 +2310,7 @@ private slots:
         QCOMPARE(inputs[0][1].toModelIndex().row(), 25);
         QCOMPARE(inputs[0][2].value<QList<int>>(),
                  QList<int>({ StripModel::LevelRole, StripModel::PosRole, StripModel::DbRole,
-                              StripModel::PanRole }));
+                              StripModel::PanRole, StripModel::RoutedToRole }));
         QCOMPARE(playbacks.count(), 1);
         QCOMPARE(outputs.count(), 0); // they do not depend on it
         QCOMPARE(level(client, 25), 0.5);
