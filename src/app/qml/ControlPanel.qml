@@ -10,6 +10,8 @@ Item {
 
     property bool expanded: true
     property color accent: Theme.ink
+    required property MixerView mixer
+    property bool mixerShown: true // and not the matrix
     property alias scrollY: scroll.y
     signal recalling // a snapshot, right after this
     readonly property alias maxScroll: scroll.maxY
@@ -156,6 +158,13 @@ Item {
                 }
             }
             GroupGrid { accent: root.accent }
+            ViewButtons {
+                objectName: "view"
+                visible: Look.viewButtons
+                enabled: root.mixerShown
+                accent: root.accent
+                mixer: root.mixer
+            }
         }
     }
     ScrollHandle {

@@ -110,6 +110,9 @@ until you go back.
   the number of full-scale samples that make an over, segments, and RMS +3 dB.
 - Faders: whether a double-click sets 0 dB (the `Home` key always does), and
   [per-strip outputs](#per-strip-outputs).
+- View buttons: a **View** section at the bottom of the control room, with buttons that
+  show or hide the inputs, playbacks and outputs, and **Submix**, as in the original
+  `hdspmixer`. With Submix off, each strip has its own output. Off by default.
 
 Click any meter to clear held peaks and over lights. The Digiface, Multiface and RPM
 do not measure RMS at the outputs; their output meters show the peak in its place,

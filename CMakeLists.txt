@@ -118,7 +118,7 @@ set(ui_components
     LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
     MixerRow MixerView MonitorLights MonitorSection NameField OutputButton OutputMenu PairStrip PanControl PanelLevel PanelSection
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
-    ToggleButton ViewSwitch
+    ToggleButton ViewButtons ViewSwitch
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
     LoginQuestion LoginSetting OscSetting
     LearnArea LearnBar LearnEntries LearnMenu

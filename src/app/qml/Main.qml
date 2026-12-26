@@ -303,6 +303,8 @@ Window {
                         width: implicitWidth
                         enabled: root.ready
                         accent: mixer.accent
+                        mixer: mixer
+                        mixerShown: !root.matrixShown
                         onRecalling: root.endDrags()
                         // In a narrow window it is no choice for wide ones.
                         onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded

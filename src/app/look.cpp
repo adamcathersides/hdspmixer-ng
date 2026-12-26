@@ -163,6 +163,12 @@ void Look::setPerStripOutputs(bool on)
         emit changed();
 }
 
+void Look::setViewButtons(bool shown)
+{
+    if (std::exchange(viewButtons_, shown) != shown)
+        emit changed();
+}
+
 void Look::resetMeters()
 {
     set(defaults(theme_));
@@ -207,6 +213,7 @@ void Look::load()
     meters_ = valid(m);
     faderDoubleClick_ = text("faderDoubleClick") != u"false";
     perStripOutputs_ = flag("perStripOutputs");
+    viewButtons_ = flag("viewButtons");
 }
 
 void Look::save()
@@ -223,6 +230,7 @@ void Look::save()
     settings_->setValue("overHold", meters_.overHold);
     settings_->setValue("faderDoubleClick", faderDoubleClick_);
     settings_->setValue("perStripOutputs", perStripOutputs_);
+    settings_->setValue("viewButtons", viewButtons_);
     settings_->sync();
 }
 

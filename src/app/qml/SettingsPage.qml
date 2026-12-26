@@ -167,6 +167,16 @@ SidePage {
     }
 
     PagePart {
+        title: qsTr("Control room")
+
+        Switch {
+            setting: "viewButtons"
+            text: qsTr("View buttons")
+            tip: qsTr("Buttons for the mixer rows and Submix, as in the original hdspmixer")
+        }
+    }
+
+    PagePart {
         title: qsTr("Meters")
 
         Choice {
