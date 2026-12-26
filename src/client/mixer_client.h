@@ -68,6 +68,10 @@ class MixerClient : public QObject {
     // Muted and soloed strips, also while that master is off.
     Q_PROPERTY(int muteCount READ muteCount NOTIFY muteCountChanged)
     Q_PROPERTY(int soloCount READ soloCount NOTIFY soloCountChanged)
+    // Whether the meters of these rows show what comes after the fader, mute and solo of
+    // the strip. Those of the outputs always do: that is where the card measures.
+    Q_PROPERTY(bool inputsPostFader READ inputsPostFader WRITE setInputsPostFader NOTIFY metersPostFaderChanged)
+    Q_PROPERTY(bool playbacksPostFader READ playbacksPostFader WRITE setPlaybacksPostFader NOTIFY metersPostFaderChanged)
     // The switches "/master/dim", "/master/mono", "/master/speakerB" and
     // "/talkback/on". Talkback is on only while a client that set it on is connected,
     // and the service may end it earlier. Then it takes a new press, that is another
@@ -126,6 +130,10 @@ public:
     void setStripOutputs(const QStringList &);
     QStringList pairNames() const { return pairNames_; }
     bool metersWanted() const { return metersWanted_; }
+    bool inputsPostFader() const { return postFader_[0]; }
+    void setInputsPostFader(bool on) { setPostFader(Row::Input, on); }
+    bool playbacksPostFader() const { return postFader_[1]; }
+    void setPlaybacksPostFader(bool on) { setPostFader(Row::Playback, on); }
     void setMetersWanted(bool);
     bool muteMaster() const { return muteMaster_; }
     bool soloMaster() const { return soloMaster_; }
@@ -229,6 +237,7 @@ signals:
     void stripOutputsChanged();
     void pairNamesChanged();
     void metersWantedChanged();
+    void metersPostFaderChanged();
     void muteMasterChanged();
     void soloMasterChanged();
     void muteCountChanged();
@@ -289,6 +298,8 @@ private:
     void edited(qint64 n, const std::vector<ParamId> &own, const std::vector<Change> &);
     bool settle(const ParamId &);
     bool settleMoved(qint64 ack, const std::vector<ParamId> &links);
+    void setPostFader(Row, bool);
+    void acceptMeters(QByteArrayView payload);
     void refresh(bool cells);
     void placeStrips(bool keep);
     void givePairs();
@@ -323,6 +334,8 @@ private:
     std::map<QString, QString> stripOutputs_; // see stripKey
     std::array<std::vector<int>, 2> stripPairs_; // of inputs and playbacks, while perStrip_
     bool metersWanted_ = false;
+    std::array<bool, 2> postFader_{}; // of inputs and playbacks
+    std::vector<int> metered_; // the pair whose fader is in a meter, by meterIndex; -1: none
     bool muteMaster_ = true, soloMaster_ = true;
     int muteCount_ = 0, soloCount_ = 0;
     Monitor monitor_;

@@ -2922,6 +2922,64 @@ private slots:
         QCOMPARE(meters.peak(2), 0.25f);
     }
 
+    // As the original levels, or with the fader that is shown, and silent if nothing plays.
+    void metersPostFader()
+    {
+        Script script;
+        MixerClient client(script.path);
+        CONNECT(client);
+        MeterStore &meters = *client.meters();
+        QSignalSpy updated(&meters, &MeterStore::updated);
+        const int playback = client.inputs()->rowCount(), output = playback + client.playbacks()->rowCount();
+        const auto send = [&](float level, uint8_t over = 0) {
+            updated.clear();
+            const std::vector<float> peak(78, level), rms(78, level / 2);
+            script.socket->write(encodeFrame(FrameType::Meters, encodeMeters(peak, rms, std::vector<uint8_t>(78, over))));
+            QTRY_VERIFY(!updated.isEmpty());
+        };
+        const auto peaks = [&] { return QList<float>{ meters.peak(0), meters.peak(playback), meters.peak(output) }; };
+        client.set("/input/1/send/1/level", 0.5);
+        client.set("/input/1/send/2/level", 0.25);
+        client.set("/playback/1/send/1/level", 0.125);
+        client.set("/output/1/level", 0.5);
+        send(0.8f);
+        QCOMPARE(peaks(), (QList<float>{ 0.8f, 0.8f, 0.8f }));
+
+        client.setInputsPostFader(true);
+        send(0.8f, 1);
+        QCOMPARE(peaks(), (QList<float>{ 0.4f, 0.8f, 0.8f }));
+        QCOMPARE(meters.rms(0), 0.2f);
+        QCOMPARE(meters.loudest(0), 0.4f); // and not what it was before the fader
+        QCOMPARE(meters.loudest(playback), 0.8f);
+        client.setPlaybacksPostFader(true);
+        send(0.8f);
+        QCOMPARE(peaks(), (QList<float>{ 0.4f, 0.1f, 0.8f }));
+
+        // A held peak is what there was, wherever the fader goes.
+        client.set("/input/1/send/1/level", 0.0);
+        send(0.8f);
+        QCOMPARE(meters.peak(0), 0.0f);
+        QCOMPARE(meters.loudest(0), 0.4f);
+        QVERIFY(meters.over(0)); // is one of the channel itself
+        client.setSelectedPair(1); // another fader
+        send(0.8f);
+        QCOMPARE(meters.peak(0), 0.2f);
+        QCOMPARE(meters.loudest(0), 0.2f);
+
+        client.set("/input/1/mute", 1);
+        send(0.8f);
+        QCOMPARE(meters.peak(0), 0.0f);
+        client.set("/input/1/mute", 0);
+        client.set("/input/2/solo", 1);
+        send(0.8f);
+        QCOMPARE(meters.peak(0), 0.0f);
+
+        client.setInputsPostFader(false);
+        client.setPlaybacksPostFader(false);
+        send(0.8f);
+        QCOMPARE(peaks(), (QList<float>{ 0.8f, 0.8f, 0.8f }));
+    }
+
     void overCountsSamples()
     {
         MeterStore meters;

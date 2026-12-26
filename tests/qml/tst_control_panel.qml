@@ -46,6 +46,8 @@ Item {
             Look.theme = "dark";
             Look.viewButtons = false;
             Look.perStripOutputs = false;
+            Look.inputsPostFader = false;
+            Look.playbacksPostFader = false;
             tryCompare(Mixer, "connected", false);
             Mixer.selectedPair = 0;
         }
@@ -103,6 +105,24 @@ Item {
             verify(button.on && !Mixer.perStrip);
             keyClick(Qt.Key_X);
             verify(button.enabled);
+        }
+
+        // --- The meters
+
+        function test_metersPostFader_data() {
+            return [{ tag: "inputs", setting: "inputsPostFader", other: "playbacksPostFader" },
+                    { tag: "playbacks", setting: "playbacksPostFader", other: "inputsPostFader" }];
+        }
+        function test_metersPostFader(data) {
+            main.height = 1000;
+            waitForRendering(main.contentItem);
+            const button = child(data.setting);
+            verify(!button.on && !Mixer[data.setting]);
+            mouseClick(button);
+            verify(button.on && Look[data.setting] && Mixer[data.setting]);
+            verify(!Look[data.other] && !Mixer[data.other]);
+            mouseClick(button);
+            verify(!button.on && !Mixer[data.setting]);
         }
 
         // --- What there is
@@ -609,7 +629,7 @@ Item {
             verify(!inView(field));
             mouseWheel(panel, 60, 60, 0, -1200);
             compare(panel.scrollY, panel.maxScroll);
-            verify(inView(child("soloGroup4")));
+            verify(inView(child("playbacksPostFader")));
             panel.scrollY = 0;
             field.forceActiveFocus(Qt.TabFocusReason);
             tryVerify(() => inView(field));
