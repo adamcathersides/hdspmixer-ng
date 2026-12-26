@@ -27,6 +27,22 @@ systemctl --user disable --now hdspmixerd
 Without systemd, add `hdspmixerd` to the autostart programs of your desktop. It is then not
 restarted after a crash; an open window offers to start it again.
 
+## AppImage
+
+The AppImage contains the service. In place of `hdspmixerd`, use the path of the AppImage and
+`--service`:
+
+| To | Command |
+|---|---|
+| Start | `~/Applications/hdspmixer-ng-x86_64.AppImage --service` |
+| Stop | `~/Applications/hdspmixer-ng-x86_64.AppImage --service --stop` |
+
+The AppImage does not use systemd, and its settings have no **Start at login**. To start at login, add
+the start command to the autostart programs of your desktop. Write the full path there, such as
+`/home/NAME/Applications/hdspmixer-ng-x86_64.AppImage --service`.
+
+Stop the service before you replace, move or delete the file.
+
 ## Stop and restart
 
 | To | Command |

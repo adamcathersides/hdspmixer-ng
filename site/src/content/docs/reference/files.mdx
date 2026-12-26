@@ -35,9 +35,9 @@ To restore, stop the service, put the folder back, and open the window.
 | Name ends in `.bad`, `.bad.2` | A damaged file that was set aside |
 | Name ends in `.prev`, `.prev.2` | The mix from before the old hdspmixer was found running |
 | `~/.config/hdspmixer-ng-sim/` | The simulated card |
-| `~/.local/state/hdspmixer-ng/hdspmixerd.log` | Messages, if the window started the service without systemd |
+| `~/.local/state/hdspmixer-ng/hdspmixerd.log` | Messages, if the window started the service without systemd. With the AppImage, always here. |
 
 If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, it takes the place of `~/.config` or
 `~/.local/state`.
 
-Removing the package leaves all these files.
+Removing the package or the AppImage leaves all these files.
