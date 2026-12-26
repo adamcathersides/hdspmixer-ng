@@ -20,8 +20,11 @@ Item {
     property bool peakBox: false
     readonly property bool talks: strip.role === "talk" || stereo && partner.role === "talk"
     readonly property bool output: row === 2
-    readonly property string levelPath: strip.path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/level"
-    readonly property string panPath: strip.path + "/send/" + (Mixer.selectedPair + 1) + "/pan"
+    readonly property string levelPath: strip.path + (output ? "" : "/send/" + (strip.pair + 1)) + "/level"
+    readonly property string panPath: strip.path + "/send/" + (strip.pair + 1) + "/pan"
+    // Has a button for the output pair that it shows
+    readonly property bool choosesOutput: Mixer.perStrip && !output
+    readonly property int outputRoom: choosesOutput ? Theme.outputRoom : 0
     readonly property bool muted: strip.muted || stereo && partner.muted
     // The numbers of the mute groups that mute it now
     readonly property list<int> mutedBy: {
@@ -33,11 +36,11 @@ Item {
     // What it is called, for people who cannot see it.
     readonly property string title: name.text
     signal pressed
-    signal menuRequested(real x, real y, string part) // see partAt
+    signal menuRequested(real x, real y, string part) // see partAt; or "output"
     signal identityChanged // it shows another channel
 
     // From top to bottom, for the keyboard.
-    readonly property list<Item> controls: [select, name, pan, fader, level, mute, solo]
+    readonly property list<Item> controls: [select, name, pan, fader, level, mute, solo, outputs]
 
     // What a menu there is about: "level", "pan", "mute" or "solo"
     function partAt(x: real, y: real): string {
@@ -49,7 +52,7 @@ Item {
     function pathOf(part: string, ofPartner = false): string {
         const path = ofPartner ? partner.path : strip.path;
         return part === "mute" || part === "solo" ? path + "/" + part
-             : path + (output ? "" : "/send/" + (Mixer.selectedPair + 1)) + "/" + part;
+             : path + (output ? "" : "/send/" + (strip.pair + 1)) + "/" + part;
     }
 
     function editName() {
@@ -110,7 +113,7 @@ Item {
     readonly property bool plate: Theme.plate !== null
     readonly property int peakTop: !output ? 6 + 17 + 5 + 13 + 4 : plate ? 5 + 17 + 3 + 4 : 6 + 4 + 5 + 17 + 4
     readonly property int zoneTop: peakTop + 1 + (peakBox ? 15 + 4 : 0)
-    readonly property int zoneBottom: height - 6 - (output ? badgeRoom : 21 + 5) - 17 - 5
+    readonly property int zoneBottom: height - 6 - (output ? badgeRoom : 21 + 5) - outputRoom - 17 - 5
     readonly property int meterWidth: Theme.meterWidth > 0 ? Theme.meterWidth : grabBeside
     // As wide as it would be in any theme, so that a fader is always as easy to grab.
     readonly property int grabBeside: stereo ? Math.max(10, Math.min(12, Math.round(width * 0.09))) : Math.max(8, Math.min(12, Math.round(width * 0.13)))
@@ -310,6 +313,8 @@ Item {
         y: root.zoneTop + (Theme.cap ? 0 : 3) + (root.talks ? Theme.badgeHeight + 2 : 0)
         width: root.faderWidth
         opacity: zone.opacity
+        row: root.row
+        channel: root.strip.channel
         routes: root.strip.routedTo
     }
 
@@ -356,7 +361,7 @@ Item {
         id: mute
         objectName: "mute"
         x: root.side
-        y: root.height - 27
+        y: root.height - 27 - root.outputRoom
         width: Math.floor((root.width - 2 * root.side - 3) / 2)
         visible: !root.output
         text: qsTr("M")
@@ -393,6 +398,19 @@ Item {
         accent: root.accent
         Accessible.name: qsTr("Solo %1").arg(root.title)
         onActivated: Mixer.set(root.strip.path + "/solo", on ? 0 : 1)
+    }
+
+    OutputButton {
+        id: outputs
+        objectName: "outputs"
+        x: root.side
+        y: root.height - height - 5
+        width: root.width - 2 * root.side
+        visible: root.choosesOutput
+        pair: root.strip.pair
+        title: root.title
+        accent: root.accent
+        onClicked: root.menuRequested(x, y + height + 2, "output")
     }
 
     GroupMark {

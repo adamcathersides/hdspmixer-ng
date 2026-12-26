@@ -68,6 +68,7 @@ QVariant StripModel::data(const QModelIndex &index, int role) const
     case MuteGroupsRole: return strip.groups[size_t(GroupKind::Mute)];
     case SoloGroupsRole: return strip.groups[size_t(GroupKind::Solo)];
     case RoutedToRole: return QVariant::fromValue(strip.routedTo);
+    case PairRole: return strip.pair;
     }
     return {};
 }
@@ -85,7 +86,8 @@ QHash<int, QByteArray> StripModel::roleNames() const
              { FaderGroupsRole, "faderGroups" },
              { MuteGroupsRole, "muteGroups" },
              { SoloGroupsRole, "soloGroups" },
-             { RoutedToRole, "routedTo" } };
+             { RoutedToRole, "routedTo" },
+             { PairRole, "pair" } };
 }
 
 QString StripModel::name(int ch) const
@@ -199,6 +201,11 @@ StripModel::Roles StripModel::update(Strip &strip, int ch, const Mixer &mixer, i
     };
 
     const bool output = row_ == Row::Output;
+    if (output)
+        pair = ch / 2;
+    else if (size_t(ch) < pairs_.size())
+        pair = pairs_[size_t(ch)];
+    assign(strip.pair, pair, PairRole);
     const double level = output ? get(Kind::OutputLevel) : get(Kind::SendLevel, pair);
     if (assign(strip.level, level, LevelRole)) {
         assign(strip.pos, output ? outputToPos(level) : levelToPos(level), PosRole);

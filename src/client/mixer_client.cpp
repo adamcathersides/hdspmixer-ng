@@ -107,6 +107,12 @@ std::optional<ParamId> stripControl(const Request &request)
     return set->id;
 }
 
+// Names an input or playback, the same at every speed
+QString stripKey(Row row, const Channel &channel)
+{
+    return (row == Row::Input ? QStringLiteral("input/") : QStringLiteral("playback/")) + QString::fromStdString(channel.id);
+}
+
 } // namespace
 
 // --- Connection
@@ -316,6 +322,8 @@ void MixerClient::apply(const State &state, qint64 ack)
     const bool pairChanged = std::exchange(selectedPair_, pair) != pair;
 
     groups_ = state.groups;
+    placeStrips(sameLayout);
+    givePairs();
     for (Row row : kRows) {
         StripModel *const strips = model(int(row));
         const std::vector<QString> &rowNames = names[size_t(row)];
@@ -501,6 +509,7 @@ bool MixerClient::settleMoved(qint64 ack, const std::vector<ParamId> &links)
 
 void MixerClient::refresh(bool cells)
 {
+    givePairs(); // a link may be new
     for (Row row : kRows)
         model(int(row))->refresh(mixer_, selectedPair_);
     updateSwitches();
@@ -590,6 +599,114 @@ void MixerClient::setSelectedPair(int pair)
     for (Row row : kRows)
         model(int(row))->refresh(mixer_, selectedPair_, StripModel::Report::AsOne);
     emit selectedPairChanged();
+}
+
+// Decides which pair each strip shows. One that nobody chose keeps its pair if told to,
+// so that it does not move away when its fader is pulled down.
+void MixerClient::placeStrips(bool keep)
+{
+    if (!perStrip_)
+        return;
+    const Layout &layout = mixer_.layout();
+    const int pairs = int(layout.pairs.size());
+    for (Row row : { Row::Input, Row::Playback }) {
+        const std::vector<Channel> &channels = row == Row::Input ? layout.inputs : layout.playbacks;
+        std::vector<int> &shown = stripPairs_[size_t(row)];
+        const bool known = keep && shown.size() == channels.size();
+        shown.resize(channels.size());
+        for (int ch = 0; ch < int(channels.size()); ++ch) {
+            const auto plays = [&](int pair) { return mixer_.get({ Kind::SendLevel, row, ch, pair }).value_or(0.0) > 0.0; };
+            int found = -1;
+            if (const auto chosen = stripOutputs_.find(stripKey(row, channels[size_t(ch)])); chosen != stripOutputs_.end())
+                for (int pair = 0; pair < pairs; ++pair)
+                    if (QString::fromStdString(layout.outputs[size_t(2 * pair)].id) == chosen->second)
+                        found = pair;
+            if (found < 0 && known)
+                continue;
+            const int own = std::clamp(ch / 2, 0, std::max(pairs - 1, 0));
+            if (found < 0 && !plays(own))
+                for (int pair = pairs - 1; pair >= 0; --pair)
+                    if (plays(pair))
+                        found = pair;
+            shown[size_t(ch)] = found < 0 ? own : found;
+        }
+    }
+}
+
+// To be followed by a reset or refresh of the models.
+void MixerClient::givePairs()
+{
+    for (Row row : { Row::Input, Row::Playback }) {
+        std::vector<int> pairs;
+        if (perStrip_)
+            pairs = stripPairs_[size_t(row)];
+        for (size_t ch = 1; ch < pairs.size(); ch += 2)
+            if (mixer_.get({ Kind::Link, row, int(ch) }) == 1.0)
+                pairs[ch] = pairs[ch - 1];
+        model(int(row))->setPairs(std::move(pairs));
+    }
+}
+
+void MixerClient::setPerStrip(bool on)
+{
+    if (std::exchange(perStrip_, on) == on)
+        return;
+    placeStrips(false);
+    givePairs();
+    for (Row row : kRows)
+        model(int(row))->refresh(mixer_, selectedPair_, StripModel::Report::AsOne);
+    emit perStripChanged();
+}
+
+void MixerClient::showPair(int row, int ch, int pair)
+{
+    if (!perStrip_) {
+        setSelectedPair(pair);
+        return;
+    }
+    const Layout &layout = mixer_.layout();
+    if ((row != int(Row::Input) && row != int(Row::Playback)) || pair < 0 || pair >= int(layout.pairs.size()))
+        return;
+    const std::vector<Channel> &channels = Row(row) == Row::Input ? layout.inputs : layout.playbacks;
+    std::vector<int> &shown = stripPairs_[size_t(row)];
+    if (ch < 0 || ch >= int(channels.size()) || shown.size() != channels.size())
+        return;
+    const QString output = QString::fromStdString(layout.outputs[size_t(2 * pair)].id);
+    const auto choose = [&](int strip) {
+        shown[size_t(strip)] = pair;
+        stripOutputs_[stripKey(Row(row), channels[size_t(strip)])] = output;
+    };
+    choose(ch);
+    if (mixer_.get({ Kind::Link, Row(row), ch }) == 1.0)
+        choose(ch ^ 1);
+    givePairs();
+    model(row)->refresh(mixer_, selectedPair_);
+    emit stripOutputsChanged();
+}
+
+QStringList MixerClient::stripOutputs() const
+{
+    QStringList all;
+    for (const auto &[strip, output] : stripOutputs_)
+        all.append(strip + u'=' + output);
+    return all;
+}
+
+void MixerClient::setStripOutputs(const QStringList &all)
+{
+    std::map<QString, QString> outputs;
+    for (const QString &one : all) {
+        const QStringList parts = one.split(u'=');
+        if (parts.size() == 2 && !parts[0].isEmpty() && !parts[1].isEmpty())
+            outputs[parts[0]] = parts[1];
+    }
+    if (std::exchange(stripOutputs_, outputs) == outputs)
+        return;
+    placeStrips(false);
+    givePairs();
+    for (Row row : kRows)
+        model(int(row))->refresh(mixer_, selectedPair_, StripModel::Report::AsOne);
+    emit stripOutputsChanged();
 }
 
 void MixerClient::setMetersWanted(bool wanted)

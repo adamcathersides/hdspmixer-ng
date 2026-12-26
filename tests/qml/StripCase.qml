@@ -22,6 +22,7 @@ TestCase {
         tryCompare(Mixer, "connected", true);
         tryVerify(() => strip(2, 25) !== null);
         Mixer.selectedPair = 0;
+        Mixer.perStrip = false;
         for (const row of mixer.rows)
             row.expanded = true;
         wait(250); // for rows to unfold

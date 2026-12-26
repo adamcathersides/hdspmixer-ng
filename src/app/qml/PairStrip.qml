@@ -22,6 +22,9 @@ Item {
     readonly property color accent: output ? Theme.hue(index) : mixAccent
     readonly property bool selected: output && Mixer.selectedPair === index
     readonly property bool joined: left.linked && right.valid
+    function accentOf(strip: StripData): color {
+        return Mixer.perStrip && !output ? Theme.hue(strip.pair) : accent;
+    }
     signal menuRequested(Strip strip, real x, real y, string part)
     // Whatever refers to these strips must let go of them: they will show other
     // channels.
@@ -119,7 +122,7 @@ Item {
         badgeRoom: root.badgeRoom
         peakBox: root.peakBoxes
         partnerNameSize: root.joined ? Theme.controlFontSize : rightStrip.nameSize
-        accent: root.accent
+        accent: root.accentOf(left)
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts
         onPressed: root.select()
@@ -139,7 +142,7 @@ Item {
         badgeRoom: root.badgeRoom
         peakBox: root.peakBoxes
         partnerNameSize: leftStrip.nameSize
-        accent: root.accent
+        accent: root.accentOf(right)
         selected: root.selected
         wheelAdjusts: root.wheelAdjusts
         onPressed: root.select()
@@ -178,7 +181,7 @@ Item {
         x: leftStrip.half - Math.floor(width / 2)
         y: leftStrip.zoneBottom + 5
         linked: root.joined
-        accent: root.accent
+        accent: root.accentOf(left)
         visible: left.linkable
         Accessible.name: qsTr("Link %1 and %2").arg(left.name).arg(right.name)
         onClicked: Mixer.set(left.path + "/link", linked ? 0 : 1)

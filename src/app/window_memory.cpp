@@ -28,6 +28,7 @@ WindowMemory::WindowMemory(const QString &file)
     }
     panel_ = settings_.value("panel", true).toBool();
     mix_ = std::max(settings_.value("mix", 1).toInt() - 1, 0);
+    stripOutputs_ = settings_.value("stripOutputs").toString().split(u' ', Qt::SkipEmptyParts);
 
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(kSaveDelayMs);
@@ -52,6 +53,7 @@ void WindowMemory::save()
     settings_.setValue("hiddenRows", rows.join(u' '));
     settings_.setValue("panel", panel_);
     settings_.setValue("mix", mix_ + 1);
+    settings_.setValue("stripOutputs", stripOutputs_.join(u' '));
     settings_.sync();
 }
 

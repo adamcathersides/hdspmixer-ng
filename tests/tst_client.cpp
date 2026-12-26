@@ -242,7 +242,7 @@ private slots:
         QCOMPARE(role(client.outputs(), 0, StripModel::PosRole).toDouble(), 1.0);
         QCOMPARE(role(client.outputs(), 0, StripModel::AudibleRole).toBool(), true);
         QCOMPARE(in->roleNames().value(StripModel::OriginalNameRole), QByteArray("originalName"));
-        QCOMPARE(in->roleNames().size(), 18);
+        QCOMPARE(in->roleNames().size(), 19);
         QVERIFY(!role(in, 26, StripModel::NameRole).isValid());
     }
 
@@ -1783,6 +1783,102 @@ private slots:
         QCOMPARE(client.inputs()->roleNames().value(StripModel::RoutedToRole), QByteArray("routedTo"));
     }
 
+    void perStrip()
+    {
+        Rig rig;
+        for (int pair = 0; pair < 13; ++pair)
+            for (int ch : { 2, 3, 6 })
+                rig.engine->set({ Kind::SendLevel, Row::Playback, ch, pair }, 0.0, 0);
+        rig.engine->set({ Kind::SendLevel, Row::Playback, 2, 0 }, 0.5, 0);
+        rig.engine->set({ Kind::SendLevel, Row::Playback, 6, 4 }, 0.5, 0);
+        rig.engine->set({ Kind::SendLevel, Row::Playback, 6, 9 }, 0.5, 0);
+        MixerClient client(rig.path);
+        CONNECT(client);
+        StripModel *const strips = client.playbacks();
+        const auto pair = [&](int ch) { return role(strips, ch, StripModel::PairRole).toInt(); };
+        const auto shown = [&](int ch) { return role(strips, ch, StripModel::LevelRole).toDouble(); };
+        client.setSelectedPair(7);
+        QCOMPARE(pair(2), 7);
+        const std::vector<Change> before = rig.engine->mixer().all();
+        QSignalSpy switched(&client, &MixerClient::perStripChanged);
+        client.setPerStrip(true);
+        client.setPerStrip(true);
+        QCOMPARE(switched.count(), 1);
+        QCOMPARE(pair(2), 0); // where it plays
+        QCOMPARE(shown(2), 0.5);
+        QCOMPARE(pair(3), 1); // nowhere: its own
+        QCOMPARE(pair(6), 4); // the first of two
+        QCOMPARE(client.stripOutputs(), QStringList()); // nobody chose them
+        client.setSelectedPair(8); // is of no concern to them
+        QCOMPARE(pair(2), 0);
+
+        // It stays when it is pulled down.
+        client.set("/playback/3/send/1/level", 0);
+        QCOMPARE(pair(2), 0);
+
+        QSignalSpy chosen(&client, &MixerClient::stripOutputsChanged);
+        client.showPair(kPlayback, 2, 5);
+        QCOMPARE(pair(2), 5);
+        QCOMPARE(pair(3), 1);
+        QCOMPARE(client.selectedPair(), 8);
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(client.stripOutputs().size(), 1);
+        client.showPair(kPlayback, 2, 13);
+        client.showPair(kPlayback, 2, -1);
+        client.showPair(kPlayback, 26, 0);
+        client.showPair(kPlayback, -1, 0);
+        client.showPair(kOutput, 0, 3);
+        QCOMPARE(chosen.count(), 1);
+        client.set("/playback/3/send/1/level", 0.5);
+        QTest::qWait(30);
+        for (const Change &was : before) // no sound is another one
+            QCOMPARE(rig.engine->mixer().get(was.id), std::optional(was.value));
+
+        // Linked strips show the same, and get back what they had.
+        client.set("/playback/3/link", 1);
+        QCOMPARE(pair(3), 5);
+        client.set("/playback/3/link", 0);
+        QCOMPARE(pair(3), 1);
+        client.set("/playback/3/link", 1);
+        client.showPair(kPlayback, 3, 6);
+        QCOMPARE(pair(2), 6);
+        client.set("/playback/3/link", 0);
+        QCOMPARE(pair(3), 6);
+
+        client.setPerStrip(false);
+        QCOMPARE(pair(2), 8);
+        client.showPair(kPlayback, 2, 3);
+        QCOMPARE(client.selectedPair(), 3);
+        client.setPerStrip(true);
+        QCOMPARE(pair(2), 6);
+
+        // Another window that is told the same, before it knows the card
+        MixerClient next(rig.path);
+        next.setPerStrip(true);
+        next.setStripOutputs(client.stripOutputs() + QStringList{ "", "=", "playback/adat1.1=nothing", "x=y=z" });
+        CONNECT(next);
+        QCOMPARE(role(next.playbacks(), 2, StripModel::PairRole).toInt(), 6);
+        QCOMPARE(role(next.playbacks(), 3, StripModel::PairRole).toInt(), 6);
+        QCOMPARE(role(next.playbacks(), 0, StripModel::PairRole).toInt(), 0);
+    }
+
+    // An output that this speed lacks is chosen again when it is back.
+    void perStripAtAnotherSpeed()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        client.setPerStrip(true);
+        const auto pair = [&] { return role(client.inputs(), 0, StripModel::PairRole).toInt(); };
+        client.showPair(kInput, 0, 3); // ADAT1 7+8
+        rig.card.setSpeed(Speed::Double);
+        QTRY_COMPARE(client.outputs()->rowCount(), 14);
+        QVERIFY(pair() < 7);
+        rig.card.setSpeed(Speed::Single);
+        QTRY_COMPARE(client.outputs()->rowCount(), 26);
+        QCOMPARE(pair(), 3);
+    }
+
     void groupMembers()
     {
         Rig rig;
@@ -2310,7 +2406,8 @@ private slots:
         QCOMPARE(inputs[0][1].toModelIndex().row(), 25);
         QCOMPARE(inputs[0][2].value<QList<int>>(),
                  QList<int>({ StripModel::LevelRole, StripModel::PosRole, StripModel::DbRole,
-                              StripModel::PanRole, StripModel::RoutedToRole }));
+                              StripModel::PanRole, StripModel::RoutedToRole,
+                              StripModel::PairRole }));
         QCOMPARE(playbacks.count(), 1);
         QCOMPARE(outputs.count(), 0); // they do not depend on it
         QCOMPARE(level(client, 25), 0.5);

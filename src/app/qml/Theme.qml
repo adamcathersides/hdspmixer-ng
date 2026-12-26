@@ -134,6 +134,7 @@ QtObject {
     readonly property int panelFoldedWidth: 36
     readonly property int talkHeight: 46
     readonly property int badgeHeight: 14
+    readonly property int outputRoom: 20 // for a strip's OutputButton
     readonly property int badgeRadius: corner(3)
     readonly property int popupRadius: bevel ? 4 : 7
     readonly property int popupItemRadius: bevel ? 2 : 4

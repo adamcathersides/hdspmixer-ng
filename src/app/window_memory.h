@@ -7,6 +7,7 @@
 #include <QSettings>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
@@ -22,6 +23,7 @@ class WindowMemory : public QObject {
     Q_PROPERTY(QList<int> hiddenRows MEMBER hiddenRows_ NOTIFY changed)
     Q_PROPERTY(bool panel MEMBER panel_ NOTIFY changed) // the control panel, unfolded
     Q_PROPERTY(int mix MEMBER mix_ NOTIFY changed) // the output pair, from 0
+    Q_PROPERTY(QStringList stripOutputs MEMBER stripOutputs_ NOTIFY changed) // see MixerClient
 public:
     explicit WindowMemory(const QString &file);
     ~WindowMemory() override; // saves
@@ -39,6 +41,7 @@ private:
     QList<int> hiddenRows_;
     bool panel_ = true;
     int mix_ = 0;
+    QStringList stripOutputs_;
 };
 
 } // namespace hdsp

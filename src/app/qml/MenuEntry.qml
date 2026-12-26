@@ -10,6 +10,7 @@ T.MenuItem {
     property bool usable: true // or it is only there to be read
     property bool marks: false // has a place for a check mark
     property bool chosen: false
+    property bool strong: false // the present one
     property string note // a second line
 
     visible: offered
@@ -32,6 +33,7 @@ T.MenuItem {
             height: 32
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
+            font.weight: root.strong ? Font.Bold : Font.Medium
             text: root.text
             color: root.usable ? Theme.ink : Theme.dim
         }

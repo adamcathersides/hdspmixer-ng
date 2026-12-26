@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <utility>
 
 namespace hdsp {
 namespace {
@@ -156,6 +157,12 @@ void Look::setFaderDoubleClick(bool resets)
     emit changed();
 }
 
+void Look::setPerStripOutputs(bool on)
+{
+    if (std::exchange(perStripOutputs_, on) != on)
+        emit changed();
+}
+
 void Look::resetMeters()
 {
     set(defaults(theme_));
@@ -199,6 +206,7 @@ void Look::load()
     m.overHold = text("overHold");
     meters_ = valid(m);
     faderDoubleClick_ = text("faderDoubleClick") != u"false";
+    perStripOutputs_ = flag("perStripOutputs");
 }
 
 void Look::save()
@@ -214,6 +222,7 @@ void Look::save()
     settings_->setValue("overSamples", meters_.overSamples);
     settings_->setValue("overHold", meters_.overHold);
     settings_->setValue("faderDoubleClick", faderDoubleClick_);
+    settings_->setValue("perStripOutputs", perStripOutputs_);
     settings_->sync();
 }
 
