@@ -17,8 +17,8 @@ T.AbstractButton {
     focusPolicy: Qt.StrongFocus
     onPressed: Tips.hide(root)
     onHoveredChanged: hovered ? Tips.show(root, tip) : Tips.hide(root)
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
     Accessible.role: Accessible.CheckBox
     Accessible.checkable: true
     Accessible.checked: linked
