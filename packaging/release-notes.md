@@ -1,9 +1,11 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.1.3
+## New in 0.1.4
 
-- **HDSPe cards with the driver `snd-hdspe`** are supported, the AIO Pro among them. Not tried on hardware yet, and levels can jump to 0 dB for a moment with some versions of that driver: please read [Cards](https://adamcathersides.github.io/hdspmixer-ng/cards.html#hdspe-cards-with-snd-hdspe) first. Nothing changes with the kernel's own drivers.
-- **Wording:** the text in the window is shorter and uses standard audio terms, such as Takeover, Pickup, Momentary and Peak hold. Settings and MIDI assignments stay as they are.
+- **Channels that play to another output:** when a fader is off in the mix that you are looking at, but its channel plays to another output, the strip now says so, for example **→ ADAT 1+2**. Click that to show the mix it plays in. On a narrow strip there is only the arrow; point at it for the names.
+- **Coming from the old `hdspmixer`?** The faders show what goes to the output that is selected at the bottom, so select the output first. The [documentation](https://adamcathersides.github.io/hdspmixer-ng/mixer.html#mixes) now explains this.
+- **Icon:** on KDE with the Papirus icons, the app had the icon of the old `hdspmixer`. It now has its own.
+- **Downloads:** each package is also there without the version in its name, for links that always give the latest.
 
 If you come from 0.1.1 or older: the buttons of the mute groups now mute their channels, and all mute groups are off after the update.
 
