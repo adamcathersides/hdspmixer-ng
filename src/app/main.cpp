@@ -24,7 +24,8 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("hdspmixer-ng"));
     QGuiApplication::setApplicationVersion(QStringLiteral(HDSPMIXER_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("hdspmixer-ng"));
-    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("hdspmixer-ng")));
+    // No dash: KDE would cut the name there, and icon themes have one for the old hdspmixer.
+    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("hdspmixerng")));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Mixer for RME HDSP sound cards."));
