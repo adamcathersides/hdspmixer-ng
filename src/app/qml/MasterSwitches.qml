@@ -9,6 +9,7 @@ RowLayout {
     id: root
 
     property color accent: Theme.ink
+    property bool tight: false // no room for more than a word
 
     spacing: 6
 
@@ -40,7 +41,7 @@ RowLayout {
     }
     MasterSwitch {
         objectName: "muteMaster"
-        text: qsTr("Mute")
+        text: Theme.bevel ? qsTr("Mute") : on || root.tight ? qsTr("Mutes") : qsTr("Mutes bypassed")
         accent: root.accent
         on: Mixer.muteMaster
         count: Mixer.muteCount
@@ -53,7 +54,7 @@ RowLayout {
     }
     MasterSwitch {
         objectName: "soloMaster"
-        text: qsTr("Solo")
+        text: Theme.bevel ? qsTr("Solo") : on || root.tight ? qsTr("Solos") : qsTr("Solos bypassed")
         accent: root.accent
         on: Mixer.soloMaster
         count: Mixer.soloCount

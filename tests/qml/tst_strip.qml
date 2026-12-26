@@ -382,6 +382,20 @@ StripScene {
             compare(levels(), before);
             tryVerify(() => !mark.visible); // the fader is free again
         }
+        function test_routeMarkByKeyboard() {
+            route([1]);
+            const mark = control(1, 2, "routeMark"), pan = control(1, 2, "pan");
+            verify(Qt.colorEqual(findChild(mark, "routeHue").color, Theme.hue(1)));
+            pan.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Tab);
+            verify(!mark.activeFocus); // Tab leaves it out
+            pan.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Down);
+            verify(mark.activeFocus && mark.visualFocus);
+            keyClick(Qt.Key_Return);
+            compare(Mixer.selectedPair, 1);
+            verify(control(1, 2, "fader").activeFocus);
+        }
         function test_routeMarkOnANarrowStrip() {
             mixer.width = 900;
             route([0]);

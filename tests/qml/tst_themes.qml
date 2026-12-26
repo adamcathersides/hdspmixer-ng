@@ -124,8 +124,8 @@ Item {
                 check(text + " on page", t[text], t.page);
             for (const text of ["ink", "dim", "error", "warning"])
                 check(text + " on statusBar", t[text], t.statusBar);
-            if (t.bevel) { // titles in boxes, what is written on the panel, and the lower ends of buttons
-                check("panelInk on panel", t.panelInk, t.panel);
+            check("panelInk on panel", t.panelInk, t.panel);
+            if (t.bevel) { // what is written on the panel, and the lower ends of buttons
                 check("edited", t.warning, t.panel);
                 check("dim on a button", t.dim, t.bevel.below(t.raised));
                 for (const [ink, face] of [["muteInk", "mute"], ["soloInk", "solo"], ["groupInk", "groupOn"], ["monitorInk", "monitorOn"], ["soloIdleInk", "soloIdle"]])
@@ -170,6 +170,10 @@ Item {
             const t = themeOf(data.tag);
             for (const [a, b] of [["mute", "solo"], ["mute", "raised"], ["solo", "raised"], ["chosen", "well"], ["error", "warning"], ["ready", "error"]])
                 verify(distance(t[a], t[b]) > 0.12, a + " and " + b);
+            for (const state of ["mute", "solo"]) { // without effect: neither on nor off
+                verify(distance(t[state], t[state + "Idle"]) > 0.25, state);
+                verify(distance(t.raised, t[state + "Idle"]) > 0.12, state);
+            }
             verify(distance(t.mute, t.solo) > 0.35);
             verify(distance(t.meter.over, t.meter.unlit) > 0.5);
             verify(distance(t.meter.over, t.meter.well) > 0.5);

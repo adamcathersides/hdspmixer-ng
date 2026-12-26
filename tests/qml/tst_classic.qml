@@ -98,7 +98,8 @@ StripScene {
             verify(mixer.peakBoxes);
         }
 
-        // M is yellow and S is red while the master switch keeps them from doing anything.
+        // M is yellow and S is red while the master switch keeps them from doing anything. In
+        // the other themes they have less of their colour then.
         function test_mastersOff() {
             const mute = control(0, 0, "mute"), solo = control(0, 1, "solo");
             Mixer.set("/input/1/mute", 1);
@@ -112,7 +113,8 @@ StripScene {
             verify(!Qt.colorEqual(Theme.mute, Theme.muteIdle) && !Qt.colorEqual(Theme.solo, Theme.soloIdle));
             for (const name of others) {
                 Look.theme = name;
-                verify(Qt.colorEqual(mute.onColor, Theme.mute) && Qt.colorEqual(solo.onColor, Theme.solo), name);
+                verify(Qt.colorEqual(mute.onColor, Theme.muteIdle) && Qt.colorEqual(solo.onColor, Theme.soloIdle), name);
+                verify(!Qt.colorEqual(Theme.mute, Theme.muteIdle) && !Qt.colorEqual(Theme.solo, Theme.soloIdle), name);
             }
             Look.theme = "classic";
         }

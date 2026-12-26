@@ -40,7 +40,7 @@ Item {
     signal identityChanged // it shows another channel
 
     // From top to bottom, for the keyboard.
-    readonly property list<Item> controls: [select, name, pan, fader, level, mute, solo, outputs]
+    readonly property list<Item> controls: [select, name, pan, route, fader, level, mute, solo, outputs]
 
     // What a menu there is about: "level", "pan", "mute" or "solo"
     function partAt(x: real, y: real): string {
@@ -308,6 +308,7 @@ Item {
 
     // In the same place, below that. The fader is at its lower end while this shows.
     RouteMark {
+        id: route
         objectName: "routeMark"
         x: root.faderX
         y: root.zoneTop + (Theme.cap ? 0 : 3) + (root.talks ? Theme.badgeHeight + 2 : 0)
@@ -316,6 +317,7 @@ Item {
         row: root.row
         channel: root.strip.channel
         routes: root.strip.routedTo
+        onFollowed: if (activeFocus) fader.forceActiveFocus(Qt.TabFocusReason)
     }
 
     LevelField {
