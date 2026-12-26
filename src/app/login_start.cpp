@@ -29,10 +29,10 @@ bool isOn(const QString &state)
 
 } // namespace
 
-QString loginStartProgram(bool simulated, const QString &socket, bool root)
+QString loginStartProgram(bool simulated, const QString &socket, bool root, bool inAppImage)
 {
     const bool usualSocket = socket.isEmpty() || socket == servicePlaces(false).socket;
-    return simulated || root || !usualSocket ? QString() : QStringLiteral("systemctl");
+    return simulated || root || inAppImage || !usualSocket ? QString() : QStringLiteral("systemctl");
 }
 
 LoginStart::LoginStart(const QString &program, const QString &file)

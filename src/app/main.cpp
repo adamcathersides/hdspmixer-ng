@@ -25,6 +25,9 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationVersion(QStringLiteral(HDSPMIXER_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("hdspmixer-ng"));
     // No dash: KDE would cut the name there, and icon themes have one for the old hdspmixer.
+    // Installed somewhere that icon themes do not know of, such as in an AppImage
+    QIcon::setThemeSearchPaths(QIcon::themeSearchPaths()
+                               << QCoreApplication::applicationDirPath() + QLatin1String("/../share/icons"));
     QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("hdspmixerng")));
 
     QCommandLineParser parser;
@@ -49,14 +52,16 @@ int main(int argc, char *argv[])
         socket = QFileInfo(socket).absoluteFilePath(); // the service has another directory
 
     MixerClient client(socket.isEmpty() ? places.socket : socket);
-    const LaunchPlan plan =
-        launchPlan(simulated, QCoreApplication::applicationDirPath(), socket);
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const AppImage appImage =
+        ownAppImage(appDir, qEnvironmentVariable("APPDIR"), qEnvironmentVariable("APPIMAGE"));
+    const LaunchPlan plan = launchPlan(simulated, appDir, socket, appImage);
     client.setStopCommand(plan.stopCommand);
     ServiceLauncher launcher(client, plan);
     WindowMemory memory(places.configDir + QLatin1String("/window.ini"));
     Look look(places.configDir + QLatin1String("/window.ini"));
     Look::instance = &look;
-    LoginStart loginStart(loginStartProgram(simulated, socket, ::geteuid() == 0),
+    LoginStart loginStart(loginStartProgram(simulated, socket, ::geteuid() == 0, !appImage.file.isEmpty()),
                           places.configDir + QLatin1String("/window.ini"));
     LoginStart::instance = &loginStart;
     MixerForeign::instance = &client;
