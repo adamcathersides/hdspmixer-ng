@@ -98,6 +98,8 @@ Window {
     }
 
     Binding { target: Mixer; property: "perStrip"; value: Look.perStripOutputs }
+    Binding { target: Mixer; property: "inputsPostFader"; value: Look.inputsPostFader }
+    Binding { target: Mixer; property: "playbacksPostFader"; value: Look.playbacksPostFader }
     Binding { target: Mixer.meters; property: "overSamples"; value: Look.overSamples }
     Binding { target: Mixer.meters; property: "overHoldMs"; value: Look.overHold === "3" ? 3000 : 0 }
     Binding { target: Mixer.meters; property: "holdPeaks"; value: Look.meterHold < 0 }

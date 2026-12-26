@@ -129,11 +129,26 @@ void MeterStore::setRmsCount(int count)
         notify();
 }
 
-void MeterStore::acceptFrame(QByteArrayView payload)
+void MeterStore::restart(const std::vector<int> &indices)
+{
+    if (indices.empty())
+        return;
+    for (int i : indices)
+        if (contains(i))
+            peak_[size_t(i)] = rms_[size_t(i)] = highest_[size_t(i)] = loudest_[size_t(i)] = 0.0f;
+    emit heldCleared();
+    notify();
+}
+
+void MeterStore::acceptFrame(QByteArrayView payload, std::span<const float> gains)
 {
     if (payload.size() != qsizetype(peak_.size() * 9)
         || !decodeMeters(payload, peak_, rms_, frameOver_))
         return;
+    for (size_t i = 0; i < std::min(gains.size(), peak_.size()); ++i) {
+        peak_[i] *= gains[i];
+        rms_[i] *= gains[i];
+    }
     const qint64 now = clock_.elapsed();
     bool some = false;
     for (size_t i = 0; i < over_.size(); ++i) {

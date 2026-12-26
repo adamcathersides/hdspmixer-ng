@@ -171,6 +171,18 @@ void Look::setViewButtons(bool shown)
         emit changed();
 }
 
+void Look::setInputsPostFader(bool post)
+{
+    if (std::exchange(inputsPostFader_, post) != post)
+        emit changed();
+}
+
+void Look::setPlaybacksPostFader(bool post)
+{
+    if (std::exchange(playbacksPostFader_, post) != post)
+        emit changed();
+}
+
 void Look::resetMeters()
 {
     set(defaults(theme_));
@@ -218,6 +230,8 @@ void Look::load()
     faderDoubleClick_ = text("faderDoubleClick") != u"false";
     perStripOutputs_ = flag("perStripOutputs");
     viewButtons_ = flag("viewButtons");
+    inputsPostFader_ = flag("inputsPostFader");
+    playbacksPostFader_ = flag("playbacksPostFader");
     saved_ = values();
     if (byTheme && !m.segmentsByTheme) // then the file is not what these say
         saved_.removeIf([](const auto &value) { return value.key() == u"meterSegments" || value.key() == u"segmentsByTheme"; });
@@ -239,6 +253,8 @@ QVariantMap Look::values() const
         { "faderDoubleClick", faderDoubleClick_ },
         { "perStripOutputs", perStripOutputs_ },
         { "viewButtons", viewButtons_ },
+        { "inputsPostFader", inputsPostFader_ },
+        { "playbacksPostFader", playbacksPostFader_ },
     };
 }
 

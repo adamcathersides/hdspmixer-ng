@@ -13,6 +13,24 @@ meters, **L** and **R**.
 
 These are the defaults. The meters have not been tried with a signal on a real card yet.
 
+## Pre-fader or post-fader
+
+**Post meters**, below the groups in the control room panel, has a button for the inputs and one for
+the playbacks.
+
+![Post meters, with Inputs on and Playback off](../../../assets/pictures/post-meters.png)
+
+| Button | The meters show |
+|---|---|
+| Off: pre-fader | The level of the channel itself, wherever its fader is. This is the default. |
+| On: post-fader | The level after the fader. A channel that is muted, or silent because of a solo, shows nothing. |
+
+- Post-fader follows the fader you see: the one for the selected output, or for the strip's own output with
+  [per-strip outputs](/hdspmixer-ng/mixing/per-strip-outputs/). Pan is not included.
+- Output meters are always post-fader.
+- Over lights always show overs of the channel itself.
+- The choice changes only the display, never the sound. It is kept for the next start.
+
 ## Peak readout
 
 The **Classic** [theme](/hdspmixer-ng/themes/) shows a number above each meter: the highest peak

@@ -37,6 +37,9 @@ class Look : public QObject {
     Q_PROPERTY(bool faderDoubleClick READ faderDoubleClick WRITE setFaderDoubleClick NOTIFY changed) // sets 0 dB
     Q_PROPERTY(bool perStripOutputs READ perStripOutputs WRITE setPerStripOutputs NOTIFY changed) // see MixerClient::perStrip
     Q_PROPERTY(bool viewButtons READ viewButtons WRITE setViewButtons NOTIFY changed) // in the control panel
+    // Whether the meters of these rows show the level after the fader
+    Q_PROPERTY(bool inputsPostFader READ inputsPostFader WRITE setInputsPostFader NOTIFY changed)
+    Q_PROPERTY(bool playbacksPostFader READ playbacksPostFader WRITE setPlaybacksPostFader NOTIFY changed)
     Q_PROPERTY(bool metersAreDefault READ metersAreDefault NOTIFY changed)
 public:
     // Without a file nothing is kept.
@@ -60,6 +63,8 @@ public:
     bool faderDoubleClick() const { return faderDoubleClick_; }
     bool perStripOutputs() const { return perStripOutputs_; }
     bool viewButtons() const { return viewButtons_; }
+    bool inputsPostFader() const { return inputsPostFader_; }
+    bool playbacksPostFader() const { return playbacksPostFader_; }
     bool metersAreDefault() const { return meters_ == defaults(theme_); }
 
     // The classic theme has segments as long as the user has not chosen otherwise.
@@ -75,6 +80,8 @@ public:
     void setFaderDoubleClick(bool);
     void setPerStripOutputs(bool);
     void setViewButtons(bool);
+    void setInputsPostFader(bool);
+    void setPlaybacksPostFader(bool);
     Q_INVOKABLE void resetMeters();
 
     MeterStyle meterStyle() const;
@@ -109,6 +116,7 @@ private:
     bool faderDoubleClick_ = true;
     bool perStripOutputs_ = false;
     bool viewButtons_ = false;
+    bool inputsPostFader_ = false, playbacksPostFader_ = false;
 };
 
 } // namespace hdsp
