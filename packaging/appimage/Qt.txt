@@ -1,0 +1,18 @@
+This AppImage contains Qt @QT_VERSION@, unchanged but for the path in each file that says
+where the others are. Copyright (C) The Qt Company Ltd. and other contributors.
+
+Qt is used here under the GNU Lesser General Public License, version 3: see LGPL-3 and
+GPL-3 in this folder. The .spdx files name the parts by others in Qt, with their
+copyright and licence.
+
+The source code: https://download.qt.io/archive/qt/@QT_SERIES@/@QT_VERSION@/
+
+To use another Qt @QT_SERIES@ or later, unpack the AppImage with --appimage-extract, replace the
+files in squashfs-root/usr, and start squashfs-root/AppRun.
+
+The other libraries are from Debian. The folder of each has its licence. The source
+code: https://sources.debian.org/
+
+The program in front of the packed files is https://github.com/AppImage/type2-runtime
+@RUNTIME_VERSION@, under the MIT licence. It contains libfuse (LGPL 2.1), squashfuse
+(BSD), zlib, zstd (BSD), mimalloc (MIT) and musl (MIT).
