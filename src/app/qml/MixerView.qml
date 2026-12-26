@@ -29,6 +29,7 @@ FocusScope {
     }
     function toggleRow(row: int) {
         closeMenus();
+        endWheelRun();
         folding.restart();
         rows[row].expanded = !rows[row].expanded;
     }
@@ -110,8 +111,14 @@ FocusScope {
         }
         onYChanged: root.checkFocus()
         onHeightChanged: root.checkFocus()
-        onLetGo: pair => root.letGo(pair)
-        onReshaped: closeMenus()
+        onLetGo: pair => {
+            root.endWheelRun();
+            root.letGo(pair);
+        }
+        onReshaped: {
+            closeMenus();
+            root.endWheelRun();
+        }
         onMenuRequested: (strip, x, y, part) => part === "output" ? outputMenu.openFor(strip, x, y) : menu.openFor(strip, x, y, part)
         Behavior on height {
             enabled: folding.running
@@ -158,6 +165,28 @@ FocusScope {
             y: outputs.y - 2
             width: root.width
         }
+    }
+
+    // All that the wheel does until it rests, it does to one thing. If something else comes
+    // under the pointer, it only scrolls from there on: the hand does not know.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        onWheel: event => {
+            if (!scroll.wheeling)
+                turning.restart();
+            event.accepted = false; // it is for what is below
+        }
+    }
+    Timer {
+        id: turning
+        interval: scroll.pause.interval
+    }
+    function endWheelRun() {
+        if (!turning.running)
+            return;
+        turning.stop();
+        scroll.hold();
     }
 
     ScrollHandle {
@@ -275,10 +304,12 @@ FocusScope {
     }
     onScrollXChanged: {
         closeMenus();
+        endWheelRun();
         checkFocus();
     }
     onScrollYChanged: {
         closeMenus();
+        endWheelRun();
         checkFocus();
     }
     onVisibleChanged: {
@@ -292,10 +323,15 @@ FocusScope {
     onEnabledChanged: if (!enabled) closeMenus()
     Connections {
         target: Mixer
-        function onSelectedPairChanged() { closeMenus(); }
+        function onSelectedPairChanged() {
+            root.closeMenus();
+            root.endWheelRun();
+        }
+        function onStripOutputsChanged() { root.endWheelRun(); }
         function onPerStripChanged() {
             root.closeMenus();
             root.endDrags();
+            root.endWheelRun();
             root.checkFocus(); // the buttons of the outputs come or go
         }
         function onConnectedChanged() { closeMenus(); }
