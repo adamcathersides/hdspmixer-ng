@@ -103,6 +103,7 @@ struct World {
     {
         return { .unit = {}, .programs = programs, .arguments = simArguments(),
                  .logFile = path("state/logs/test.log"),
+                 .environment = {},
                  .stopCommand = "hdspmixerd --stop",
                  .systemctl = path("no systemctl"), .journalctl = path("no journalctl") };
     }
@@ -230,6 +231,91 @@ private slots:
         QCOMPARE(plan.programs.value(0), beside);
         QVERIFY(QFile::remove(beside));
         QCOMPARE(launchPlan(false, app).unit, QString("hdspmixerd.service"));
+    }
+
+    void whichAppImage()
+    {
+        World world;
+        for (const char *dir : { "mount/usr/bin", "mount2/usr/bin", "appimage_extracted_1a/usr/bin", "installed" })
+            QDir().mkpath(world.path(dir));
+        const QString file = world.script("our mixer.AppImage", "exit 1");
+        const QString inside = world.path("mount/usr/bin");
+        AppImage own = ownAppImage(inside, world.path("mount"), file);
+        QCOMPARE(own.file, file);
+        QVERIFY(!own.unpacked);
+        own = ownAppImage(world.path("appimage_extracted_1a/usr/bin"), world.path("appimage_extracted_1a"), file);
+        QCOMPARE(own.file, file);
+        QVERIFY(own.unpacked);
+        // TMPDIR may be a link.
+        QVERIFY(QFile::link(world.path("mount"), world.path("link")));
+        QCOMPARE(ownAppImage(inside, world.path("link"), file).file, file);
+
+        // Inherited from another AppImage, such as a terminal
+        QCOMPARE(ownAppImage(world.path("installed"), world.path("mount"), file).file, QString());
+        QCOMPARE(ownAppImage(world.path("mount2/usr/bin"), world.path("mount"), file).file, QString());
+        QCOMPARE(ownAppImage(inside, world.path("gone"), file).file, QString());
+        QCOMPARE(ownAppImage(inside, {}, file).file, QString());
+        QCOMPARE(ownAppImage(inside, world.path("mount"), {}).file, QString());
+        QCOMPARE(ownAppImage(inside, world.path("mount"), world.path("gone.AppImage")).file, QString());
+        QCOMPARE(ownAppImage(inside, world.path("mount"), world.path("mount")).file, QString());
+        QVERIFY(QFile::setPermissions(file, QFile::ReadOwner));
+        QCOMPARE(ownAppImage(inside, world.path("mount"), file).file, QString());
+    }
+
+    void plansInAnAppImage()
+    {
+        World world;
+        QDir().mkpath(world.path("app"));
+        world.script("app/hdspmixerd", "exit 1"); // goes when the window does
+        world.script("bin/hdspmixerd", "exit 1"); // another version
+        const QString app = world.path("app"), file = "/opt/our mixer.AppImage";
+
+        LaunchPlan plan = launchPlan(false, app, {}, { file });
+        QCOMPARE(plan.unit, QString());
+        QCOMPARE(plan.programs, QStringList(file));
+        QCOMPARE(plan.arguments, QStringList("--service") + launchPlan(false, app).arguments);
+        QCOMPARE(plan.environment, QStringList());
+        QCOMPARE(plan.stopCommand, QString("'/opt/our mixer.AppImage' --service --stop"));
+        QCOMPARE(launchPlan(true, app, {}, { file }).stopCommand,
+                 QString("'/opt/our mixer.AppImage' --service --stop --sim"));
+        // Never a second service for the real card
+        QVERIFY(launchPlan(false, app, world.socket(), { file }).isEmpty());
+
+        plan = launchPlan(false, app, {}, { file, true });
+        QCOMPARE(plan.programs, QStringList(file));
+        QCOMPARE(plan.environment, QStringList({ "APPIMAGE_EXTRACT_AND_RUN=1",
+                                                 "TMPDIR=" + world.path("cache/hdspmixer-ng") }));
+        QCOMPARE(plan.stopCommand,
+                 QString("'/opt/our mixer.AppImage' --appimage-extract-and-run --service --stop"));
+        QCOMPARE(launchPlan(false, app).environment, QStringList());
+    }
+
+    void startsTheServiceOfAnAppImage()
+    {
+        World world;
+        // Does what AppRun does, and notes its environment.
+        const QString file = world.script("mixer.AppImage",
+            QStringLiteral("echo \"$TMPDIR\" > '%1'\n[ \"$1\" = --service ] || exit 9\nshift\nexec '%2' \"$@\"")
+                .arg(world.path("tmpdir"), HDSPMIXERD_PATH));
+        LaunchPlan plan = world.plan({ file });
+        plan.arguments.prepend("--service");
+        plan.environment = { "TMPDIR=" + world.path("a=b") };
+        App app(world, plan);
+        app.launcher.start();
+        QTRY_VERIFY_WITH_TIMEOUT(app.client.connected(), 6000);
+        QCOMPARE(readFile(world.path("tmpdir")).trimmed(), QFile::encodeName(world.path("a=b")));
+        QVERIFY(QFileInfo(world.path("a=b")).isDir());
+    }
+
+    void appImageGone()
+    {
+        World world;
+        LaunchPlan plan = world.plan({ world.path("gone.AppImage") });
+        plan.arguments.prepend("--service");
+        App app(world, plan);
+        app.launcher.start();
+        QTRY_VERIFY(app.failed());
+        QVERIFY2(app.launcher.problem().startsWith(world.path("gone.AppImage")), qPrintable(app.launcher.problem()));
     }
 
     void stopCommands()

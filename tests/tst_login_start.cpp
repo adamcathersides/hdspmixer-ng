@@ -46,6 +46,7 @@ private slots:
         QCOMPARE(loginStartProgram(true, usual, false), QString());
         QCOMPARE(loginStartProgram(false, "/tmp/other.sock", false), QString()); // whatever is there
         QCOMPARE(loginStartProgram(false, {}, true), QString());
+        QCOMPARE(loginStartProgram(false, {}, false, true), QString()); // in an AppImage
     }
 
     // As with the simulated card.

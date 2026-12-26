@@ -64,6 +64,40 @@ arch)
     as_builder env -C "$startdir" PACKAGER="$maintainer" BUILDDIR="$work" PKGDEST="$work" makepkg
     cp "$work"/*.pkg.tar.zst "$out/package/"
     ;;
+appimage)
+    # The last version of the 6.8 series that is on Qt's server for all.
+    qt_version=6.8.3
+    # Mounts the AppImage and starts it. Needs no libfuse2 on the system.
+    runtime_version=20251108
+    runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+    here=$tree/packaging/appimage
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -q
+    # The second line is what Qt needs, the third what makes the AppImage.
+    apt-get install -qy --no-install-recommends build-essential pkg-config cmake ninja-build libasound2-dev \
+        libgl-dev libegl-dev libfontconfig1 libdbus-1-3 libglib2.0-0 libgssapi-krb5-2 libxkbcommon-x11-0 \
+        libxcb-{cursor0,icccm4,image0,keysyms1,randr0,render-util0,shape0,sync1,xfixes0,xkb1} libx11-xcb1 \
+        libwayland-{client0,cursor0,egl1} \
+        python3-venv ca-certificates curl patchelf squashfs-tools libicu72
+    curl -sSfL --retry 3 -o "$work/runtime" \
+        "https://github.com/AppImage/type2-runtime/releases/download/$runtime_version/runtime-x86_64"
+    sha256sum -c <<<"$runtime_sha256  $work/runtime"
+    python3 -m venv "$work/venv"
+    "$work/venv/bin/pip" install -q --no-cache-dir --only-binary=:all: --require-hashes -r "$here/aqt.txt"
+    # It checks what it downloads against the checksums on Qt's server.
+    env -C "$work" venv/bin/aqt install-qt linux desktop "$qt_version" linux_gcc_64 -O "$work/qt" \
+        --archives icu qtbase qtdeclarative qtsvg qtwayland
+    qt=$work/qt/$qt_version/gcc_64
+    export PKG_CONFIG_PATH=$qt/lib/pkgconfig
+    cp -r "$tree" "$work/source"
+    chown -R builder "$work"
+    as_builder cmake -S "$work/source" -B "$work/build" -G Ninja -DCMAKE_PREFIX_PATH="$qt" -DCMAKE_INSTALL_PREFIX=/usr
+    as_builder cmake --build "$work/build"
+    as_builder ctest --test-dir "$work/build" --output-on-failure
+    DESTDIR=$work/AppDir cmake --install "$work/build" --strip
+    bash "$here/bundle.sh" "$work/AppDir" "$qt" "$work/runtime" "$runtime_version" \
+        "$out/package/hdspmixer-ng-$version-x86_64.AppImage"
+    ;;
 esac
 
 # For the check: takes the picture of the installed program's window.
