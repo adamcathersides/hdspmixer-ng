@@ -297,6 +297,57 @@ private slots:
         QCOMPARE(WindowMemory(file).property("panel"), QVariant(false));
     }
 
+    // Each window saves what was changed in it, and nothing else.
+    void twoWindowsSave()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("window.ini"));
+        const QStringList outputs{ "playback/adat1.1=adat1.3" };
+        {
+            WindowMemory first(file);
+            Look firstLook(file);
+            {
+                WindowMemory second(file);
+                Look secondLook(file);
+                second.setProperty("stripOutputs", outputs);
+                second.setProperty("panel", false);
+                secondLook.setMeterRange(90);
+                secondLook.setTheme("classic");
+            }
+            first.setProperty("size", QSize(900, 700));
+            firstLook.setMeterFall("slow");
+        }
+        const WindowMemory memory(file);
+        QCOMPARE(memory.property("stripOutputs").toStringList(), outputs);
+        QCOMPARE(memory.property("panel"), QVariant(false));
+        QCOMPARE(memory.property("size").toSize(), QSize(900, 700));
+        const Look look(file);
+        QCOMPARE(look.meterRange(), 90);
+        QCOMPARE(look.theme(), "classic");
+        QCOMPARE(look.meterFall(), "slow");
+    }
+    // Classic brings its segments. Another window that leaves it does not know of them.
+    void segmentsGoWithTheThemeInAnotherWindow()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("window.ini"));
+        {
+            Look first(file);
+            {
+                Look second(file);
+                second.setTheme("classic");
+            }
+            first.setTheme("light");
+        }
+        {
+            Look look(file);
+            QCOMPARE(look.theme(), "light");
+            QCOMPARE(look.meterSegments(), false);
+            look.setMeterSegments(true); // now it is the user's choice
+        }
+        QCOMPARE(Look(file).meterSegments(), true);
+    }
+
     // Keys by their place on the keyboard: with another layout, or with Shift, they
     // are called something else.
     void heldKey()

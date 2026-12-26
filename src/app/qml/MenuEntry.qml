@@ -21,6 +21,8 @@ T.MenuItem {
     Accessible.checkable: marks
     Accessible.checked: chosen
     Accessible.description: note
+    // The key that opened the menu may still be down.
+    Keys.onPressed: event => event.accepted = event.isAutoRepeat && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
     onTriggered: (menu as PopupMenu)?.used(root, pressX, pressY)
     background: Rectangle {
         radius: Theme.popupItemRadius

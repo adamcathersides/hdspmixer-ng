@@ -34,7 +34,7 @@ std::vector<NetworkChoice> networkChoices()
                 continue;
             const QHostAddress network(address.toIPv4Address() & (~quint32(0) << (32 - length)));
             choices.push_back({ interface.name(), QStringLiteral("%1/%2").arg(network.toString()).arg(length),
-                                address, loopback });
+                                address, loopback, interface.index() });
         }
     }
     std::stable_partition(choices.begin(), choices.end(),

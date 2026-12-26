@@ -236,6 +236,56 @@ StripScene {
             verify(fader.position > position);
         }
 
+        // What the wheel turns until it rests is one level, whatever comes under the pointer.
+        function test_changesUnderATurningWheel_data() {
+            return [
+                { tag: "another mix", change: () => Mixer.selectedPair = 1 },
+                { tag: "scrolled", change: () => mixer.scrollX = 2 * (mixer.pairWidth + Theme.pairGap) },
+                { tag: "linked", change: () => Mixer.set("/playback/1/link", 1) },
+                { tag: "per-strip outputs", change: () => Mixer.perStrip = true, first: () => Mixer.selectedPair = 1 },
+                { tag: "another output", change: () => Mixer.showPair(1, 0, 1), first: () => Mixer.perStrip = true },
+                { tag: "a row folded", change: () => mixer.toggleRow(0) }
+            ];
+        }
+        function test_changesUnderATurningWheel(data) {
+            mixer.width = 900;
+            for (const ch of [1, 2, 5, 6])
+                for (const pair of [1, 2])
+                    Mixer.set("/playback/" + ch + "/send/" + pair + "/level", 0.5);
+            data.first?.();
+            const at = center(control(1, 0, "fader"));
+            const turn = () => mouseWheel(mixer, at.x, at.y, 0, 120);
+            tryCompare(control(1, 0, "fader"), "wheelAdjusts", true);
+            let before = levels();
+            turn();
+            verify(levels() !== before);
+            data.change();
+            before = levels();
+            wait(50); // until the strips are in their new places
+            for (let i = 0; i < 12; ++i) { // for longer than a row takes to fold
+                turn();
+                wait(20);
+            }
+            const after = levels();
+            const rested = control(1, 0, "fader");
+            tryCompare(rested, "wheelAdjusts", true, 1000);
+            mixer.scrollX = 0;
+            tryCompare(rested, "wheelAdjusts", true, 1000);
+            const p = center(rested);
+            mouseWheel(mixer, p.x, p.y, 0, 120);
+            const last = levels();
+            cleanupPerStrip();
+            verify(after === before, "changed a level");
+            verify(last !== before);
+        }
+        // Without one, the next turn counts at once.
+        function test_wheelAfterSelectingAMix() {
+            Mixer.set("/playback/1/send/2/level", 0.5);
+            Mixer.selectedPair = 1;
+            mouseWheel(control(1, 0, "fader"), 10, 50, 0, 120);
+            verify(Rig.shown("/playback/1/send/2/level") > 0.5);
+        }
+
         function test_smallWindowScrollsDown() {
             mixer.height = 480;
             verify(mixer.maxScrollY > 0);
@@ -391,6 +441,12 @@ StripScene {
             compare(menu.itemAt(2).text, Mixer.pairNames[2]);
             verify(menu.itemAt(2).chosen && !menu.itemAt(3).chosen);
             verify(menu.itemAt(0).strong && !menu.itemAt(2).strong);
+            // They follow the levels, whoever changes those.
+            Mixer.set("/playback/3/send/4/level", 1);
+            compare(menu.itemAt(3).chosen, true);
+            tryVerify(() => Rig.value("/playback/3/send/4/level") === 1);
+            Rig.set("/playback/3/send/4/level", 0);
+            tryCompare(menu.itemAt(3), "chosen", false);
             waitForRendering(mixer, 100);
             mouseClick(menu.itemAt(2));
             tryCompare(menu, "visible", false);

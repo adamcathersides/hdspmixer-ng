@@ -24,8 +24,8 @@ public:
     static QString defaultDir(bool simulated = false);
 
     // nullopt without a warning if there is no file. A file that is damaged or
-    // of another version is renamed to <file>.bad, with a warning. If that fails,
-    // save tries again, and fails as well until it has worked.
+    // of another version is renamed to <file>.bad, or .bad.2 and so on, with a
+    // warning. If that fails, save tries again, and fails as well until it has worked.
     std::optional<QJsonObject> load(const QString &cardIdentity, QString *warning);
     // Adds the version. The old file stays intact if this fails.
     bool save(const QString &cardIdentity, const QJsonObject &);
@@ -38,7 +38,7 @@ public:
     QString path(const QString &cardIdentity) const;
 
 private:
-    bool keepBad(const QString &file); // true once it is out of the way
+    bool keepBad(const QString &file, const QString &badName); // true once it is out of the way
 
     QString dir_;
     QSet<QString> bad_; // files that are still in their place

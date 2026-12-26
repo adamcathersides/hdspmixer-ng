@@ -67,8 +67,8 @@ Item {
         height: root.height
         focusPolicy: Qt.StrongFocus
         onClicked: root.toggled(pressX, pressY)
-        Keys.onReturnPressed: click()
-        Keys.onEnterPressed: click()
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
         onHoveredChanged: hovered ? Tips.show(root.expanded ? header : label, root.expanded ? qsTr("Hide (%1)").arg(root.row + 1) : qsTr("Show (%1)").arg(root.row + 1))
                                   : Tips.hideAny()
         Accessible.name: root.title

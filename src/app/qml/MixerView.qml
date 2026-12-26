@@ -29,6 +29,7 @@ FocusScope {
     }
     function toggleRow(row: int) {
         closeMenus();
+        endWheelRun();
         folding.restart();
         rows[row].expanded = !rows[row].expanded;
     }
@@ -110,8 +111,14 @@ FocusScope {
         }
         onYChanged: root.checkFocus()
         onHeightChanged: root.checkFocus()
-        onLetGo: pair => root.letGo(pair)
-        onReshaped: closeMenus()
+        onLetGo: pair => {
+            root.endWheelRun();
+            root.letGo(pair);
+        }
+        onReshaped: {
+            closeMenus();
+            root.endWheelRun();
+        }
         onMenuRequested: (strip, x, y, part) => part === "output" ? outputMenu.openFor(strip, x, y) : menu.openFor(strip, x, y, part)
         Behavior on height {
             enabled: folding.running
@@ -158,6 +165,28 @@ FocusScope {
             y: outputs.y - 2
             width: root.width
         }
+    }
+
+    // All that the wheel does until it rests, it does to one thing. If something else comes
+    // under the pointer, it only scrolls from there on: the hand does not know.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        onWheel: event => {
+            if (!scroll.wheeling)
+                turning.restart();
+            event.accepted = false; // it is for what is below
+        }
+    }
+    Timer {
+        id: turning
+        interval: scroll.pause.interval
+    }
+    function endWheelRun() {
+        if (!turning.running)
+            return;
+        turning.stop();
+        scroll.hold();
     }
 
     ScrollHandle {
@@ -232,8 +261,11 @@ FocusScope {
         rest.focus = true;
     }
     // Whether at least half of a control can be seen. For one that is being
-    // dragged, any part of it will do.
+    // dragged, any part of it will do. While the matrix is shown nothing is visible, but
+    // that ends nothing here.
     function inView(control: T.Control): bool {
+        if (visible && !control.visible)
+            return false;
         const at = control.mapToItem(root, 0, 0);
         const w = Math.min(at.x + control.width, labelWidth + scroll.seenWidth) - Math.max(at.x, labelWidth);
         const h = Math.min(at.y + control.height, viewHeight) - Math.max(at.y, 0);
@@ -272,22 +304,35 @@ FocusScope {
     }
     onScrollXChanged: {
         closeMenus();
+        endWheelRun();
         checkFocus();
     }
     onScrollYChanged: {
         closeMenus();
+        endWheelRun();
         checkFocus();
     }
-    onVisibleChanged: if (visible) scroll.hold()
+    onVisibleChanged: {
+        if (!visible)
+            return;
+        scroll.hold();
+        checkFocus();
+    }
     onWidthChanged: closeMenus()
     onHeightChanged: closeMenus()
     onEnabledChanged: if (!enabled) closeMenus()
     Connections {
         target: Mixer
-        function onSelectedPairChanged() { closeMenus(); }
+        function onSelectedPairChanged() {
+            root.closeMenus();
+            root.endWheelRun();
+        }
+        function onStripOutputsChanged() { root.endWheelRun(); }
         function onPerStripChanged() {
             root.closeMenus();
             root.endDrags();
+            root.endWheelRun();
+            root.checkFocus(); // the buttons of the outputs come or go
         }
         function onConnectedChanged() { closeMenus(); }
     }

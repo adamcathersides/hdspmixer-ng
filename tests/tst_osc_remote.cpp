@@ -497,15 +497,54 @@ private slots:
         QCOMPARE(rig.got(kB, "/pong").size(), size_t(1));
     }
 
-    void not17Peers()
+    // Some programs send each command from a new port. The newest is always heard, and
+    // takes the place of the one that has been silent for the longest time.
+    void aNewPortForEachCommand()
     {
         Rig rig;
-        for (quint16 port = 6000; port < 6020; ++port)
+        rig.follow(kA); // a program that only listens
+        for (int i = 0; i < 40; ++i) {
+            rig.say(quint16(6000 + i), "/output/1/level/db", { float(-10 - i) });
+            QVERIFY2(std::abs(rig.value({ Kind::OutputLevel, Row::Output, 0 }) - std::pow(10.0, (-10 - i) / 20.0)) < 1e-6,
+                     QByteArray::number(i));
+            rig.pass(100);
+        }
+        rig.sent.clear();
+        rig.window(kMute, 1);
+        rig.pass(100);
+        QCOMPARE(rig.last(kA, "/input/1/mute"), std::optional(1.0f));
+        QVERIFY(rig.sent.size() <= OscRemote::kMaxPeers);
+    }
+
+    void talkStaysWhenOthersCome()
+    {
+        Rig rig;
+        rig.say(kA, "/talkback/on", { 1 });
+        for (quint16 port = 6000; port < 6040; ++port)
             rig.say(port, "/ping");
-        QCOMPARE(rig.sent.size(), size_t(16));
-        rig.pass(31'000);
-        rig.say(6019, "/ping");
-        QCOMPARE(rig.sent.size(), size_t(17));
+        QCOMPARE(rig.value(kTalkback), 1.0);
+    }
+
+    // "Off" may come from another port than "on" did.
+    void talkEndsFromAnotherPort()
+    {
+        Rig rig;
+        const QHostAddress other(QStringLiteral("192.0.2.8"));
+        rig.remote->setDevices({ { kTablet }, { other } }, false);
+        rig.say(kA, "/talkback/on", { 1 });
+        rig.say(kA, "/talkback/on", { 0 }, other); // somebody else's
+        QCOMPARE(rig.value(kTalkback), 1.0);
+        rig.say(kB, "/talkback/on", { 0 });
+        QCOMPARE(rig.value(kTalkback), 0.0);
+
+        // But not if it only returns what it was told before.
+        rig.pass(2000);
+        rig.say(kB, "/subscribe", { std::string("/talkback/on") });
+        rig.pass(100);
+        QCOMPARE(rig.last(kB, "/talkback/on"), std::optional(0.0f));
+        rig.say(kA, "/talkback/on", { 1 });
+        rig.say(kB, "/talkback/on", { 0 });
+        QCOMPARE(rig.value(kTalkback), 1.0);
     }
 
     void answersAreNotAnswered()

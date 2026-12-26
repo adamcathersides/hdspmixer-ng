@@ -175,6 +175,79 @@ StripScene {
             compare(control(0, 0, "fader").position, position);
         }
 
+        // The buttons of the outputs go when all strips show the same mix.
+        function test_hidingTakesTheFocus() {
+            Mixer.perStrip = true;
+            const button = control(1, 2, "outputs");
+            for (const key of [Qt.Key_Return, Qt.Key_Space]) {
+                Mixer.perStrip = true;
+                button.forceActiveFocus(Qt.TabFocusReason);
+                verify(button.activeFocus);
+                Mixer.perStrip = false;
+                keyClick(key); // at once
+                verify(!mixer.outputMenu.visible);
+            }
+            Mixer.perStrip = true;
+            button.forceActiveFocus(Qt.TabFocusReason);
+            Mixer.perStrip = false;
+            tryVerify(() => !button.activeFocus); // without a key
+            keyClick(Qt.Key_Up);
+            focused(1, 2, "solo"); // the nearest to where it was
+        }
+        // One that is only behind the matrix keeps it.
+        function test_hidingTheMixerKeepsTheFocus() {
+            const fader = control(1, 2, "fader");
+            fader.forceActiveFocus(Qt.TabFocusReason);
+            mixer.visible = false;
+            mixer.height = 900;
+            wait(50);
+            mixer.visible = true;
+            wait(50);
+            verify(fader.focus);
+        }
+
+        function test_heldEnterClicksOnce_data() {
+            return [{ tag: "Return", key: Qt.Key_Return }, { tag: "Enter", key: Qt.Key_Enter }];
+        }
+        function test_heldEnterClicksOnce(data) {
+            const hold = () => {
+                keyPress(data.key);
+                for (let i = 0; i < 3; ++i)
+                    Rig.repeatKey(data.key, "\r");
+                keyRelease(data.key);
+            };
+            const link = findChild(pair(1, 1), "link");
+            link.forceActiveFocus(Qt.TabFocusReason);
+            hold();
+            compare(Rig.shown("/playback/3/link"), 1);
+            const header = findChild(mixer.rows[0], "rowHeader");
+            header.forceActiveFocus(Qt.TabFocusReason);
+            hold();
+            verify(!mixer.rows[0].expanded);
+            let clicks = 0;
+            Mixer.perStrip = true;
+            const button = control(1, 4, "outputs"), count = () => ++clicks;
+            button.clicked.connect(count);
+            button.forceActiveFocus(Qt.TabFocusReason);
+            hold();
+            button.clicked.disconnect(count);
+            mixer.closeMenus();
+            compare(clicks, 1);
+            // Nor does it choose from the menu that it opened.
+            tryCompare(mixer.outputMenu, "visible", false);
+            const outputs = Mixer.stripOutputs;
+            button.forceActiveFocus(Qt.TabFocusReason);
+            keyPress(data.key);
+            tryCompare(mixer.outputMenu, "opened", true);
+            Rig.repeatKey(data.key, "\r");
+            keyRelease(data.key);
+            const open = mixer.outputMenu.visible;
+            mixer.closeMenus();
+            Mixer.perStrip = false;
+            verify(open);
+            compare(Mixer.stripOutputs, outputs);
+        }
+
         function test_joiningTakesTheFocusAlong() {
             control(1, 1, "fader").forceActiveFocus(Qt.TabFocusReason);
             Mixer.set("/playback/1/link", 1);

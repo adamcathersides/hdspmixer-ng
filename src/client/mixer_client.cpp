@@ -609,6 +609,9 @@ void MixerClient::placeStrips(bool keep)
         return;
     const Layout &layout = mixer_.layout();
     const int pairs = int(layout.pairs.size());
+    // Speaker B plays Main's mix: what a strip sends to B itself is not heard.
+    const Roles &roles = mixer_.roles();
+    const int silent = roles.main >= 0 ? roles.speakerB : -1;
     for (Row row : { Row::Input, Row::Playback }) {
         const std::vector<Channel> &channels = row == Row::Input ? layout.inputs : layout.playbacks;
         std::vector<int> &shown = stripPairs_[size_t(row)];
@@ -623,11 +626,16 @@ void MixerClient::placeStrips(bool keep)
                         found = pair;
             if (found < 0 && known)
                 continue;
-            const int own = std::clamp(ch / 2, 0, std::max(pairs - 1, 0));
-            if (found < 0 && !plays(own))
+            int own = std::clamp(ch / 2, 0, std::max(pairs - 1, 0));
+            if (own == silent)
+                own = roles.main;
+            if (found < 0 && !plays(own)) {
+                if (silent >= 0 && plays(silent))
+                    found = roles.main;
                 for (int pair = pairs - 1; pair >= 0; --pair)
-                    if (plays(pair))
+                    if (pair != silent && plays(pair))
                         found = pair;
+            }
             shown[size_t(ch)] = found < 0 ? own : found;
         }
     }

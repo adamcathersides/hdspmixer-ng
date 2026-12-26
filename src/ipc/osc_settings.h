@@ -41,6 +41,7 @@ struct NetworkChoice {
     QString interface, network; // "eth0", "192.0.2.0/24"
     QHostAddress address;       // ours
     bool loopback = false;
+    int index = 0; // another one if the interface is made anew
     bool operator==(const NetworkChoice &) const = default;
 };
 

@@ -19,12 +19,16 @@ bool isThere(const QString &path)
     return info.exists() || info.isSymLink();
 }
 
-QString badName(const QString &path, int n)
-{
-    return path + QLatin1String(".bad") + (n > 1 ? QStringLiteral(".%1").arg(n) : QString());
-}
-
 } // namespace
+
+QString freeBadName(const QString &path)
+{
+    const QString first = path + QLatin1String(".bad");
+    QString name = first;
+    for (int n = 2; isThere(name); ++n)
+        name = first + QLatin1Char('.') + QString::number(n);
+    return name;
+}
 
 JsonFile::JsonFile(QString path, int version, std::function<bool(const QJsonObject &)> good)
     : path_(std::move(path)), version_(version), good_(std::move(good))
@@ -63,12 +67,10 @@ bool JsonFile::keepBad(QString *name)
 {
     if (!isThere(path_)) // somebody has done it
         bad_ = false;
-    int n = 1;
-    while (isThere(badName(path_, n)))
-        ++n;
+    const QString free = freeBadName(path_);
     if (name)
-        *name = badName(path_, n);
-    if (bad_ && QFile::rename(path_, badName(path_, n))) // does not replace
+        *name = free;
+    if (bad_ && QFile::rename(path_, free)) // does not replace
         bad_ = false;
     return !bad_;
 }

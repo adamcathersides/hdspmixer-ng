@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "app/look.h"
 
+#include "app/save_changed.h"
+
 #include <algorithm>
 #include <initializer_list>
 #include <utility>
@@ -206,32 +208,43 @@ void Look::load()
     if (isNumber)
         m.hold = hold;
     m.rmsPlus3 = flag("meterRmsPlus3");
-    m.segments = flag("meterSegments");
-    m.segmentsByTheme = m.segments && theme_ == u"classic" && flag("segmentsByTheme");
+    // Another window may have changed the theme without knowing of its segments.
+    const bool byTheme = flag("segmentsByTheme");
+    m.segments = flag("meterSegments") && (!byTheme || theme_ == u"classic");
+    m.segmentsByTheme = m.segments && byTheme;
     m.overSamples = settings_->value("overSamples").toInt();
     m.overHold = text("overHold");
     meters_ = valid(m);
     faderDoubleClick_ = text("faderDoubleClick") != u"false";
     perStripOutputs_ = flag("perStripOutputs");
     viewButtons_ = flag("viewButtons");
+    saved_ = values();
+    if (byTheme && !m.segmentsByTheme) // then the file is not what these say
+        saved_.removeIf([](const auto &value) { return value.key() == u"meterSegments" || value.key() == u"segmentsByTheme"; });
+}
+
+QVariantMap Look::values() const
+{
+    return {
+        { "theme", theme_ },
+        { "meterShows", meters_.shows },
+        { "meterRange", meters_.range },
+        { "meterFall", meters_.fall },
+        { "meterHold", meters_.hold },
+        { "meterRmsPlus3", meters_.rmsPlus3 },
+        { "meterSegments", meters_.segments },
+        { "segmentsByTheme", meters_.segmentsByTheme },
+        { "overSamples", meters_.overSamples },
+        { "overHold", meters_.overHold },
+        { "faderDoubleClick", faderDoubleClick_ },
+        { "perStripOutputs", perStripOutputs_ },
+        { "viewButtons", viewButtons_ },
+    };
 }
 
 void Look::save()
 {
-    settings_->setValue("theme", theme_);
-    settings_->setValue("meterShows", meters_.shows);
-    settings_->setValue("meterRange", meters_.range);
-    settings_->setValue("meterFall", meters_.fall);
-    settings_->setValue("meterHold", meters_.hold);
-    settings_->setValue("meterRmsPlus3", meters_.rmsPlus3);
-    settings_->setValue("meterSegments", meters_.segments);
-    settings_->setValue("segmentsByTheme", meters_.segmentsByTheme);
-    settings_->setValue("overSamples", meters_.overSamples);
-    settings_->setValue("overHold", meters_.overHold);
-    settings_->setValue("faderDoubleClick", faderDoubleClick_);
-    settings_->setValue("perStripOutputs", perStripOutputs_);
-    settings_->setValue("viewButtons", viewButtons_);
-    settings_->sync();
+    saveChanged(*settings_, saved_, values());
 }
 
 } // namespace hdsp

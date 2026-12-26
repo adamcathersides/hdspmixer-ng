@@ -1862,6 +1862,37 @@ private slots:
         QCOMPARE(role(next.playbacks(), 0, StripModel::PairRole).toInt(), 0);
     }
 
+    // Speaker B plays Main's mix, so its own sends are silent.
+    void perStripAvoidsSpeakerB()
+    {
+        Rig rig;
+        for (int pair = 0; pair < 13; ++pair)
+            for (int ch : { 2, 3, 4, 5, 8 })
+                rig.engine->set({ Kind::SendLevel, Row::Playback, ch, pair }, 0.0, 0);
+        rig.engine->set({ Kind::SendLevel, Row::Playback, 2, 1 }, 0.5, 0);
+        rig.engine->set({ Kind::SendLevel, Row::Playback, 4, 1 }, 0.5, 0);
+        rig.engine->set({ Kind::SendLevel, Row::Playback, 5, 1 }, 0.5, 0);
+        rig.engine->set({ Kind::SendLevel, Row::Playback, 5, 6 }, 0.5, 0);
+        MixerClient client(rig.path);
+        CONNECT(client);
+        const auto pair = [&](int ch) { return role(client.playbacks(), ch, StripModel::PairRole).toInt(); };
+        client.setRole(1, "speakerB");
+        QTRY_COMPARE(client.speakerBPair(), 1);
+        client.setPerStrip(true);
+        QCOMPARE(pair(2), 1); // without a Main it is an output like any other
+        client.setPerStrip(false);
+        client.setRole(3, "main");
+        QTRY_COMPARE(client.mainPair(), 3);
+        client.setPerStrip(true);
+        QCOMPARE(pair(2), 3); // plays to Speaker B, which is its own
+        QCOMPARE(pair(3), 3); // nowhere, and that is its own
+        QCOMPARE(pair(4), 3); // plays to Speaker B only
+        QCOMPARE(pair(5), 6); // to another as well
+        QCOMPARE(pair(8), 4); // nowhere: its own
+        client.showPair(kPlayback, 2, 1);
+        QCOMPARE(pair(2), 1); // chosen is chosen
+    }
+
     // An output that this speed lacks is chosen again when it is back.
     void perStripAtAnotherSpeed()
     {

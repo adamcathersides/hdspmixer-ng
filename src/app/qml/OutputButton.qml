@@ -19,8 +19,8 @@ T.AbstractButton {
     text: output
     onPressed: Tips.hide(root)
     onHoveredChanged: hovered ? Tips.show(root, qsTr("Output: %1. Click to select another.").arg(output)) : Tips.hide(root)
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
     Accessible.role: Accessible.ButtonMenu
     Accessible.name: qsTr("Output of %1: %2").arg(title).arg(output)
 

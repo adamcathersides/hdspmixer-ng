@@ -76,6 +76,7 @@ private:
     Peer *peerFor(const QHostAddress &, quint16 port, qint64 nowMs);
     Peer *add(std::unique_ptr<OscPeer>, qint64 nowMs);
     void remove(size_t index);
+    bool makeRoom(); // for one more
 
     void handle(Peer &, const osc::Message &, qint64 nowMs);
     void subscribe(Peer &, const osc::Message &, qint64 nowMs);
