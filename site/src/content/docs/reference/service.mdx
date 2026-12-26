@@ -3,6 +3,8 @@ title: The mixer service
 description: Start, stop and check the program behind the window
 ---
 
+import { Steps } from '@astrojs/starlight/components';
+
 `hdspmixerd` controls the card in the background, and saves the mix. The window starts it when
 needed. It continues when the window is closed.
 
@@ -37,11 +39,77 @@ The AppImage contains the service. In place of `hdspmixerd`, use the path of the
 | Start | `~/Applications/hdspmixer-ng-x86_64.AppImage --service` |
 | Stop | `~/Applications/hdspmixer-ng-x86_64.AppImage --service --stop` |
 
-The AppImage does not use systemd, and its settings have no **Start at login**. To start at login, add
-the start command to the autostart programs of your desktop. Write the full path there, such as
-`/home/NAME/Applications/hdspmixer-ng-x86_64.AppImage --service`.
+The window starts the service when needed, and it continues when the window is closed. It ends when
+you log out or restart the computer.
 
-Stop the service before you replace, move or delete the file.
+### Keep it running
+
+This starts the service at login, and again after a crash. It needs systemd, which Ubuntu, Linux Mint
+and Debian have. The settings of the AppImage have no **Start at login**, so it is done once in a terminal.
+
+<Steps>
+
+1. Put the AppImage in the folder `Applications` in your home folder, with the name
+   `hdspmixer-ng-x86_64.AppImage`. For another place, change the line `ExecStart` below. `%h` is your
+   home folder.
+
+2. Copy all of this into a terminal. It writes one small file, which tells systemd what to start:
+
+   ```sh
+   mkdir -p ~/.config/systemd/user
+   cat > ~/.config/systemd/user/hdspmixer-appimage.service <<'END'
+   [Unit]
+   Description=Mixer service for RME HDSP sound cards (AppImage)
+   StartLimitIntervalSec=0
+
+   [Service]
+   ExecStart=%h/Applications/hdspmixer-ng-x86_64.AppImage --service
+   Restart=on-failure
+   RestartSec=2
+   RestartPreventExitStatus=3
+   KillMode=process
+
+   [Install]
+   WantedBy=default.target
+   END
+   ```
+
+3. Stop the service if it runs already, and let systemd start it, now and at each login:
+
+   ```sh
+   ~/Applications/hdspmixer-ng-x86_64.AppImage --service --stop
+   systemctl --user daemon-reload
+   systemctl --user enable --now hdspmixer-appimage
+   ```
+
+4. Check it. This should say `active (running)`:
+
+   ```sh
+   systemctl --user status hdspmixer-appimage
+   ```
+
+</Steps>
+
+Keep the line `KillMode=process`. Without it, the service crashes when systemd stops it, because its
+files are taken away too early.
+
+To undo this:
+
+```sh
+systemctl --user disable --now hdspmixer-appimage
+rm ~/.config/systemd/user/hdspmixer-appimage.service
+```
+
+Undo it before you change to a package, which has its own way to start at login.
+
+Without systemd, add the start command to the autostart programs of your desktop, with the full path, such
+as `/home/NAME/Applications/hdspmixer-ng-x86_64.AppImage --service`. The service is then not restarted
+after a crash; an open window offers to start it again.
+
+### Before an update
+
+Stop the service before you replace, move or delete the file. After an update, open the window, or if
+systemd starts the service, use `systemctl --user start hdspmixer-appimage`.
 
 ## Stop and restart
 
@@ -58,6 +126,8 @@ Restart the service once after an update.
 ```sh
 journalctl --user -u hdspmixerd
 ```
+
+For an AppImage that systemd starts, the name is `hdspmixer-appimage`.
 
 If the window started the service without systemd, the messages are in
 `~/.local/state/hdspmixer-ng/hdspmixerd.log`.

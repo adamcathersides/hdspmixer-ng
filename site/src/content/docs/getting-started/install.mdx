@@ -115,7 +115,7 @@ login by itself.
 If nothing opens, install `fuse3` with the package manager of your system. AppImages need it, and most
 desktops have it.
 
-To start the mixer at login, see [The mixer service](/hdspmixer-ng/reference/service/#appimage).
+To start the mixer at login, and to keep it running, see [The mixer service](/hdspmixer-ng/reference/service/#keep-it-running).
 
 To update the AppImage:
 
@@ -132,7 +132,7 @@ To update the AppImage:
 
 3. Replace the file with the new one, and make it executable again.
 
-4. Open the mixer again.
+4. Open the mixer again. If systemd starts the service, use `systemctl --user start hdspmixer-appimage` first.
 
 </Steps>
 
@@ -181,7 +181,7 @@ If the mixer starts at login, switch that off before you remove the package:
 systemctl --user disable --now hdspmixerd
 ```
 
-To remove the AppImage, remove it from the autostart programs, stop the service, and delete the file.
+To remove the AppImage, undo [the start at login](/hdspmixer-ng/reference/service/#keep-it-running), stop the service, and delete the file.
 
 Your mixes stay on the computer. See [Files](/hdspmixer-ng/reference/files/).
 

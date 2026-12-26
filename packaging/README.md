@@ -46,7 +46,10 @@ For the same reason the file must not be overwritten while the service runs. Sto
 first: `<AppImage> --service --stop`.
 
 It installs no systemd unit, ignores one that is installed, and does not offer to start at
-login. The user adds `<AppImage> --service` to the desktop's autostart programs.
+login. The site has a unit of systemd for the user to add (`reference/service`). It needs
+`KillMode=process`: else systemd also ends the process that mounts the files, and the
+service crashes in the middle of its own end. That process ends by itself after the service,
+and takes the mount away; with `mixed` it is killed, and the mount stays.
 
 It is made by `appimage/bundle.sh`, with a pinned Qt from Qt's own server. The libraries in
 `appimage/excludelist` are taken from the system. The versions and checksums of the
