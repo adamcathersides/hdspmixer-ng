@@ -1,16 +1,25 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.2.0
+## New in 0.2.1
 
-Two options for those who are used to the old `hdspmixer`. Both are off by default, and without them the mixer works as before.
+Fixes only. **If you use Speaker B, please update:** in two cases an output could suddenly get much louder.
 
-- **Per-strip outputs:** each input and playback has its own output selector, as in the old `hdspmixer` with "Submix" off. Press `S`, or switch it on in the settings under Faders. It changes only what the faders show, never what you hear. More in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/mixer.html#per-strip-outputs).
-- **View buttons:** buttons in the control room that show or hide the inputs, playbacks and outputs, and one for Submix. Switch them on in the settings under Control room.
+- **Recalling a snapshot** could set the outputs of Speaker B to an old, higher level, which was heard at the next switch to Speaker B. A recall now leaves the level of Speaker B alone.
+- **Moving or removing Main while Speaker B was on** made the previous Main output play at once, at its full level. It now stays silent, with its fader at off, until you raise it.
 
-Good to know about per-strip outputs:
+Also fixed:
 
-- With fader groups, a fader moves the others of its group on its own output, also those that show another one.
-- The selectors need some room, so in a small window, such as 1280 x 720, the mixer scrolls a little.
+- **Matrix:** a level that was being typed went to both channels if they were linked meanwhile.
+- **Keyboard:** holding `Enter` clicked a button again and again, and a hidden output button still reacted to keys.
+- **Mouse wheel:** one turn of the wheel could go on to another channel or another mix.
+- **Per-strip outputs:** a strip could start on Speaker B, where it is not heard, and the ticks in the menu did not follow changes.
+- **Two windows:** closing one could undo settings that were changed in the other.
+- **OSC:** commands were ignored for a while if an app sent each one from a new port, "talkback off" was ignored from another port, and the mixer could stop listening after a network adapter was reconnected.
+- **Damaged files:** a second damaged file no longer replaces the copy of the first.
+
+The [documentation](https://adamcathersides.github.io/hdspmixer-ng/) is new, with shorter pages, more pictures and short clips.
+
+New in 0.2.0: [per-strip outputs and view buttons](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.2.0).
 
 If you come from 0.1.1 or older: the buttons of the mute groups now mute their channels, and all mute groups are off after the update.
 
