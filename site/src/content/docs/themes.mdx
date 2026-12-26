@@ -1,0 +1,51 @@
+---
+title: Themes
+description: Change the colours of the window
+---
+
+export const grid = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.5rem';
+export const cell = 'margin: 0';
+
+Open the settings (<kbd>Ctrl</kbd>+<kbd>,</kbd>) and click a theme at the top.
+
+<div style={grid}>
+<figure style={cell}>
+
+![The mixer in the Dark theme: light text on dark grey](../../assets/pictures/theme-dark.png)
+
+<figcaption>**Dark**, the default</figcaption>
+</figure>
+<figure style={cell}>
+
+![The mixer in the Light theme: dark text on light grey](../../assets/pictures/theme-light.png)
+
+<figcaption>**Light**</figcaption>
+</figure>
+<figure style={cell}>
+
+![The mixer in the High contrast theme: white text and outlines on black](../../assets/pictures/theme-high-contrast.png)
+
+<figcaption>**High contrast**</figcaption>
+</figure>
+<figure style={cell}>
+
+![The mixer in the Classic theme: grey panels, raised buttons, green numbers and segmented meters](../../assets/pictures/theme-classic.png)
+
+<figcaption>**Classic**, after the original hdspmixer</figcaption>
+</figure>
+<figure style={cell}>
+
+![The mixer in the Solarized dark theme: cream faders on dark blue-green](../../assets/pictures/theme-solarized-dark.png)
+
+<figcaption>**Solarized dark**</figcaption>
+</figure>
+<figure style={cell}>
+
+![The mixer in the Solarized light theme: dark faders on cream](../../assets/pictures/theme-solarized-light.png)
+
+<figcaption>**Solarized light**</figcaption>
+</figure>
+</div>
+
+**Classic** also shows the highest peak of each channel as a number, and switches on segmented meters. To change the segments, use **Segments** in the
+[settings](/hdspmixer-ng/reference/settings/#meters).

@@ -1,0 +1,51 @@
+---
+title: hdspmixer-ng
+description: Mixer for RME HDSP and HDSPe sound cards on Linux
+template: splash
+head:
+  - tag: title
+    content: hdspmixer-ng
+hero:
+  title: hdspmixer-ng
+  tagline: A modern mixer app for RME HDSP and HDSPe cards on Linux, inspired by hdspmixer.
+  actions:
+    - text: Install
+      link: /hdspmixer-ng/getting-started/install/
+    - text: Check your card
+      link: /hdspmixer-ng/getting-started/supported-cards/
+      variant: minimal
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+import Clip from '../../components/Clip.astro';
+
+![The mixer window: inputs, playbacks and outputs, with the control room at the right](../../assets/pictures/theme-dark-full.png)
+
+:::caution[Test release]
+Tried on one card so far, an HDSP 9652. Keep monitors and headphones low the first time.
+:::
+
+## A mix for each output
+
+Select an output. The faders show the mix that goes to it, in its colour.
+
+<Clip name="output-mixes" label="Phones 1 is selected, a fader is moved, and Main is selected again" />
+
+## A control room
+
+Dim, mono, a second pair of speakers, and talkback to the headphones.
+
+<Clip name="control-room" label="Dim, Mono and Speaker B are switched on and off" />
+
+## Guides
+
+<CardGrid>
+	<LinkCard title="First setup" href="/hdspmixer-ng/getting-started/first-setup/" description="From installing to a working monitor mix" />
+	<LinkCard title="Coming from hdspmixer" href="/hdspmixer-ng/getting-started/from-hdspmixer/" description="What is the same, and what is different" />
+	<LinkCard title="Headphone mix" href="/hdspmixer-ng/mixing/headphone-mix/" description="A separate mix for the performer" />
+	<LinkCard title="Snapshots" href="/hdspmixer-ng/sessions/snapshots/" description="Store and recall complete mixes" />
+	<LinkCard title="MIDI controller" href="/hdspmixer-ng/remote-control/midi/" description="Real faders and knobs for the mixer" />
+	<LinkCard title="No sound" href="/hdspmixer-ng/troubleshooting/no-sound/" description="Check the signal path step by step" />
+</CardGrid>
+
+This project is not affiliated with RME.

@@ -1,0 +1,43 @@
+---
+title: Files
+description: Where mixes and settings are kept, and how to back them up
+---
+
+import { FileTree, Steps } from '@astrojs/starlight/components';
+
+Everything is saved automatically, in a hidden folder in your home folder:
+
+<FileTree>
+- ~/.config/hdspmixer-ng/
+  - CARD.json the mix, snapshots, groups, roles and names
+  - CARD.midi.json MIDI assignments
+  - osc.json remote control settings
+  - window.ini theme, meters and window settings
+</FileTree>
+
+`CARD` stands for the name of the card and a code. Each card has its own two files. In a file
+manager, <kbd>Ctrl</kbd>+<kbd>H</kbd> usually shows hidden folders.
+
+## Back up
+
+<Steps>
+1. Close the window.
+2. [Stop the service](/hdspmixer-ng/reference/service/#stop-and-restart).
+3. Copy the folder `hdspmixer-ng`.
+</Steps>
+
+To restore, stop the service, put the folder back, and open the window.
+
+## Other files
+
+| File | Purpose |
+|---|---|
+| Name ends in `.bad` | A damaged file that was set aside |
+| Name ends in `.prev`, `.prev.2` | The mix from before the old hdspmixer was found running |
+| `~/.config/hdspmixer-ng-sim/` | The simulated card |
+| `~/.local/state/hdspmixer-ng/hdspmixerd.log` | Messages, if the window started the service without systemd |
+
+If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, it takes the place of `~/.config` or
+`~/.local/state`.
+
+Removing the package leaves all these files.

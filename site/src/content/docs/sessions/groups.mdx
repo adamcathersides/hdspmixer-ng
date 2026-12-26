@@ -1,0 +1,62 @@
+---
+title: Groups
+description: Move, mute or solo several channels together
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+There are four groups each for faders, mutes and solos.
+
+![The pointer is on fader group 1, and its channels are outlined. Gtr has a red frame around M](../../../assets/pictures/groups.png)
+
+## Add channels to a group
+
+<Steps>
+1. Right-click a strip.
+2. Click a number beside **Fader group**, **Mute group** or **Solo group**. A tick shows that the strip is in the group. Click again to take it out.
+3. Repeat for the other strips.
+</Steps>
+
+![The menu of a strip, with the numbers 1 to 4 for fader, mute and solo groups](../../../assets/pictures/group-menu.png)
+
+Outputs can be in fader groups only. A channel can be in more than one group.
+
+## The group buttons
+
+The buttons are under **Groups** in the control room. Point at one to outline its channels.
+
+![The group buttons: fader group 1 and solo group 3 are on, and mute group 1 is on in red](../../../assets/pictures/groups-panel.png)
+
+| Row | A click |
+|---|---|
+| **Faders** | Enables or disables the group. While disabled, its faders move separately. |
+| **Mutes** | Mutes or unmutes all channels of the group. |
+| **Solos** | Enables or disables the group. While enabled, a solo on one channel solos all of them. |
+
+## Fader groups
+
+Move one fader, and the others move by the same distance. Raising one raises them all.
+
+The group moves the faders of the same mix only. With
+[per-strip outputs](/hdspmixer-ng/mixing/per-strip-outputs/), these can include faders that are not
+shown at that moment.
+
+## Mute groups
+
+Each channel keeps its own **M** button, separate from the group.
+
+<div style="max-width: 8rem">
+
+![A strip that is muted by a group: red frame around M](../../../assets/pictures/mute-group.png)
+
+</div>
+
+| **M** | Meaning |
+|---|---|
+| Filled red | Muted by its own button |
+| Red frame | Muted by a mute group |
+
+A channel is silent while either is on. A channel with its own **M** on stays muted when the
+group goes off. As with **M**, a muted channel is heard if it is soloed.
+
+Groups have not been tried on a real card yet.

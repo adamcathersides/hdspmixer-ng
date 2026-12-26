@@ -1,0 +1,50 @@
+---
+title: Old hdspmixer is running
+description: Stop the old mixer from changing your levels, and restore your mix
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+![The warning at the bottom of the window: The old hdspmixer is running. Close it: the two overwrite each other's levels.](../../../assets/pictures/old-mixer-warning.png)
+
+The old `hdspmixer` can stay installed, but not run at the same time.
+
+## Both mixers are open
+
+**Symptom:** the warning above is at the bottom of the window, or levels change by themselves.
+
+Close the old `hdspmixer`. Then check for the next message.
+
+## The old mixer has changed levels
+
+**Symptom:** the window reads **The old hdspmixer has changed levels on the card. Restart the mixer service to restore the mix.**
+
+:::caution
+Restore the mix before you move a fader or change the sample rate. Otherwise the levels of the old mixer can be saved as your mix. Turn monitors down first.
+:::
+
+<Steps>
+
+1. Check that the old `hdspmixer` is closed.
+
+2. Open a terminal and run this command:
+
+   ```sh
+   hdspmixerd --stop
+   ```
+
+3. In the mixer window, click **Restart service**. If the window is closed, open it.
+
+</Steps>
+
+Your saved mix is back.
+
+## The old mixer comes back at login
+
+**Symptom:** the warning is there after each login.
+
+Remove `hdspmixer` from the autostart programs of your desktop. If the desktop reopens the programs of the last session, close the old mixer before you log out.
+
+## Next
+
+The functions of the old mixer, and where they are here: [Coming from hdspmixer](/hdspmixer-ng/getting-started/from-hdspmixer/).

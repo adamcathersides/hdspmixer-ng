@@ -1,0 +1,47 @@
+---
+title: Output mixes
+description: Select an output and set the mix that goes to it
+---
+
+import Clip from '../../../components/Clip.astro';
+
+Every output pair has a mix of its own. Select an output, and the faders of the inputs and
+playbacks show the mix to that output.
+
+<Clip name="output-mixes" label="Phones 1 is selected, a playback fader is raised, and Main is selected again" />
+
+## Select a mix
+
+![The mix to Phones 1, with the output, the title and the markers numbered](../../../assets/pictures/mix-to-phones.png)
+
+1. Click the output. Its strip lights up.
+2. The title shows the name of the mix. The faders and pans take the colour of the output.
+3. A marker shows that a channel is off in this mix, but plays to another output.
+
+Selecting an output changes only what the faders show, not what is heard.
+
+## What belongs to a mix
+
+| Control | Applies to |
+|---|---|
+| Fader and pan of an input or playback | The selected mix only |
+| **M** and **S** | All mixes |
+| Fader of an output | The level of the complete mix at that output |
+
+To remove a channel from one mix only, pull its fader down in that mix.
+
+## The arrow marker
+
+![DAW L and DAW R are off in this mix, and marked with an arrow and the name Main](../../../assets/pictures/marker.png)
+
+The marker names the other output, for example **→ Main**, or the number of outputs, for
+example **→ 3 outputs**. On a narrow strip there may be only an arrow.
+
+- Point at the marker for the names of all the outputs.
+- Click it to show the mix to the first of them.
+
+## Other views
+
+- The [matrix](/hdspmixer-ng/mixing/matrix/) shows the levels to all outputs at once.
+- With [per-strip outputs](/hdspmixer-ng/mixing/per-strip-outputs/), each strip has its own
+  choice of output.

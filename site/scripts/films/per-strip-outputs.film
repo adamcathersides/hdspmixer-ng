@@ -1,0 +1,14 @@
+#! --size 1300x960 --roles --snapshots
+crop 0 0 730 916
+wait 500
+key S
+wait 700
+move playbacks/7/outputs 900
+click
+wait 700
+move entry Main 800
+click
+wait 600
+move playbacks/7/fader 800
+drag 0 -45 900
+wait 1200

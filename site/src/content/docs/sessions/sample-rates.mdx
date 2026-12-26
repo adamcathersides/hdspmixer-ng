@@ -1,0 +1,43 @@
+---
+title: Sample rates
+description: What happens to the mix when the sample rate changes
+---
+
+There is a separate mix for each range of sample rates:
+
+| Range | Rates |
+|---|---|
+| Single speed | 32 to 48 kHz |
+| Double speed | 64 to 96 kHz |
+| Quad speed | 128 to 192 kHz |
+
+The present range is shown at the bottom left of the window, beside the name of the card. A change
+within a range, such as 44.1 to 48 kHz, keeps the mix.
+
+![The bottom left of the window, with the name of the card and 32–48 kHz](../../../assets/pictures/status-bar.png)
+
+:::caution
+The first time at a range, the card keeps the levels that it has. Check them before you turn up monitors.
+:::
+
+## Changing the range
+
+- The mix that was last used in the new range comes back.
+- The history of [undo](/hdspmixer-ng/sessions/undo/) is cleared.
+- Channels that the card does not have in the new range disappear. ADAT, for example, has fewer
+  channels at higher rates. They return with the lower rate.
+
+## What is separate, and what is shared
+
+| Separate for each range | The same at all rates |
+|---|---|
+| The mix: levels, pans, mutes, solos and links | Channel names |
+| Output levels | Main, Speaker B, phones and talkback mic |
+| Dim, mono, Speaker B and mute groups, on or off | Dim level and talk level |
+| The mix in each [snapshot](/hdspmixer-ng/sessions/snapshots/) | Which channels are in which group |
+| | MIDI assignments |
+
+A MIDI assignment to a channel that is missing says "Unavailable at this sample rate" in the settings.
+
+Only 48 kHz has been tried on a real card so far. For HDSPe cards with an external clock, see
+[Known limits](/hdspmixer-ng/troubleshooting/known-limits/).

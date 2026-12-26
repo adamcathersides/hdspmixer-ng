@@ -1,0 +1,67 @@
+---
+title: The mixer service
+description: Start, stop and check the program behind the window
+---
+
+`hdspmixerd` controls the card in the background, and saves the mix. The window starts it when
+needed. It continues when the window is closed.
+
+When the service stops, the card keeps its levels, but they cannot be changed. After a reboot the
+card is silent until the service runs.
+
+## Start at login
+
+Switch on **Start at login** in the [settings](/hdspmixer-ng/reference/settings/#mixer-service), or
+use a terminal:
+
+```sh
+systemctl --user enable --now hdspmixerd
+```
+
+Before you remove the package, undo this:
+
+```sh
+systemctl --user disable --now hdspmixerd
+```
+
+Without systemd, add `hdspmixerd` to the autostart programs of your desktop. It is then not
+restarted after a crash; an open window offers to start it again.
+
+## Stop and restart
+
+| To | Command |
+|---|---|
+| Stop, however it was started | `hdspmixerd --stop` |
+| Restart with systemd | `systemctl --user restart hdspmixerd` |
+| Restart without systemd | `hdspmixerd --stop`, then open the window |
+
+Restart the service once after an update.
+
+## Messages
+
+```sh
+journalctl --user -u hdspmixerd
+```
+
+If the window started the service without systemd, the messages are in
+`~/.local/state/hdspmixer-ng/hdspmixerd.log`.
+
+## Options of hdspmixerd
+
+| Option | Effect |
+|---|---|
+| `--stop` | Stops the running service |
+| `--midi off` | Runs without MIDI |
+| `--sim` | Runs a simulated card. MIDI is then off, unless you add `--midi alsa`. |
+| `--config <dir>` | Another folder for the saved mixes |
+| `--log <file>` | Writes messages to a file |
+| `--socket <path>` | Another socket for the window |
+
+With `--sim` or `--socket`, `--stop` stops that service and not the usual one.
+
+## Options of hdspmixer-ng
+
+| Option | Effect |
+|---|---|
+| `--sim` | Opens the window with a simulated card. The real card is not touched. |
+| `--socket <path>` | Connects to a service on another socket. It must be running, unless `--sim` is given. |

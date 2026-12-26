@@ -1,0 +1,78 @@
+---
+title: Settings
+description: Look up every setting in the settings page
+---
+
+Open the settings with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the button at the top right. Changes apply at
+once.
+
+<div style="max-width: 20rem">
+
+![The settings page, from Theme to Meters](../../../assets/pictures/settings.png)
+
+</div>
+
+## Theme
+
+**Dark**, **Light**, **High contrast**, **Classic**, **Solarized dark** or **Solarized light**. See
+[Themes](/hdspmixer-ng/themes/). Default: **Dark**.
+
+## Faders and control room
+
+| Setting | Effect | Default |
+|---|---|---|
+| **Double-click to set 0 dB** | A double-click on a fader sets 0 dB. <kbd>Home</kbd> does so in any case. | On |
+| **Per-strip outputs** | Each input and playback has its own output selector. See [Per-strip outputs](/hdspmixer-ng/mixing/per-strip-outputs/). | Off |
+| **View buttons** | Adds buttons to the control room for the rows of the mixer and **Submix**, as in the original hdspmixer. | Off |
+
+## Meters
+
+| Setting | Options | Default |
+|---|---|---|
+| **Show** | **RMS and peak**: bar for RMS, line for peak. **Peak**: bar for peak, line for peak hold. **RMS**: bar for RMS. | **RMS and peak** |
+| **Range** | **40 dB**, **60 dB** or **90 dB**: the scale from the lowest level to 0 dB | **60 dB** |
+| **Release** | **Slow**: 8.3 dB per second. **Medium**: 15. **Fast**: 23.7. | **Fast** |
+| **Peak hold** | **Off**, **1.5 s**, **5 s** or **Until clicked** | **1.5 s** |
+| **Over hold** | **3 s** or **Until clicked** | **Until clicked** |
+| **Over threshold (samples)** | Full-scale samples in a row that count as an over, 1 to 15 | 1 |
+| **Segments** | Segmented meters | Off; on with **Classic** |
+| **RMS +3 dB** | A full-scale sine reads 0 dB (AES-17) | Off |
+
+**Reset peaks and overs** clears all meters, as does a click on any meter. **Restore defaults**
+restores the meter settings only.
+
+## MIDI
+
+One list for each device. Click an assignment to change it. See
+[MIDI controller](/hdspmixer-ng/remote-control/midi/).
+
+| Setting | Options | Applies to |
+|---|---|---|
+| **Send feedback** | On or off | The device |
+| **Controller type** | **Absolute** or **Relative** | Faders and knobs |
+| **Increment / decrement** | **1 / 127**, **65 / 63**, **1 / 65** or **65 / 1** | Endless encoders |
+| **Takeover** | **Pickup** or **Jump** | Faders and knobs with end stops |
+| **Button** | **Toggle** or **Momentary** | Buttons |
+| **Remove** | Removes the assignment | All |
+
+## Mixer service
+
+| Setting | Effect |
+|---|---|
+| **Start at login** | Restores the mix at login, without the window. The card is silent after a reboot until the mixer service runs. |
+
+This section is shown only on systems with systemd.
+
+## Remote control (OSC)
+
+See [Phone or tablet](/hdspmixer-ng/remote-control/osc/).
+
+| Setting | Effect | Default |
+|---|---|---|
+| **Enable network remote control** | Asks for a network, then accepts OSC from it | Off |
+| **Change network** | Selects another network, or **This computer only** | |
+| **Port** | The port to which the app sends | 8000 |
+| **Allow**, **Remove** | Gives a device access, or ends it | |
+| **feedback** | The port on which the app receives, often 9000 | Empty |
+| **Allow any device on this network** | Accepts every device without asking | Off |
+| **Takeover** | **Automatic**, **Jump** or **Pickup** | **Automatic** |

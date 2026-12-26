@@ -1,0 +1,52 @@
+---
+title: Matrix
+description: See and set the levels to all outputs at once
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The matrix shows the mixes to all outputs in one table. Click **Matrix** at the top, or press
+<kbd>X</kbd>. Press <kbd>X</kbd> again to return.
+
+![The matrix: channels at the left, outputs along the top, and levels in dB in the cells](../../../assets/pictures/matrix.png)
+
+- Rows are the inputs, and below them the playbacks.
+- Columns are the outputs, in the colour of their mix.
+- A cell shows the level from the channel to that output. An empty cell is off.
+- A striped cell belongs to a channel that is silent, by a mute or because others are soloed.
+
+Point at a cell to read its channel, output and level at the bottom of the window.
+
+## Set a level
+
+:::caution
+A click on an empty cell sets 0 dB at once.
+:::
+
+| To | Do |
+|---|---|
+| Switch between 0 dB and off | Click the cell |
+| Change the level | Drag up or down, or turn the mouse wheel over a cell that is on |
+| Change it in fine steps | Hold <kbd>Shift</kbd> as well |
+| Set an exact level | Select a cell with the arrow keys, type the level, press <kbd>Enter</kbd> |
+| Switch a cell off | Select it, press <kbd>Delete</kbd> |
+| Cancel a drag | Press <kbd>Esc</kbd> before releasing the mouse button |
+
+## Cells and faders
+
+A strip in the mixer has one fader and a pan for each output pair. The matrix shows the left
+and right sides separately. A channel panned to the centre with its fader at 0 dB therefore
+shows -6.0 in both cells.
+
+Left and right together can reach +6 dB. If a level does not fit, the cell gets the highest
+that does, and a message shows the limit.
+
+On a [linked pair](/hdspmixer-ng/mixing/mute-solo-link/), a change to one channel also
+changes the other, in mirror image.
+
+## Open a mix in the mixer
+
+<Steps>
+1. Click the name of an output at the top of the matrix.
+2. Press <kbd>X</kbd>. The faders show the mix to that output.
+</Steps>

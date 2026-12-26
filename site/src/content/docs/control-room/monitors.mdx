@@ -1,0 +1,52 @@
+---
+title: Monitors
+description: Assign the main monitors and a second pair of speakers
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The control room needs to know which outputs feed the monitors. Assign them once.
+
+![The menu of an output: Use as, with None, Main, Speaker B and Phones 1 to 4](../../../assets/pictures/role-menu.png)
+
+The control room has not been tried on a real card yet. Start with the monitors turned down.
+
+## Assign the main monitors
+
+<Steps>
+1. Right-click the output that feeds the monitors.
+2. Under **Use as**, select **Main**.
+</Steps>
+
+The output gets the badge **Main**, and the buttons **Dim** and **Mono** appear in the
+control room. Without a Main output, the monitor controls are not available.
+
+## Add a second pair
+
+:::caution[Speaker B replaces the mix of its outputs]
+They play the Main mix while **Speaker B** is on, and are silent while it is off. Their own
+mix is not heard. Do not choose outputs that feed headphones or recorders.
+:::
+
+<Steps>
+1. Turn down the second pair of speakers.
+2. Right-click the output that feeds them.
+3. Under **Use as**, select **Speaker B**.
+4. Click **Speaker B** in the control room, or press <kbd>B</kbd>. Main goes silent and the
+   second pair plays.
+5. Match the level with the fader of the second output.
+6. Click **Speaker B** again to return to Main.
+</Steps>
+
+Choosing the pair sets its output level to that of Main. After that, the two levels are
+separate. If Speaker B is chosen before Main, a level lower than Main's stays as it is.
+
+## Remove an assignment
+
+Right-click the output and select **None** under **Use as**. Outputs that were Speaker B then
+play their own mix again.
+
+## Next
+
+- [Dim and mono](/hdspmixer-ng/control-room/dim-mono/)
+- Assign **Phones 1** to **Phones 4** for [talkback](/hdspmixer-ng/control-room/talkback/).

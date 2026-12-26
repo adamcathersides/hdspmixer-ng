@@ -1,0 +1,52 @@
+---
+title: Mute, solo and link
+description: Silence channels, listen to some alone, and join stereo pairs
+---
+
+import Clip from '../../../components/Clip.astro';
+
+## Mute and solo
+
+<Clip name="mute-solo" label="Vox is muted and unmuted, then Bass is soloed and the other channels dim" />
+
+- **M** silences a channel in all mixes.
+- **S** silences all channels that are not soloed, inputs and playbacks, in all mixes.
+- A channel that is both muted and soloed is heard.
+- The strip of a silent channel is dimmed.
+
+![A strip with a red frame around its M](../../../assets/pictures/mute-group.png)
+
+A red frame around **M** means that a [mute group](/hdspmixer-ng/sessions/groups/) silences
+the channel.
+
+## All mutes and solos at once
+
+:::caution
+Bypassing the mutes makes every muted channel audible at once, headphones included.
+:::
+
+These buttons are at the top of the window:
+
+![The top of the window: Clear solo, Mute and Solo](../../../assets/pictures/master-switches.png)
+
+| Button | Does |
+|---|---|
+| **Mute** | Off: bypasses all mutes. On: they act again |
+| **Solo** | Off: bypasses all solos. On: they act again |
+| **Clear solo** | Ends all solos. Only there while a channel is soloed |
+
+With more than one solo, the last button shows the number, for example **Clear 2 solos**.
+
+## Link a stereo pair
+
+<Clip name="link" label="Two playback strips are linked into one stereo strip, and its fader is moved" />
+
+Click the two rings between neighbouring strips. The pair becomes one strip with one fader,
+**M** and **S**, and two meters. Click the rings again to split it.
+
+- The second channel takes the levels of the first, in every mix. Splitting does not bring
+  its earlier levels back.
+- The pan control sets the stereo width. Drag either marker; both move.
+- Outputs can be linked too. The second output then takes the level of the first.
+
+Only fixed pairs can be linked: channels 1 and 2, 3 and 4, and so on.

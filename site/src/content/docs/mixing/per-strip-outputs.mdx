@@ -1,0 +1,51 @@
+---
+title: Per-strip outputs
+description: Give each strip its own choice of output, as in hdspmixer
+---
+
+import Clip from '../../../components/Clip.astro';
+
+Normally all faders show the mix to the selected output. With per-strip outputs, each input
+and playback has its own output selector. The original `hdspmixer` works like this with its
+Submix off.
+
+<Clip name="per-strip-outputs" label="Per-strip outputs are switched on, an output is chosen for a strip, and its fader is moved" />
+
+## Switch it on
+
+Press <kbd>S</kbd>, or switch on **Per-strip outputs** in the
+[settings](/hdspmixer-ng/reference/settings/), under **Faders**. This changes only what the
+faders show, not what is heard.
+
+## Choose an output
+
+![An output button below each strip, and the open menu of one with ticks at Main, Phones 1 and Phones 2](../../../assets/pictures/per-strip-outputs.png)
+
+Click the output below a strip and select another. The fader and pan then set the level to
+that output.
+
+- A tick marks each output that the strip already plays to.
+- Selecting another output does not end the send to the previous one. To end it, pull the
+  fader down first.
+- A linked pair has one selector for both channels.
+- Click an output in the **Outputs** row to highlight the strips that show it.
+
+At first, a strip shows the output with its own number. If it does not play there, it shows
+the first output that it does play to.
+
+The choices are kept on this computer, not in snapshots.
+
+## With fader groups
+
+A fader moves the others of its [group](/hdspmixer-ng/sessions/groups/) on its own output.
+Strips that show another output change too, but their faders do not show it.
+
+## View buttons
+
+![The View section with the buttons Inputs, Playbacks, Outputs and Submix](../../../assets/pictures/view-buttons.png)
+
+To show these buttons at the bottom of the control room, switch on **View buttons** in the
+settings, under **Control room**.
+
+- **Inputs**, **Playbacks** and **Outputs** show or hide the rows.
+- **Submix** on: all faders show the selected output. Off: each strip has its own output.

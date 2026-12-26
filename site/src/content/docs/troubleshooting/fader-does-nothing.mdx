@@ -1,0 +1,43 @@
+---
+title: Fader does nothing
+description: Find out why moving a fader does not change what you hear
+---
+
+import Clip from '../../../components/Clip.astro';
+
+<Clip name="output-mixes" label="Phones 1 is selected, a fader is moved, and Main is selected again" />
+
+## Another output is selected
+
+**Symptom:** the fader moves, but the sound in your monitors stays the same. This is the most likely cause.
+
+The faders set the mix to the selected output only. Read the title at the top, for example **Mix to Phones 1**. Click the output that you listen to, then move the fader.
+
+## The channel plays to another output
+
+**Symptom:** you hear the channel, but its fader is at **off**.
+
+![Playback strips: DAW L and DAW R are off here, and have the marker with an arrow and Main](../../../assets/pictures/marker.png)
+
+The marker with the arrow names the output that the channel plays to, here **→ Main**. A narrow strip shows only the arrow. Point at it to see all names, or click it to show that mix.
+
+## The channel is muted, or another is soloed
+
+**Symptom:** the strip is dimmed.
+
+- If **M** is lit, or has a red frame, the channel is muted. The frame means that a mute group does it.
+- If **Clear solo** is at the top of the window, another channel is soloed. Click it to end all solos.
+
+See [Mute, solo and link](/hdspmixer-ng/mixing/mute-solo-link/).
+
+## Per-strip outputs is on
+
+**Symptom:** the title reads **Per-strip outputs**.
+
+Each fader is for the output shown below its strip. Click that name to select another, or press <kbd>S</kbd> to show one mix on all faders again. See [Per-strip outputs](/hdspmixer-ng/mixing/per-strip-outputs/).
+
+## The output is used as Speaker B
+
+**Symptom:** the selected output has the badge **B**.
+
+Its own mix is not heard. It plays the Main mix while **Speaker B** is on, and is silent otherwise. Click the output with the badge **Main**, and change the mix there.

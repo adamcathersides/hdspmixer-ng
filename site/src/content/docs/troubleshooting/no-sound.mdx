@@ -1,0 +1,57 @@
+---
+title: No sound
+description: Follow the signal from the software to the output, and find where it stops
+---
+
+:::caution
+Turn monitors and headphones down before you search. The sound can come back at full level.
+:::
+
+![The mixer with the output Phones 1 selected, and three numbered places](../../../assets/pictures/mix-to-phones.png)
+
+1. The selected output. Click the one that you listen to.
+2. The mix that the faders show. It must have the name of that output.
+3. The playbacks. Their meters move when software plays, also with the fader down.
+
+## The fader is down in this mix
+
+**Symptom:** the playback meter moves, but the fader is at **off**.
+
+Raise the fader. Each output has its own mix, so a playback can be up in one and off in another. See [Fader does nothing](/hdspmixer-ng/troubleshooting/fader-does-nothing/).
+
+## The channel is muted, or another is soloed
+
+**Symptom:** the strip is dimmed.
+
+![A strip with a red frame around its M](../../../assets/pictures/mute-group.png)
+
+- If **M** is lit, click it.
+- If **M** has a red frame, a mute group mutes the channel. Switch the group off under **Groups**, **Mutes** in the control room.
+- If **Clear solo** is at the top of the window, click it. With more than one, it reads, for example, **Clear 3 solos**.
+
+## The output is off
+
+**Symptom:** the playback fader is up, but the meter of the output does not move.
+
+- Raise the fader of the output.
+- Check **Speaker B** in the control room. While it is on, Main is silent. While it is off, the Speaker B output is silent.
+
+If the output meter does move, the mixer sends sound. Check the cable, the converter and the amplifier, and that you listen to this output.
+
+## The software plays somewhere else
+
+**Symptom:** no meter in the **Playback** row moves.
+
+In the sound settings of the software or the desktop, select the RME card. If another meter moves than the one you expect, raise that fader, or change the output channels in the software.
+
+## The window shows a message instead of the mixer
+
+![The message Unable to start the mixer service, with its reason and a Retry button](../../../assets/pictures/service-failed.png)
+
+| Message | What to do |
+|---|---|
+| **Unable to start the mixer service** | Read the reason below it, then click **Retry** |
+| **The mixer service has stopped** | Click **Restart service** |
+| **No supported RME card found.** | Check the card and its connection, and [whether it is supported](/hdspmixer-ng/getting-started/supported-cards/) |
+| **The firmware … is not loaded** | Run `hdsploader` in a terminal |
+| **No permission to open …** | Add your user to the `audio` group, and log in again |

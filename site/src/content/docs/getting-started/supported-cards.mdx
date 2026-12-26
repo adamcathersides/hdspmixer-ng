@@ -1,0 +1,47 @@
+---
+title: Supported cards
+description: Check whether your RME card works, and what has been tested
+---
+
+These are the cards that hdspmixer-ng is made for. Only one of them has been tried so far.
+
+| Card | Tried on a real card |
+|---|---|
+| HDSP 9652 | **Yes**, at 48 kHz |
+| HDSP 9632 | No |
+| Digiface, Multiface, RPM | No |
+| HDSPe MADI, MADIface | No |
+| HDSPe AES, AES32 | No |
+| HDSPe RayDAT | No |
+| HDSPe AIO | No. ADAT routing above 48 kHz is doubtful with the standard Linux driver |
+| HDSPe AIO Pro | No. Needs a [separate driver](/hdspmixer-ng/reference/hdspe-drivers/) |
+
+The cards marked "No" were checked against the old `hdspmixer`, and tested with a simulated card.
+
+:::caution
+Keep monitors and headphones low the first time, with every card.
+:::
+
+## Tested on the HDSP 9652
+
+- Starting without a change to the levels on the card
+- Setting a level
+- Bringing back the saved mix after a reboot, by opening the window
+- MIDI, with one controller
+
+## Not yet tested on a real card
+
+- Sound quality, and meters with a signal
+- Sample rates other than 48 kHz
+- Control room, snapshots, groups and undo
+- Start at login
+- Sleep and resume
+- OSC
+
+## More than one card
+
+The mixer controls one card at a time.
+
+## Report a result
+
+Results from other cards are welcome, good or bad: [report them on GitHub](https://github.com/adamcathersides/hdspmixer-ng/issues).
