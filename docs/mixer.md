@@ -16,6 +16,8 @@ then says where to, for example **→ ADAT 1+2**, or **→ 3 outputs**; on a nar
 there is only the arrow. Point at it for all the names, or click it to show the mix to
 the first of them.
 
+To see and set the levels to all outputs at once, use the matrix (`X`).
+
 In the original `hdspmixer`, each strip has its own choice of output instead. If a fader
 seems to do nothing here, select the output that you want to change first.
 
