@@ -55,5 +55,5 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/hdspmixer-ng.desktop
 %{_bindir}/hdspmixer-ng
 %{_bindir}/hdspmixerd
 %{_datadir}/applications/hdspmixer-ng.desktop
-%{_datadir}/icons/hicolor/scalable/apps/hdspmixer-ng.svg
+%{_datadir}/icons/hicolor/scalable/apps/hdspmixerng.svg
 %{_userunitdir}/hdspmixerd.service

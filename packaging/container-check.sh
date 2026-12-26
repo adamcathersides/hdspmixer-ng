@@ -49,7 +49,7 @@ echo "-- files"
 files | tee /tmp/files
 for file in /usr/bin/hdspmixer-ng /usr/bin/hdspmixerd /usr/lib/systemd/user/hdspmixerd.service \
     /usr/share/applications/hdspmixer-ng.desktop \
-    /usr/share/icons/hicolor/scalable/apps/hdspmixer-ng.svg; do
+    /usr/share/icons/hicolor/scalable/apps/hdspmixerng.svg; do
     [[ -f $file ]] || fail "$file is missing"
 done
 for licence in COPYING OFL.txt OFL-Liberation.txt; do
