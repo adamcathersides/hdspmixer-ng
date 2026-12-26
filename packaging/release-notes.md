@@ -1,11 +1,16 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.1.4
+## New in 0.2.0
 
-- **Channels that play to another output:** when a fader is off in the mix that you are looking at, but its channel plays to another output, the strip now says so, for example **→ ADAT 1+2**. Click that to show the mix it plays in. On a narrow strip there is only the arrow; point at it for the names.
-- **Coming from the old `hdspmixer`?** The faders show what goes to the output that is selected at the bottom, so select the output first. The [documentation](https://adamcathersides.github.io/hdspmixer-ng/mixer.html#mixes) now explains this.
-- **Icon:** on KDE with the Papirus icons, the app had the icon of the old `hdspmixer`. It now has its own.
-- **Downloads:** each package is also there without the version in its name, for links that always give the latest.
+Two options for those who are used to the old `hdspmixer`. Both are off by default, and without them the mixer works as before.
+
+- **Per-strip outputs:** each input and playback has its own output selector, as in the old `hdspmixer` with "Submix" off. Press `S`, or switch it on in the settings under Faders. It changes only what the faders show, never what you hear. More in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/mixer.html#per-strip-outputs).
+- **View buttons:** buttons in the control room that show or hide the inputs, playbacks and outputs, and one for Submix. Switch them on in the settings under Control room.
+
+Good to know about per-strip outputs:
+
+- With fader groups, a fader moves the others of its group on its own output, also those that show another one.
+- The selectors need some room, so in a small window, such as 1280 x 720, the mixer scrolls a little.
 
 If you come from 0.1.1 or older: the buttons of the mute groups now mute their channels, and all mute groups are off after the update.
 
