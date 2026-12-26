@@ -27,10 +27,19 @@ PopupMenu {
     // A MADI card has more of them than fit.
     implicitHeight: entriesHeight + 2 * padding
     height: Math.min(implicitHeight, (parent?.Window.height ?? 10000) - 2 * margins)
+    // The list only scrolls. With a current entry of its own, bound to the menu's, the two
+    // would set each other: what scrolls to under the mouse becomes the menu's.
+    onCurrentIndexChanged: Qt.callLater(reveal)
+    function reveal() {
+        if (currentIndex >= 0)
+            entries.positionViewAtIndex(currentIndex, ListView.Contain);
+    }
     contentItem: ListView {
+        id: entries
         implicitHeight: root.entriesHeight
         model: root.contentModel
-        currentIndex: root.currentIndex
+        currentIndex: -1
+        keyNavigationEnabled: false // the menu does that
         interactive: root.entriesHeight > height
         boundsBehavior: Flickable.StopAtBounds
         clip: true
