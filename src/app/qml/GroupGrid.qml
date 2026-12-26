@@ -38,7 +38,7 @@ PanelSection {
         text: index + 1
         on: Mixer.groupSwitches[place]
         // An empty one of the others is on, too, but a light would say that it does something.
-        readonly property bool dark: Theme.bevel !== null && !filled && !mutes
+        readonly property bool dark: !filled && !mutes
         readonly property bool idle: mutes && !Mixer.muteMaster
         onColor: dark ? (hovered ? Theme.hovered : Theme.raised) : idle ? Theme.muteIdle : mutes ? Theme.mute : Theme.groupOn
         onTextColor: dark ? Theme.dim : idle ? Theme.muteIdleInk : mutes ? Theme.muteInk : Theme.groupInk

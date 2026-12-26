@@ -166,14 +166,14 @@ Item {
             compare(mixer().scrollX, mixer().maxScrollX);
         }
 
-        function test_tabPastTheVisibleStrips() {
+        function test_arrowPastTheVisibleStrips() {
             open();
             findChild(strip(0, 16), "fader").forceActiveFocus(Qt.TabFocusReason);
             let passed = 0;
-            for (let i = 0; i < 80 && mixer().placeOf(main.activeFocusItem)?.row === 0; ++i) {
+            for (let i = 0; i < 12; ++i) {
                 tryVerify(focusInSight);
                 passed = Math.max(passed, mixer().placeOf(main.activeFocusItem).channel);
-                keyClick(Qt.Key_Tab);
+                keyClick(Qt.Key_Right);
             }
             compare(passed, 25);
         }

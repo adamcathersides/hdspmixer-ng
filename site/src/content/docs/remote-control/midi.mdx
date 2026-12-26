@@ -60,4 +60,28 @@ With **Send feedback** on, the lights, LED rings and motorised faders of the con
 mixer. Some controllers send back what they receive. If yours then ignores small movements, switch
 this off.
 
+## Other programs, JACK and PipeWire
+
+The mixer uses ALSA MIDI. A controller on USB or on a MIDI port needs nothing else, also when the
+audio runs on JACK or PipeWire.
+
+The mixer has no JACK MIDI ports of its own. To control it from a JACK program:
+
+- With PipeWire, connect the program to `Midi-Bridge:hdspmixer-ng:control`, for example in
+  qpwgraph.
+- With the original JACK, use a bridge such as `a2jmidid`.
+
+These two ways have not been tested.
+
+### Share a controller
+
+The mixer connects to a controller only if it has an assignment, and briefly to all of them while you
+use **Learn MIDI**. It stays connected when the window is closed.
+
+- Programs that use the ALSA sequencer, PipeWire included, can use the controller at the same time.
+- A program that opens the controller directly (raw ALSA MIDI) cannot: it says that the device is busy.
+  To free the controller, remove its assignments.
+
+## Tested controllers
+
 MIDI has been tried with one controller so far.

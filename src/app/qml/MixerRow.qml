@@ -18,6 +18,10 @@ Item {
     property bool wheelAdjusts: true
     property int badgeRoom: 0 // see Strip
     property bool peakBoxes: false
+    // The channel where the keyboard was last. Tab goes through the controls of this strip
+    // only, and then on to the next row: the arrows go to the other strips.
+    property int visited: 0
+    readonly property int current: Math.max(0, Math.min(visited, model.count - 1))
     readonly property bool output: row === 2
     // Space above and below the strips
     readonly property int margin: output ? 6 : 0
@@ -120,8 +124,8 @@ Item {
             visible: root.expanded
             orientation: ListView.Horizontal
             interactive: false // MixerView scrolls all rows at once
-            // All strips exist all the time: there are few, and Tab goes through them in
-            // the order in which they were made. They change places only with the model.
+            // All strips exist all the time: there are few, and Tab goes from the
+            // left one of a pair to the right one. They change places only with the model.
             reuseItems: true
             cacheBuffer: 10000
             spacing: Theme.pairGap
@@ -146,6 +150,7 @@ Item {
                 wheelAdjusts: root.wheelAdjusts
                 badgeRoom: root.badgeRoom
                 peakBoxes: root.peakBoxes
+                current: root.current
                 id: pair
                 onLetGo: root.letGo(pair)
                 onJoinedChanged: root.reshaped()

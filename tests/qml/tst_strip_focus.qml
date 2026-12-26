@@ -49,11 +49,11 @@ StripScene {
             focused(0, 25, "fader");
         }
 
-        // From one end of the row to the other, in order.
-        function test_tabReachesEverything_data() {
+        // Tab goes through one strip, the arrows to the others.
+        function test_arrowsAndTabReachEverything_data() {
             return [{ tag: "fresh" }, { tag: "after another layout", again: true }];
         }
-        function test_tabReachesEverything(data) {
+        function test_arrowsAndTabReachEverything(data) {
             mixer.width = 900;
             if (data.again) {
                 mixer.scrollX = 300;
@@ -65,23 +65,58 @@ StripScene {
                 mixer.scrollX = 0;
                 wait(100);
             }
-            let last = 0;
-            control(0, 0, "name").forceActiveFocus(Qt.TabFocusReason);
             const seen = new Set();
-            for (let i = 0; i < 26 * 6 + 13; ++i) {
-                const item = mixer.focusItem;
-                const strip = mixer.stripAround(item);
-                compare(strip ? strip.row : 0, 0);
-                if (strip) {
-                    verify(strip.strip.channel >= last);
-                    last = strip.strip.channel;
+            control(0, 0, "name").forceActiveFocus(Qt.TabFocusReason);
+            for (let channel = 0; channel < 26; ++channel) {
+                for (const name of ["name", "pan", "fader", "level", "mute", "solo"]) {
+                    const item = focused(0, channel, name);
+                    verify(item.visualFocus);
+                    verify(item.Accessible.name !== "");
+                    seen.add(item.Accessible.name);
+                    keyClick(Qt.Key_Tab);
                 }
-                verify(item.visualFocus);
-                verify(item.Accessible.name !== "");
-                seen.add(item.Accessible.name);
+                compare(mixer.focusItem, findChild(pair(0, channel >> 1), "link"));
+                seen.add(mixer.focusItem.Accessible.name);
                 keyClick(Qt.Key_Tab);
+                compare(mixer.focusItem.objectName, "rowHeader"); // of the playbacks
+                keyClick(Qt.Key_Tab, Qt.ShiftModifier);
+                control(0, channel, "name").forceActiveFocus(Qt.TabFocusReason);
+                keyClick(Qt.Key_Right);
             }
             compare(seen.size, 26 * 6 + 13);
+        }
+
+        // Each row knows where the keyboard was in it.
+        function test_tabComesBackToTheStrip() {
+            mixer.width = 900;
+            control(1, 20, "solo").forceActiveFocus(Qt.TabFocusReason);
+            control(0, 5, "solo").forceActiveFocus(Qt.TabFocusReason);
+            for (let i = 0; i < 3; ++i) // the link, the header
+                keyClick(Qt.Key_Tab);
+            focused(1, 20, "name");
+            tryVerify(() => inView(control(1, 20, "name")));
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier);
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier);
+            compare(mixer.focusItem, findChild(pair(0, 2), "link"));
+        }
+
+        // The strip where it was is no longer there, or part of another one.
+        function test_tabWhenTheStripIsGone() {
+            control(1, 21, "fader").forceActiveFocus(Qt.TabFocusReason);
+            control(0, 5, "solo").forceActiveFocus(Qt.TabFocusReason);
+            Mixer.set("/playback/21/link", 1);
+            tryVerify(() => pair(1, 10).joined);
+            for (let i = 0; i < 3; ++i)
+                keyClick(Qt.Key_Tab);
+            focused(1, 20, "name");
+            control(0, 5, "solo").forceActiveFocus(Qt.TabFocusReason);
+            Rig.setDoubleSpeed(true);
+            tryCompare(Mixer.playbacks, "count", 14);
+            wait(50);
+            control(0, 5, "solo").forceActiveFocus(Qt.TabFocusReason);
+            for (let i = 0; i < 3; ++i)
+                keyClick(Qt.Key_Tab);
+            focused(1, 13, "name");
         }
 
         function test_focusStaysWithItsChannel() {

@@ -15,6 +15,8 @@ Item {
     property bool wheelAdjusts: true
     property int badgeRoom: 0 // see Strip
     property bool peakBoxes: false
+    property int current: 0 // see MixerRow
+    readonly property bool holdsCurrent: current >> 1 === index
     // Whether its frame has room outside
     readonly property bool framed: selected && Theme.selectedOutset > 0
     readonly property string role: output ? left.role : ""
@@ -121,6 +123,7 @@ Item {
         stereo: root.joined
         badgeRoom: root.badgeRoom
         peakBox: root.peakBoxes
+        tabStop: root.holdsCurrent && (root.joined || root.current % 2 === 0)
         partnerNameSize: root.joined ? Theme.controlFontSize : rightStrip.nameSize
         accent: root.accentOf(left)
         selected: root.selected
@@ -141,6 +144,7 @@ Item {
         partner: left
         badgeRoom: root.badgeRoom
         peakBox: root.peakBoxes
+        tabStop: root.holdsCurrent && root.current % 2 === 1
         partnerNameSize: leftStrip.nameSize
         accent: root.accentOf(right)
         selected: root.selected
@@ -178,6 +182,7 @@ Item {
     LinkButton {
         id: link
         objectName: "link"
+        focusPolicy: root.holdsCurrent ? Qt.StrongFocus : Qt.ClickFocus
         x: leftStrip.half - Math.floor(width / 2)
         y: leftStrip.zoneBottom + 5
         linked: root.joined

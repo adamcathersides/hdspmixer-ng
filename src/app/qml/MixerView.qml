@@ -389,7 +389,11 @@ FocusScope {
     readonly property Item focusItem: Window.activeFocusItem
     property bool focusIsNew: false
     onFocusItemChanged: {
-        lastFocus = placeOf(focusItem) ?? lastFocus;
+        const place = placeOf(focusItem);
+        if (place) {
+            lastFocus = place;
+            rows[place.row].visited = place.channel;
+        }
         focusIsNew = true;
         Qt.callLater(revealFocus); // it does not know yet who gave it the focus
     }

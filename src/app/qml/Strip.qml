@@ -18,6 +18,7 @@ Item {
     property int partnerNameSize: Theme.fontSize
     property int badgeRoom: 0 // kept free at the bottom of an output
     property bool peakBox: false
+    property bool tabStop: true // Tab goes through its controls, see MixerRow.current
     readonly property bool talks: strip.role === "talk" || stereo && partner.role === "talk"
     readonly property bool output: row === 2
     readonly property string levelPath: strip.path + (output ? "" : "/send/" + (strip.pair + 1)) + "/level"
@@ -134,7 +135,7 @@ Item {
         width: root.width - 2 * x
         height: root.plate ? 3 : 4
         visible: root.output
-        focusPolicy: Qt.StrongFocus
+        focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
         onClicked: root.pressed()
         Keys.onReturnPressed: root.pressed()
         Keys.onEnterPressed: root.pressed()
@@ -168,6 +169,7 @@ Item {
     NameField {
         id: name
         objectName: "name"
+        focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
         x: 2 // less than the others, for long names
         y: root.plate ? 5 : root.output ? 15 : 6
         width: root.width - 4
@@ -188,6 +190,7 @@ Item {
     PanControl {
         id: pan
         objectName: "pan"
+        focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
         x: root.side
         y: 28
         width: root.width - 2 * root.side
@@ -237,6 +240,7 @@ Item {
         Fader {
             id: fader
             objectName: "fader"
+            focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
             x: root.faderX
             width: root.faderWidth
             height: parent.height
@@ -323,6 +327,7 @@ Item {
     LevelField {
         id: level
         objectName: "level"
+        focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
         x: root.stereo ? root.faderX + (root.faderWidth - width) / 2 : (root.width - width) / 2
         y: root.zoneBottom + 5
         width: root.stereo ? Math.min(46, 2 * (Math.floor(root.width / 2) - 8 - root.faderX) - root.faderWidth) : Math.min(60, root.width - (Theme.square ? 19 : 22))
@@ -362,6 +367,7 @@ Item {
     ToggleButton {
         id: mute
         objectName: "mute"
+        focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
         x: root.side
         y: root.height - 27 - root.outputRoom
         width: Math.floor((root.width - 2 * root.side - 3) / 2)
@@ -389,6 +395,7 @@ Item {
     ToggleButton {
         id: solo
         objectName: "solo"
+        focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
         x: root.width - root.side - width
         y: mute.y
         width: mute.width
@@ -405,6 +412,7 @@ Item {
     OutputButton {
         id: outputs
         objectName: "outputs"
+        focusPolicy: root.tabStop ? Qt.StrongFocus : Qt.ClickFocus
         x: root.side
         y: root.height - height - 5
         width: root.width - 2 * root.side
