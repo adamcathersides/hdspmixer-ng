@@ -155,6 +155,23 @@ private slots:
         QTRY_COMPARE(rig.socket.state(), OscSocket::Waiting);
     }
 
+    // As with a VPN or a USB adapter: the same name and address, but the packets have
+    // another number, and those of the old one never come.
+    void interfaceMadeAnew()
+    {
+        Rig rig;
+        rig.socket.use(settings());
+        QCOMPARE(rig.socket.state(), OscSocket::Listening);
+        const quint16 before = rig.socket.port(); // the system picks it, as 0 was asked for
+        QTest::qWait(3 * kLookMs);
+        QCOMPARE(rig.socket.port(), before);
+        rig.choices[0].index = 7;
+        QTRY_VERIFY(rig.socket.port() != before);
+        QCOMPARE(rig.socket.state(), OscSocket::Listening);
+        rig.send("hello");
+        QTRY_COMPARE(rig.received.count(), 1);
+    }
+
     void takenPort()
     {
         Rig rig;
