@@ -1,0 +1,90 @@
+/* The mixer's own look: its font, its graphite, and the colours of its outputs. */
+@font-face {
+	font-family: 'Barlow Semi Condensed';
+	font-weight: 500;
+	font-display: swap;
+	src: url('../../../src/app/fonts/BarlowSemiCondensed-Medium.ttf') format('truetype');
+}
+@font-face {
+	font-family: 'Barlow Semi Condensed';
+	font-weight: 600;
+	font-display: swap;
+	src: url('../../../src/app/fonts/BarlowSemiCondensed-SemiBold.ttf') format('truetype');
+}
+
+:root {
+	--sl-font: 'Barlow';
+	--mixer-font: 'Barlow Semi Condensed', 'Barlow', sans-serif;
+	--sl-content-width: 46rem;
+	--ch-blue: #7ab8ff;
+	--ch-violet: #b69cff;
+	--ch-orange: #ff9b73;
+	--ch-teal: #5fcfb8;
+	--ch-pink: #f08cb8;
+	--ch-green: #a9c95a;
+	--ch-amber: #e8b45c;
+	--ch-steel: #8fb4d0;
+
+	--sl-color-accent-low: #22384f;
+	--sl-color-accent: #4b93dc;
+	--sl-color-accent-high: #b5d7ff;
+	--sl-color-white: #f4f2ec;
+	--sl-color-gray-1: #eceae4;
+	--sl-color-gray-2: #c3c8cd;
+	--sl-color-gray-3: #a3aab2;
+	--sl-color-gray-4: #59626c;
+	--sl-color-gray-5: #3b4148;
+	--sl-color-gray-6: #2a2e33;
+	--sl-color-gray-7: #24272b;
+	--sl-color-black: #202327;
+	--sl-color-bg-nav: #15171a;
+	--sl-color-bg-sidebar: #1a1c20;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #d5e6f8;
+	--sl-color-accent: #1c62ad;
+	--sl-color-accent-high: #123f70;
+	--sl-color-white: #17191c;
+	--sl-color-gray-1: #202327;
+	--sl-color-gray-2: #3b4148;
+	--sl-color-gray-3: #59626c;
+	--sl-color-gray-4: #8a939c;
+	--sl-color-gray-5: #c5cad0;
+	--sl-color-gray-6: #e6e9ec;
+	--sl-color-gray-7: #f1f3f5;
+	--sl-color-black: #fbfcfd;
+	--sl-color-bg-nav: #e6e9ec;
+	--sl-color-bg-sidebar: #f1f3f5;
+}
+
+h1, h2, h3, h4, .site-title, .sidebar-content, starlight-toc, starlight-tabs [role='tab'], .sl-link-button {
+	font-family: var(--mixer-font);
+}
+.sl-markdown-content :is(h2, h3) {
+	font-weight: 600;
+}
+.sl-markdown-content img {
+	border-radius: 6px;
+}
+.sl-markdown-content table {
+	display: table;
+	width: 100%;
+}
+.sl-markdown-content :is(td, th):first-child {
+	white-space: nowrap;
+}
+@media (max-width: 40rem) {
+	.sl-markdown-content :is(td, th):first-child {
+		white-space: normal;
+	}
+}
+/* A key, as on the keyboard */
+.sl-markdown-content kbd {
+	padding: 0.1em 0.45em;
+	border: 1px solid var(--sl-color-gray-4);
+	border-bottom-width: 2px;
+	border-radius: 4px;
+	background: var(--sl-color-gray-6);
+	font-family: var(--mixer-font);
+	font-size: 0.9em;
+}

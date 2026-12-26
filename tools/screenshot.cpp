@@ -3,6 +3,7 @@
 // process. It never touches a real one, and opens no window unless told to with
 // QT_QPA_PLATFORM. It draws with the graphics card, through OpenGL.
 #include "../tests/ui_rig.h"
+#include "film.h"
 
 #include "app/look.h"
 #include "app/matrix_item.h"
@@ -14,6 +15,7 @@
 #include <QMouseEvent>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
+#include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QTimer>
 
@@ -319,6 +321,7 @@ int main(int argc, char *argv[])
     parser.addOption({ "monitor", "What is on, with --roles: any of dim, mono, speakerB, talk.", "list" });
     parser.addOption({ "folded", "With the control panel folded." });
     parser.addOption({ "menu", "Right-click a strip or a snapshot, e.g. output/3 or snapshot/2.", "strip" });
+    parser.addOption({ "output-menu", "Click the output of an odd strip, with --look perStripOutputs=true.", "strip" });
     parser.addOption({ "snapshots", "With some snapshots, one of them edited." });
     parser.addOption({ "ask", "Ask before a snapshot is cleared, with --snapshots.", "slot" });
     parser.addOption({ "groups", "With some groups, the first of them shown." });
@@ -332,6 +335,8 @@ int main(int argc, char *argv[])
     parser.addOption({ "login", "With the question about starting at login: ask, fail, or on without it.", "what" });
     parser.addOption({ "over", "With over lights." });
     parser.addOption({ "still", "Meters that stand still, for pictures to compare." });
+    parser.addOption({ "scale", "Draw the picture so many times larger. QT_SCALE_FACTOR does not work offscreen.", "n", "1" });
+    parser.addOption({ "film", "Make a video by a script instead, see film.h.", "script" });
     parser.addOption({ "fold", "Fold a row, from 1. May be repeated.", "n" });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
@@ -498,10 +503,20 @@ int main(int argc, char *argv[])
                                   Q_ARG(QString, QStringLiteral("clear")));
         wait(300);
     }
-    if (parser.isSet("menu")) {
-        const QStringList at = parser.value("menu").split(u'/');
+    const bool ofOutputs = parser.isSet("output-menu");
+    if (ofOutputs || parser.isSet("menu")) {
+        const QStringList at = parser.value(ofOutputs ? "output-menu" : "menu").split(u'/');
         const int channel = at.value(1).toInt() - 1;
-        QQuickItem *const row = findItem(window.contentItem(), at.value(0) + 's');
+        // The strips' buttons are called "outputs", too.
+        const std::function<QQuickItem *(QQuickItem *)> findRow = [&](QQuickItem *in) -> QQuickItem * {
+            if (in->objectName() == at.value(0) + 's' && in->property("expanded").isValid())
+                return in;
+            for (QQuickItem *child : in->childItems())
+                if (QQuickItem *found = findRow(child))
+                    return found;
+            return nullptr;
+        };
+        QQuickItem *const row = findRow(window.contentItem());
         const std::function<QQuickItem *(QQuickItem *)> find = [&](QQuickItem *in) -> QQuickItem * {
             if (in->property("joined").isValid() && in->property("index") == channel / 2)
                 return in;
@@ -515,11 +530,16 @@ int main(int argc, char *argv[])
                                          : findItem(window.contentItem(), at.value(0) + at.value(1));
         if (!target)
             qFatal("There is no such strip or snapshot.");
-        const QPointF where = target->mapToScene(strip ? QPointF(target->width() * (channel % 2 ? 0.75 : 0.25), 60)
-                                                       : QPointF(60, 10));
+        QQuickItem *const outputs = ofOutputs ? findItem(target, QStringLiteral("outputs")) : nullptr;
+        if (ofOutputs && !outputs)
+            qFatal("That strip has no choice of output.");
+        const QPointF where = outputs ? outputs->mapToScene(QPointF(10, 5))
+                                      : target->mapToScene(strip ? QPointF(target->width() * (channel % 2 ? 0.75 : 0.25), 60)
+                                                                 : QPointF(60, 10));
+        const auto button = ofOutputs ? Qt::LeftButton : Qt::RightButton;
         for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease }) {
-            QMouseEvent event(type, where, where, Qt::RightButton,
-                              type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+            QMouseEvent event(type, where, where, button,
+                              type == QEvent::MouseButtonPress ? button : Qt::NoButton, Qt::NoModifier);
             QCoreApplication::sendEvent(&window, &event);
         }
         wait(300);
@@ -553,8 +573,27 @@ int main(int argc, char *argv[])
         benchMatrix(window, client, parser.value("bench").toInt());
     else if (parser.isSet("bench"))
         bench(window, client, parser.value("bench").toInt());
-    for (const QString &file : parser.positionalArguments())
-        if (!window.grabWindow().save(file))
+    if (parser.isSet("film")) {
+        client.setMetersWanted(false); // ours instead
+        film::Film(window, [&](double t) { driveMeters(client, t); }).run(parser.value("film"), parser.positionalArguments().value(0));
+        return 0;
+    }
+    const double scale = parser.value("scale").toDouble();
+    for (const QString &file : parser.positionalArguments()) {
+        QImage image;
+        if (scale > 1) {
+            const auto grab = window.contentItem()->grabToImage((QSizeF(window.size()) * scale).toSize());
+            QEventLoop loop;
+            QObject::connect(grab.data(), &QQuickItemGrabResult::ready, &loop, &QEventLoop::quit);
+            loop.exec();
+            image = QImage(window.size() * scale, QImage::Format_RGB32);
+            image.fill(window.color()); // which is not in the content
+            QPainter(&image).drawImage(0, 0, grab->image());
+        } else {
+            image = window.grabWindow();
+        }
+        if (!image.save(file))
             return 1;
+    }
     return 0;
 }

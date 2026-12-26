@@ -1,0 +1,54 @@
+---
+// A short film of the window: silent, repeating, with a button to stop it. It does not
+// start by itself for people who have asked their system for less motion.
+//   <Clip name="mute-solo" label="What it shows, for those who cannot see it" />
+interface Props { name: string; label: string }
+const { name, label } = Astro.props;
+const films = import.meta.glob<{ default: string }>('../assets/clips/*.mp4', { eager: true, query: '?url' });
+const film = films[`../assets/clips/${name}.mp4`];
+if (!film) throw new Error(`There is no clip "${name}".`);
+---
+
+<mixer-clip>
+	<figure>
+		<video src={film.default} aria-label={label} muted loop playsinline preload="metadata"></video>
+		<button type="button" aria-label="Pause the clip">Pause</button>
+		<figcaption>{label}</figcaption>
+	</figure>
+</mixer-clip>
+
+<script>
+	class MixerClip extends HTMLElement {
+		connectedCallback() {
+			const video = this.querySelector('video')!, button = this.querySelector('button')!;
+			let wanted = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+			const say = () => {
+				button.textContent = wanted ? 'Pause' : 'Play';
+				button.setAttribute('aria-label', wanted ? 'Pause the clip' : 'Play the clip');
+			};
+			say();
+			button.addEventListener('click', () => {
+				wanted = !wanted;
+				say();
+				wanted ? video.play() : video.pause();
+			});
+			// Only while it can be seen
+			new IntersectionObserver(([entry]) => {
+				entry!.isIntersecting && wanted ? video.play().catch(() => {}) : video.pause();
+			}, { threshold: 0.3 }).observe(video);
+		}
+	}
+	customElements.define('mixer-clip', MixerClip);
+</script>
+
+<style>
+	figure { position: relative; margin: 0; }
+	video { display: block; width: 100%; height: auto; border-radius: 6px; }
+	button {
+		position: absolute; top: 0.6rem; right: 0.6rem; padding: 0.2rem 0.7rem;
+		border: 1px solid #59626c; border-radius: 4px; background: #15171ae0; color: #eceae4;
+		font: 500 0.85rem var(--mixer-font); cursor: pointer;
+	}
+	button:focus-visible { outline: 2px solid var(--ch-blue); outline-offset: 2px; }
+	figcaption { margin-top: 0.5rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+</style>

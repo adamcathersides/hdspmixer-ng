@@ -294,7 +294,7 @@ endforeach()
 set_tests_properties(${ui_tests} PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
 
 # Pictures and frame times of the user interface with a simulated card.
-add_executable(screenshot tools/screenshot.cpp tests/ui_rig.h)
+add_executable(screenshot tools/screenshot.cpp tools/film.h tests/ui_rig.h)
 target_link_libraries(screenshot PRIVATE ui uiplugin service)
 
 # Not a test: timing depends on what else the machine does.

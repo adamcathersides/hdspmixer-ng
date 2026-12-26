@@ -1,0 +1,28 @@
+---
+// The title, under the colour of its section, as an output has one in the mixer.
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { colourOf } from '../sections.mjs';
+const { entry } = Astro.locals.starlightRoute;
+---
+
+<div class="page-title" style={`--channel: var(--ch-${colourOf(entry.id)})`}>
+	<Default />
+	{entry.data.description && <p>{entry.data.description}</p>}
+</div>
+
+<style>
+	.page-title::before {
+		content: '';
+		display: block;
+		width: 5.5rem;
+		height: 5px;
+		border-radius: 2px;
+		background: var(--channel);
+	}
+	p {
+		margin-top: 0.5rem;
+		color: var(--sl-color-gray-2);
+		font-size: var(--sl-text-lg);
+		line-height: 1.45;
+	}
+</style>

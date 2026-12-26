@@ -1,0 +1,12 @@
+#! --size 1300x960 --roles --snapshots
+crop 700 0 600 640
+wait 400
+move snapshot1
+click
+wait 1200
+move snapshot3
+click
+wait 1200
+move undo 900
+click
+wait 1200

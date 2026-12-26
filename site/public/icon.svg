@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>hdspmixer-ng</title>
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="#2a2e33"/>
+  <rect x="5" y="5" width="118" height="118" rx="23" fill="none" stroke="#3b4148" stroke-width="2"/>
+  <!-- Two faders -->
+  <rect x="28" y="24" width="8" height="80" rx="4" fill="#15171a"/>
+  <rect x="28" y="46" width="8" height="58" rx="4" fill="#7ab8ff"/>
+  <rect x="21" y="38" width="22" height="16" rx="4" fill="#eceae4"/>
+  <rect x="21" y="44.5" width="22" height="3" fill="#2a2e33"/>
+  <rect x="56" y="24" width="8" height="80" rx="4" fill="#15171a"/>
+  <rect x="56" y="76" width="8" height="28" rx="4" fill="#ff9f7d"/>
+  <rect x="49" y="68" width="22" height="16" rx="4" fill="#eceae4"/>
+  <rect x="49" y="74.5" width="22" height="3" fill="#2a2e33"/>
+  <!-- Cells of the matrix -->
+  <rect x="80" y="24.00" width="12" height="16" rx="3" fill="#7ab8ff"/>
+  <rect x="95" y="24.00" width="12" height="16" rx="3" fill="#15171a"/>
+  <rect x="80" y="45.33" width="12" height="16" rx="3" fill="#15171a"/>
+  <rect x="95" y="45.33" width="12" height="16" rx="3" fill="#ff9f7d"/>
+  <rect x="80" y="66.66" width="12" height="16" rx="3" fill="#15171a"/>
+  <rect x="95" y="66.66" width="12" height="16" rx="3" fill="#5fd6bb"/>
+  <rect x="80" y="87.99" width="12" height="16" rx="3" fill="#7ab8ff"/>
+  <rect x="95" y="87.99" width="12" height="16" rx="3" fill="#15171a"/>
+</svg>
