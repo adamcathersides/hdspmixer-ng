@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <optional>
@@ -97,9 +98,11 @@ private:
     static Meters defaults(const QString &theme);
     void set(const Meters &);
     void load();
+    QVariantMap values() const; // as in the file
     void save();
 
     std::optional<QSettings> settings_;
+    QVariantMap saved_; // the values that this window has read or saved
     QTimer saveTimer_;
     QString theme_ = QStringLiteral("dark");
     Meters meters_;

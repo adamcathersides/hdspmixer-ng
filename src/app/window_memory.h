@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 namespace hdsp {
@@ -32,9 +33,11 @@ signals:
     void changed();
 
 private:
+    QVariantMap values() const; // as in the file
     void save();
 
     QSettings settings_;
+    QVariantMap saved_; // the values that this window has read or saved
     QTimer saveTimer_;
     QSize size_;
     bool maximized_ = false, matrix_ = false;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "app/window_memory.h"
 
+#include "app/save_changed.h"
+
 #include <algorithm>
 
 namespace hdsp {
@@ -30,6 +32,8 @@ WindowMemory::WindowMemory(const QString &file)
     mix_ = std::max(settings_.value("mix", 1).toInt() - 1, 0);
     stripOutputs_ = settings_.value("stripOutputs").toString().split(u' ', Qt::SkipEmptyParts);
 
+    saved_ = values();
+
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(kSaveDelayMs);
     connect(&saveTimer_, &QTimer::timeout, this, &WindowMemory::save);
@@ -42,19 +46,25 @@ WindowMemory::~WindowMemory()
         save();
 }
 
-void WindowMemory::save()
+QVariantMap WindowMemory::values() const
 {
     QStringList rows;
     for (int row : std::as_const(hiddenRows_))
         rows.append(QString::number(row + 1));
-    settings_.setValue("size", size_);
-    settings_.setValue("maximized", maximized_);
-    settings_.setValue("matrix", matrix_);
-    settings_.setValue("hiddenRows", rows.join(u' '));
-    settings_.setValue("panel", panel_);
-    settings_.setValue("mix", mix_ + 1);
-    settings_.setValue("stripOutputs", stripOutputs_.join(u' '));
-    settings_.sync();
+    return {
+        { "size", size_ },
+        { "maximized", maximized_ },
+        { "matrix", matrix_ },
+        { "hiddenRows", rows.join(u' ') },
+        { "panel", panel_ },
+        { "mix", mix_ + 1 },
+        { "stripOutputs", stripOutputs_.join(u' ') },
+    };
+}
+
+void WindowMemory::save()
+{
+    saveChanged(settings_, saved_, values());
 }
 
 } // namespace hdsp
