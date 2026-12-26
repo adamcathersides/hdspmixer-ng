@@ -139,17 +139,20 @@ Roles rolesIn(const Layout &layout, const QJsonObject &named, bool noSpeakerB)
     return roles;
 }
 
-// The levels that keep a mixer's outputs as quiet as dim has made them when they are no
-// longer Main or Speaker B.
-std::vector<Change> dimmedLevels(const Mixer &mixer, const Roles &before, const Roles &after)
+// The levels that keep a mixer's outputs as quiet as they are when they are no longer Main
+// or Speaker B: as dim has made them, and silent if that is Main while Speaker B plays.
+std::vector<Change> levelsWithoutMonitor(const Mixer &mixer, const Roles &before, const Roles &after, bool dimmed,
+                                         bool playsB)
 {
     std::vector<Change> levels;
     for (int pair = 0; pair < int(mixer.layout().pairs.size()); ++pair) {
-        if (!before.isMonitor(pair) || after.isMonitor(pair))
+        const bool silent = playsB && pair == before.main && before.speakerB >= 0;
+        if (!before.isMonitor(pair) || after.isMonitor(pair) || !(dimmed || silent))
             continue;
+        const double factor = silent ? 0.0 : *mixer.get({ Kind::DimLevel });
         for (int out : { 2 * pair, 2 * pair + 1 }) {
             const ParamId id{ Kind::OutputLevel, Row::Output, out };
-            levels.push_back({ id, *mixer.get(id) * *mixer.get({ Kind::DimLevel }) });
+            levels.push_back({ id, *mixer.get(id) * factor });
         }
     }
     return levels;
@@ -176,6 +179,22 @@ std::vector<Change> levelsForSpeakerB(const Mixer &mixer, const Roles &before, c
         if (level(after.speakerB, side) != wanted[size_t(side)])
             changes.push_back({ { Kind::OutputLevel, Row::Output, 2 * after.speakerB + side }, wanted[size_t(side)] });
     return changes;
+}
+
+// For a snapshot. It can be older than the choice of Speaker B, whose outputs may have been
+// much louder then, and nobody would hear that before switching to it.
+void keepSpeakerB(Mixer &wanted, const Mixer &present)
+{
+    const Roles &roles = present.roles();
+    if (roles.main < 0 || roles.speakerB < 0)
+        return;
+    const ParamId left{ Kind::OutputLevel, Row::Output, 2 * roles.speakerB };
+    const ParamId right{ Kind::OutputLevel, Row::Output, left.ch + 1 };
+    double leftLevel = *present.get(left), rightLevel = *present.get(right);
+    if (wanted.get({ Kind::Link, Row::Output, left.ch }) == 1.0)
+        leftLevel = rightLevel = std::min(leftLevel, rightLevel);
+    wanted.set(left, leftLevel);
+    wanted.set(right, rightLevel);
 }
 
 } // namespace
@@ -564,6 +583,7 @@ bool Engine::recallSnapshot(int slot)
         return false;
     Mixer wanted(mixer_.layout());
     restore(wanted, *mix);
+    keepSpeakerB(wanted, mixer_);
     std::vector<Change> values = wanted.all();
     std::erase_if(values, [](const Change &change) { return !isMixControl(change.id.kind); });
 
@@ -705,9 +725,8 @@ void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
             return rolesIn(*layout, named, speeds[speedKey(speed)][kNoSpeakerB].toDouble() != 0.0);
         };
         const Roles then = rolesWith(rolesBefore, speedsBefore), now = rolesWith(roles_, speeds_);
-        std::vector<Change> levels;
-        if (mix[pathOf({ Kind::Dim })].toDouble() >= 0.5)
-            levels = dimmedLevels(saved, then, now);
+        const auto isOn = [&](Kind kind) { return mix[pathOf({ kind })].toDouble() >= 0.5; };
+        std::vector<Change> levels = levelsWithoutMonitor(saved, then, now, isOn(Kind::Dim), isOn(Kind::SpeakerB));
         for (const Change &level : levels)
             saved.set(level.id, level.value);
         for (const Change &level : levelsForSpeakerB(saved, then, now))
@@ -717,9 +736,9 @@ void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
         if (!levels.empty())
             speeds_[speedKey(speed)] = mix;
     }
-    std::vector<Change> levels;
-    if (mixer_.get({ Kind::Dim }) == 1.0 || talks())
-        levels = store(dimmedLevels(mixer_, before, mixer_.roles()));
+    const bool dimmed = mixer_.get({ Kind::Dim }) == 1.0 || talks();
+    std::vector<Change> levels = store(
+        levelsWithoutMonitor(mixer_, before, mixer_.roles(), dimmed, mixer_.get({ Kind::SpeakerB }) == 1.0));
     for (const Change &level : store(levelsForSpeakerB(mixer_, before, mixer_.roles())))
         levels.push_back(level);
     if (!levels.empty()) { // undo would bring the old levels back

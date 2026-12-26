@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -18,6 +19,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <unistd.h>
 #include <utility>
 
 using namespace hdsp;
@@ -690,8 +692,9 @@ private slots:
 
         Engine &e = rig.start();
         QVERIFY(!QFile::exists(rig.file()));
-        QVERIFY(QFile::exists(rig.file() + ".bad"));
-        QCOMPARE(Rig::read(rig.file() + ".bad"), text);
+        QCOMPARE(Rig::read(rig.file() + ".bad"), QByteArray("old")); // it may be the better one
+        QCOMPARE(Rig::read(rig.file() + ".bad.2"), text);
+        QVERIFY2(e.warnings()[0].contains(rig.file() + ".bad.2"), qPrintable(e.warnings()[0]));
         QCOMPARE(e.warnings().size(), 1);
         QCOMPARE(e.mixer().get(level(0, 0, Row::Playback)), std::optional(1.0));
         QCOMPARE(rig.card.attempts, 0);
@@ -700,11 +703,17 @@ private slots:
     // It may be all that is left of the user's mix.
     void badFileThatCannotBeKeptAsideIsNotOverwritten()
     {
+        if (::geteuid() == 0)
+            QSKIP("Root can write anywhere.");
         Rig rig;
         const QByteArray text = "{ my mix, cut off";
         rig.write(text);
-        const QString bad = rig.file() + ".bad";
-        QVERIFY(QDir().mkpath(bad + "/in the way"));
+        const QString folder = QFileInfo(rig.file()).path();
+        const auto setWritable = [&](bool on) {
+            QVERIFY(QFile::setPermissions(folder, on ? QFile::Permissions(0x7700) : QFile::Permissions(0x5500)));
+        };
+        const auto restore = qScopeGuard([&] { setWritable(true); });
+        setWritable(false);
         Engine &e = rig.start();
         QCOMPARE(e.warnings().size(), 1);
         QVERIFY2(e.warnings()[0].contains(rig.file()), qPrintable(e.warnings()[0]));
@@ -714,10 +723,10 @@ private slots:
         QVERIFY(!e.savePending());
         QCOMPARE(Rig::read(rig.file()), text);
 
-        QVERIFY(QDir(bad).removeRecursively());
+        setWritable(true);
         QVERIFY(e.savePending());
         QCOMPARE(e.warnings().size(), 1);
-        QCOMPARE(Rig::read(bad), text);
+        QCOMPARE(Rig::read(rig.file() + ".bad"), text);
         QCOMPARE(rig.saved("single")["/input/1/send/1/level"].toDouble(), 0.5);
     }
 
@@ -4154,6 +4163,105 @@ private slots:
                 QVERIFY(std::abs(*e.mixer().get({ Kind::OutputLevel, Row::Output, 0 }) - (dim ? 0.05 : 0.5)) < 1e-9);
             }
         }
+    }
+
+    // While Speaker B plays, Main is silent. It must not play all at once, and at its full
+    // level, only because it is no longer Main.
+    void silentMainLosesItsRole_data()
+    {
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<bool>("dim");
+        QTest::addColumn<bool>("otherRate");
+        for (const char *what : { "away", "elsewhere", "phones", "B takes it" })
+            for (bool dim : { false, true })
+                for (bool otherRate : { false, true })
+                    QTest::addRow("%s%s%s", what, dim ? ", dimmed" : "", otherRate ? ", other rate" : "")
+                        << QString(what) << dim << otherRate;
+    }
+    void silentMainLosesItsRole()
+    {
+        QFETCH(QString, what);
+        QFETCH(bool, dim);
+        QFETCH(bool, otherRate);
+        Rig rig;
+        monitored(rig);
+        Engine &e = *rig.engine;
+        for (int ch : { 0, 1 })
+            e.set(level(ch, 0, Row::Playback), 1.0, 0);
+        const auto played = [&] { return rig.card.gain(kPlayback, 0); };
+        QVERIFY(played() > 0);
+        e.set({ Kind::Dim }, dim, 0);
+        e.set({ Kind::SpeakerB }, 1, 0);
+        rig.settle();
+        QCOMPARE(played(), 0);
+        if (otherRate) {
+            rig.card.setSpeed(Speed::Double);
+            rig.settle();
+        }
+
+        if (what == "away")
+            e.setRole(0, Role::None);
+        else if (what == "elsewhere")
+            e.setRole(5, Role::Main);
+        else if (what == "phones")
+            e.setRole(0, Role::Phones1);
+        else
+            e.setRole(1, Role::Main);
+        if (otherRate)
+            rig.card.setSpeed(Speed::Single);
+        rig.settle();
+        QCOMPARE(played(), 0);
+        for (int out : { 0, 1 })
+            QCOMPARE(e.mixer().get({ Kind::OutputLevel, Row::Output, out }), std::optional(0.0));
+        QVERIFY(!e.canUndo()); // it would bring the old level back
+        QVERIFY(rig.showsTheCard());
+        e.set({ Kind::OutputLevel, Row::Output, 0 }, 0.5, 0);
+        rig.settle();
+        QVERIFY(played() > 0); // an output like any other
+    }
+
+    // A snapshot can be older than the choice of Speaker B, whose outputs then had
+    // another use and another level.
+    void recallLeavesSpeakerBsLevelAlone_data()
+    {
+        QTest::addColumn<bool>("linked");
+        QTest::newRow("not linked") << false;
+        QTest::newRow("linked in the snapshot") << true;
+    }
+    void recallLeavesSpeakerBsLevelAlone()
+    {
+        QFETCH(bool, linked);
+        Rig rig;
+        Engine &e = rig.start();
+        const auto output = [&](int out) { return *e.mixer().get({ Kind::OutputLevel, Row::Output, out }); };
+        const ParamId link{ Kind::Link, Row::Output, 2 };
+        for (int ch : { 0, 1 })
+            e.set(level(ch, 0, Row::Playback), 1.0, 0);
+        setOutput(e, 0, 0.03, 0.03);
+        setOutput(e, 1, 1.0, 1.0);
+        e.set(link, linked, 0);
+        e.setRole(0, Role::Main);
+        QVERIFY(e.storeSnapshot(0));
+        e.set(link, 0, 0);
+        e.setRole(1, Role::SpeakerB);
+        QCOMPARE(output(2), 0.03);
+        e.set({ Kind::OutputLevel, Row::Output, 3 }, 0.02, 0);
+        e.set({ Kind::OutputLevel, Row::Output, 0 }, 0.01, 0);
+
+        QVERIFY(e.recallSnapshot(0));
+        QCOMPARE(output(0), 0.03);
+        QCOMPARE(output(2), linked ? 0.02 : 0.03); // linked outputs have one level: the lower
+        QCOMPARE(output(3), 0.02);
+        e.set({ Kind::SpeakerB }, 1, 0);
+        rig.settle();
+        QCOMPARE(rig.card.gain(kPlayback, 2), int(std::lround(kUnity * output(2))));
+        QVERIFY(rig.showsTheCard());
+
+        // Without the role it is an output like any other.
+        e.set({ Kind::SpeakerB }, 0, 0);
+        e.setRole(1, Role::None);
+        QVERIFY(e.recallSnapshot(0));
+        QCOMPARE(output(2), 1.0);
     }
 
     void otherRoleChangesKeepTheLevels()
