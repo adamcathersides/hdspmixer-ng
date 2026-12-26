@@ -24,12 +24,24 @@ struct ServicePlaces {
 // The simulated card has everything to itself.
 ServicePlaces servicePlaces(bool simulated);
 
+// The AppImage that this program runs from, if it does. What is in it is only there
+// for as long as the process that it was started with. So the service has to be
+// started from the file, which gives it all of that once more for itself.
+struct AppImage {
+    QString file; // empty if there is none
+    bool unpacked = false; // to a temporary directory, on a system that cannot mount it
+};
+// For an application in appDir, with what APPDIR and APPIMAGE say. An installed
+// program may have inherited those from another AppImage, such as a terminal's.
+AppImage ownAppImage(const QString &appDir, const QString &contents, const QString &file);
+
 // How to start the service.
 struct LaunchPlan {
     QString unit; // of systemd; used if it is installed
     QStringList programs; // otherwise the first of these that there is
     QStringList arguments; // for a program
     QString logFile; // for a program
+    QStringList environment; // for a program, in addition: "name=value"
     QString stopCommand; // to type in a terminal; also there in an empty plan
     QString systemctl = QStringLiteral("systemctl");
     QString journalctl = QStringLiteral("journalctl");
@@ -39,8 +51,10 @@ struct LaunchPlan {
 // For an application in appDir. In a build directory, the service that was built
 // with it goes before any that is installed. Another socket than the usual one is
 // for the simulated card only: the real one must not get a second service, so
-// then the plan is empty.
-LaunchPlan launchPlan(bool simulated, const QString &appDir, const QString &socket = {});
+// then the plan is empty. In an AppImage nothing that is installed is used: that is
+// of another version.
+LaunchPlan launchPlan(bool simulated, const QString &appDir, const QString &socket = {},
+                      const AppImage &appImage = {});
 
 class ServiceLauncher : public QObject {
     Q_OBJECT

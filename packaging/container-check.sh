@@ -12,6 +12,10 @@ package=$(echo "$tree"/package/*) # exactly one: the next line fails otherwise
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
 case $target in
+appimage)
+    # Nothing is installed, so most of it is different.
+    exec bash "$tree/packaging/appimage/check.sh" "$package" "$version" "$system"
+    ;;
 deb)
     export DEBIAN_FRONTEND=noninteractive
     # The images leave out documentation. Here it is to be checked.

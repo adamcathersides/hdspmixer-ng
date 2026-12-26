@@ -19,8 +19,9 @@ namespace hdsp {
 
 // The systemctl for LoginStart. None if this window is not for the service that
 // systemd would start: with the simulated card, or a socket of the user's own.
-// None for root either, who has other services than the user.
-QString loginStartProgram(bool simulated, const QString &socket, bool root);
+// None for root either, who has other services than the user, and none in an
+// AppImage, which installs no unit: one that is there starts another version.
+QString loginStartProgram(bool simulated, const QString &socket, bool root, bool inAppImage = false);
 
 // The singleton LoginStart.
 class LoginStart : public QObject {

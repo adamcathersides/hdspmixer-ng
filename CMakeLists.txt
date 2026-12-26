@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(hdspmixer-ng VERSION 0.2.1 LANGUAGES CXX)
+project(hdspmixer-ng VERSION 0.3.0 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, Debug or RelWithDebInfo" FORCE)
@@ -115,7 +115,7 @@ set(ui_singletons ShownGroup Theme Tips)
 set(ui_components
     GroupEntry GroupGrid GroupMark HistoryButtons MenuEntry PopupMenu SnapshotList SnapshotMenu SnapshotRow
     ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
-    LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
+    LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView MeterPoint
     MixerRow MixerView MonitorLights MonitorSection NameField OutputButton OutputMenu PairStrip PanControl PanelLevel PanelSection
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewButtons ViewSwitch

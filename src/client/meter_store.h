@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <vector>
 
 namespace hdsp {
@@ -50,7 +51,11 @@ public:
 
     // For how many channels frames are accepted. A new count clears everything.
     void setCount(int);
-    void acceptFrame(QByteArrayView payload);
+    // The levels are multiplied by gains, by index: 1 for those that it does not have. An
+    // over is one of the channel itself, whatever its gain.
+    void acceptFrame(QByteArrayView payload, std::span<const float> gains = {});
+    // From here on, these are measured elsewhere: nothing of before stays, but for overs.
+    void restart(const std::vector<int> &indices);
     void clear();
 
 signals:

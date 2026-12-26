@@ -5,12 +5,16 @@
 | `fedora` | Fedora 45 | `.rpm` |
 | `deb` | Debian 13 and Ubuntu 26.04 LTS | `.deb` |
 | `arch` | Arch Linux | `.pkg.tar.zst` |
+| `appimage` | Debian 12, Ubuntu 24.04 LTS, Linux Mint 22, and newer systems without a package | `.AppImage` |
 
 All are for x86-64. The `.deb` is built on Debian 13, which has the older Qt, and tried
 on both systems.
 
-Not supported, because Qt is older than 6.6: Ubuntu 24.04 LTS (6.4) and before,
-Debian 12 (6.4) and before.
+Ubuntu 24.04 LTS, Linux Mint 22 and Debian 12 have Qt 6.4, and 6.6 is needed. There is no
+package for them, but the AppImage has its own Qt 6.8 inside.
+
+Not supported: systems older than Debian 12, such as Ubuntu 22.04. The AppImage needs
+glibc 2.36 or newer.
 
 ## Install
 
@@ -29,9 +33,37 @@ Your mixes in `~/.config/hdspmixer-ng/` stay when the package is removed.
 The old `hdspmixer` (`alsa-tools-gui`, or `alsa-tools` on Fedora and Arch) may stay
 installed, but do not run both at the same time.
 
+## AppImage
+
+`hdspmixer-ng-*.AppImage` starts the window, and with `--service` as the first argument
+the service, `hdspmixerd`, with the arguments after it.
+
+The files in an AppImage are there only while the process that it was started with runs.
+So the window starts the service as `<AppImage> --service`, with the files once more, and
+never the `hdspmixerd` beside itself: that would crash when the window closes.
+
+For the same reason the file must not be overwritten while the service runs. Stop it
+first: `<AppImage> --service --stop`.
+
+It installs no systemd unit, ignores one that is installed, and does not offer to start at
+login. The site has a unit of systemd for the user to add (`reference/service`). It needs
+`KillMode=process`: else systemd also ends the process that mounts the files, and the
+service crashes in the middle of its own end. That process ends by itself after the service,
+and takes the mount away; with `mixed` it is killed, and the mount stays.
+
+It is made by `appimage/bundle.sh`, with a pinned Qt from Qt's own server. The libraries in
+`appimage/excludelist` are taken from the system. The versions and checksums of the
+downloads are in `container-build.sh` and `appimage/aqt.txt`.
+
+It needs `fusermount3` on the system, but not libfuse2. Without it,
+`--appimage-extract-and-run` unpacks it: the window's files to `/tmp`, and the service's to
+`~/.cache/hdspmixer-ng/`. The present runtime leaves them there, about 95 MB for each. The check does that, if the container
+cannot mount. To check it as on a desktop, set `HDSPMIXER_DOCKER_RUN` to `"docker run --rm -i
+--init --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined"`.
+
 ## Build
 
-    packaging/build.sh fedora        # or deb, arch
+    packaging/build.sh fedora        # or deb, arch, appimage
 
 This needs Docker, about 3 GB of disk space for a while, and nothing else. It builds
 the package and runs the tests in one container. In a fresh one of each system, without

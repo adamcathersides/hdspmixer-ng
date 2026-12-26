@@ -1,6 +1,6 @@
 ---
 title: Install
-description: Install hdspmixer-ng on Debian, Ubuntu, Fedora or Arch, and keep it up to date
+description: Install hdspmixer-ng on Debian, Ubuntu, Mint, Fedora or Arch, and keep it up to date
 ---
 
 import { Steps, Tabs, TabItem, LinkCard } from '@astrojs/starlight/components';
@@ -10,7 +10,7 @@ The packages are for 64-bit Intel and AMD computers (x86-64). Each link gives th
 <Tabs syncKey="distro">
 <TabItem label="Debian and Ubuntu">
 
-For Debian 13 and Ubuntu 26.04. Ubuntu 24.04 and Debian 12 are too old.
+For Debian 13 and Ubuntu 26.04. For Ubuntu 24.04, Linux Mint 22 and Debian 12, use the tab **Other systems (AppImage)**.
 
 <Steps>
 
@@ -86,6 +86,57 @@ sudo pacman -U ./hdspmixer-ng-x86_64.pkg.tar.zst
 ```
 
 </TabItem>
+<TabItem label="Other systems (AppImage)">
+
+For Ubuntu 24.04, Linux Mint 22, Debian 12, and newer systems without a package.
+
+hdspmixer-ng needs Qt 6.6 or newer. Qt is the software that draws the window. The systems above
+have an older version.
+
+An AppImage is one file that contains the whole program. This one has its own copy of Qt inside.
+Nothing on the system has to be upgraded, and the Qt of the system is not touched.
+
+If there is a package for your system, use the package. It is smaller, and can start the mixer at
+login by itself.
+
+<Steps>
+
+1. Download [hdspmixer-ng-x86_64.AppImage](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.AppImage).
+
+2. Move the file to a folder where it can stay, for example `Applications` in your home folder.
+
+3. Right-click the file, open **Properties**, and allow it to run as a program. In a terminal, the
+   command is `chmod +x hdspmixer-ng-x86_64.AppImage`.
+
+4. Double-click the file.
+
+</Steps>
+
+If nothing opens, install `fuse3` with the package manager of your system. AppImages need it, and most
+desktops have it.
+
+To start the mixer at login, and to keep it running, see [The mixer service](/hdspmixer-ng/reference/service/#keep-it-running).
+
+To update the AppImage:
+
+<Steps>
+
+1. Close the mixer window.
+
+2. Open a terminal in the folder with the AppImage, and stop the old version, which still runs in the
+   background:
+
+   ```sh
+   ./hdspmixer-ng-x86_64.AppImage --service --stop
+   ```
+
+3. Replace the file with the new one, and make it executable again.
+
+4. Open the mixer again. If systemd starts the service, use `systemctl --user start hdspmixer-appimage` first.
+
+</Steps>
+
+</TabItem>
 </Tabs>
 
 For other systems, [build from source](/hdspmixer-ng/reference/build/).
@@ -98,7 +149,11 @@ This command opens the mixer with a simulated card. It does not touch the real o
 hdspmixer-ng --sim
 ```
 
+For the AppImage, the command is `./hdspmixer-ng-x86_64.AppImage --sim`.
+
 ## Update
+
+These steps are for a package. Those for the AppImage are in its tab above.
 
 <Steps>
 
@@ -125,6 +180,8 @@ If the mixer starts at login, switch that off before you remove the package:
 ```sh
 systemctl --user disable --now hdspmixerd
 ```
+
+To remove the AppImage, undo [the start at login](/hdspmixer-ng/reference/service/#keep-it-running), stop the service, and delete the file.
 
 Your mixes stay on the computer. See [Files](/hdspmixer-ng/reference/files/).
 

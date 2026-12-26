@@ -3,7 +3,7 @@
 # Builds a package in a container, tries it in a fresh one of each system that it
 # is for, and puts it in dist/. Needs only Docker.
 #
-#   packaging/build.sh fedora|deb|arch [build|check [IMAGE]]
+#   packaging/build.sh fedora|deb|arch|appimage [build|check [IMAGE]]
 #   packaging/build.sh --version      prints the version in CMakeLists.txt
 #
 # With IMAGE it checks on that one of the target's systems only.
@@ -25,7 +25,10 @@ case $target in
     # The older of the two: a program works with a newer Qt than it was built with.
     deb) image=debian:13 check_images=(debian:13 ubuntu:26.04) ;;
     arch) image=archlinux:latest check_images=(archlinux:latest) ;;
-    *) echo "Usage: $0 fedora|deb|arch|--version" >&2; exit 2 ;;
+    # The oldest system that it is for: a program needs the C library that it was built
+    # with, or a newer one. Qt does not come from there.
+    appimage) image=debian:12 check_images=(debian:12 ubuntu:24.04) ;;
+    *) echo "Usage: $0 fedora|deb|arch|appimage|--version" >&2; exit 2 ;;
 esac
 stage=${2:-all}
 case $stage in all | build | check) ;; *) echo "Not a stage: $stage" >&2; exit 2 ;; esac

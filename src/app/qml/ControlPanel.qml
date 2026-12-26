@@ -158,6 +158,7 @@ Item {
                 }
             }
             GroupGrid { accent: root.accent }
+            MeterPoint { accent: root.accent }
             ViewButtons {
                 objectName: "view"
                 visible: Look.viewButtons

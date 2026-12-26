@@ -18,6 +18,7 @@ themes, and remote control over MIDI and OSC.
 | Debian 13, Ubuntu 26.04 | [hdspmixer-ng_amd64.deb](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb) |
 | Fedora 45 | [hdspmixer-ng.x86_64.rpm](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm) |
 | Arch | [hdspmixer-ng-x86_64.pkg.tar.zst](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst) |
+| Ubuntu 24.04, Linux Mint 22, Debian 12 | [hdspmixer-ng-x86_64.AppImage](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.AppImage), with its own Qt |
 
 Then follow the [install instructions](https://adamcathersides.github.io/hdspmixer-ng/install.html).
 

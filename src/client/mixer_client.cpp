@@ -228,7 +228,7 @@ void MixerClient::onReadyRead()
 bool MixerClient::handle(const Frame &frame)
 {
     if (frame.type == quint8(FrameType::Meters)) {
-        meters_.acceptFrame(frame.payload);
+        acceptMeters(frame.payload);
         return true;
     }
     if (frame.type != quint8(FrameType::Json))
@@ -516,6 +516,37 @@ void MixerClient::refresh(bool cells)
     midi_.positionsChanged();
     if (cells)
         emit cellsChanged();
+}
+
+void MixerClient::setPostFader(Row row, bool on)
+{
+    if (std::exchange(postFader_[size_t(row)], on) != on)
+        emit metersPostFaderChanged();
+}
+
+void MixerClient::acceptMeters(QByteArrayView payload)
+{
+    std::vector<float> gains;
+    std::vector<int> metered, moved;
+    for (Row row : { Row::Input, Row::Playback }) {
+        const StripModel &strips = *model(int(row));
+        for (int ch = 0; ch < strips.rowCount(); ++ch) {
+            const QModelIndex at = strips.index(ch);
+            const bool post = postFader_[size_t(row)];
+            gains.push_back(!post                                         ? 1.0f
+                            : at.data(StripModel::AudibleRole).toBool() ? at.data(StripModel::LevelRole).toFloat()
+                                                                        : 0.0f);
+            metered.push_back(post ? at.data(StripModel::PairRole).toInt() : -1);
+        }
+    }
+    // The highest peak of one fader says nothing about another.
+    if (metered.size() == metered_.size())
+        for (size_t i = 0; i < metered.size(); ++i)
+            if (metered[i] != metered_[i])
+                moved.push_back(int(i));
+    metered_ = std::move(metered);
+    meters_.restart(moved);
+    meters_.acceptFrame(payload, gains);
 }
 
 void MixerClient::updatePairNames()

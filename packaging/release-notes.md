@@ -1,23 +1,11 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.2.1
+## New in 0.3.0
 
-Fixes only. **If you use Speaker B, please update:** in two cases an output could suddenly get much louder.
+- **Meters before or after the fader:** two buttons, **Post meters: Inputs** and **Playback**, below the groups in the control room panel. Off, the meters show the level of the channel itself, as until now. On, they show the level after the fader, and nothing for a muted channel. Output meters are always after the fader. See [Meters](https://adamcathersides.github.io/hdspmixer-ng/mixing/meters/).
+- **AppImage for Ubuntu 24.04, Linux Mint 22 and Debian 12:** the Qt of these systems is too old for the packages. The AppImage is one file with its own Qt inside, so nothing on the system has to be upgraded. If there is a package for your system, use the package. See [Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/).
 
-- **Recalling a snapshot** could set the outputs of Speaker B to an old, higher level, which was heard at the next switch to Speaker B. A recall now leaves the level of Speaker B alone.
-- **Moving or removing Main while Speaker B was on** made the previous Main output play at once, at its full level. It now stays silent, with its fader at off, until you raise it.
-
-Also fixed:
-
-- **Matrix:** a level that was being typed went to both channels if they were linked meanwhile.
-- **Keyboard:** holding `Enter` clicked a button again and again, and a hidden output button still reacted to keys.
-- **Mouse wheel:** one turn of the wheel could go on to another channel or another mix.
-- **Per-strip outputs:** a strip could start on Speaker B, where it is not heard, and the ticks in the menu did not follow changes.
-- **Two windows:** closing one could undo settings that were changed in the other.
-- **OSC:** commands were ignored for a while if an app sent each one from a new port, "talkback off" was ignored from another port, and the mixer could stop listening after a network adapter was reconnected.
-- **Damaged files:** a second damaged file no longer replaces the copy of the first.
-
-The [documentation](https://adamcathersides.github.io/hdspmixer-ng/) is new, with shorter pages, more pictures and short clips.
+New in 0.2.1: [fixes](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.2.1). **If you use Speaker B and have an older version, please update:** in two cases an output could suddenly get much louder.
 
 New in 0.2.0: [per-strip outputs and view buttons](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.2.0).
 
@@ -31,6 +19,7 @@ To update, install the new package, run `hdspmixerd --stop`, and open the window
 
 - **Tried on one card only**, an HDSP 9652 at 48 kHz. All others are untested; see the [list of cards](https://adamcathersides.github.io/hdspmixer-ng/cards.html).
 - **Not tested on a card yet:** other sample rates, sleep and resume, and most of the control room, snapshots, groups and undo. They are tested with a simulated card.
+- **The AppImage is new.** It has been tried in containers with a simulated card, but not on a real card or on Linux Mint itself. It has no **Start at login** switch; see [how to keep the service running](https://adamcathersides.github.io/hdspmixer-ng/reference/service/#keep-it-running).
 - **MIDI is experimental.** It has been tried with one controller.
 - **OSC is experimental.** It has not been tried with a real app yet. It has no password, so use it only on a network that you trust.
 - **Close the old `hdspmixer` first.** The two overwrite each other's levels.
@@ -43,5 +32,6 @@ Packages are for x86-64. Download the one for your system, then:
     sudo apt install ./hdspmixer-ng_*.deb              # Debian 13, Ubuntu 26.04
     sudo dnf install ./hdspmixer-ng-*.rpm              # Fedora 45
     sudo pacman -U hdspmixer-ng-*.pkg.tar.zst          # Arch
+    chmod +x hdspmixer-ng-*.AppImage                   # Ubuntu 24.04, Linux Mint 22, Debian 12; then open it
 
 Start **HDSPMixer-NG** from the menu, or `hdspmixer-ng --sim` to look around without touching a card.

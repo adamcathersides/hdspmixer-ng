@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
@@ -67,15 +68,31 @@ ServicePlaces servicePlaces(bool simulated)
              stateDir() + u'/' + kProgram + suffix + QLatin1String(".log") };
 }
 
-LaunchPlan launchPlan(bool simulated, const QString &appDir, const QString &socket)
+AppImage ownAppImage(const QString &appDir, const QString &contents, const QString &file)
+{
+    const QString inside = QDir(appDir).canonicalPath();
+    const QString outside = contents.isEmpty() ? QString() : QDir(contents).canonicalPath();
+    if (outside.isEmpty() || !inside.startsWith(outside + u'/') || !QDir::isAbsolutePath(file) || !isProgram(file))
+        return {};
+    // This name is given by the AppImage's own runtime.
+    return { file, QFileInfo(outside).fileName().startsWith(QLatin1String("appimage_extracted_")) };
+}
+
+LaunchPlan launchPlan(bool simulated, const QString &appDir, const QString &socket, const AppImage &appImage)
 {
     const ServicePlaces places = servicePlaces(simulated);
     const bool usualSocket = socket.isEmpty() || socket == places.socket;
     const QString beside = appDir + u'/' + kProgram;
     const QString installed = QStandardPaths::findExecutable(kProgram);
     LaunchPlan plan;
-    plan.stopCommand = (isProgram(beside) && beside != installed ? quoted(beside) : QString(kProgram))
-        + QLatin1String(" --stop");
+    const bool inAppImage = !appImage.file.isEmpty();
+    if (inAppImage)
+        plan.stopCommand = quoted(appImage.file)
+            + (appImage.unpacked ? QLatin1String(" --appimage-extract-and-run") : QLatin1String())
+            + QLatin1String(" --service");
+    else
+        plan.stopCommand = isProgram(beside) && beside != installed ? quoted(beside) : QString(kProgram);
+    plan.stopCommand += QLatin1String(" --stop");
     if (!usualSocket)
         plan.stopCommand += QLatin1String(" --socket ") + quoted(socket);
     else if (simulated)
@@ -84,14 +101,27 @@ LaunchPlan launchPlan(bool simulated, const QString &appDir, const QString &sock
         return plan;
     const bool inBuildDir = isProgram(beside) && QFile::exists(appDir + QLatin1String("/CMakeCache.txt"));
     // The unit runs the service for the real card.
-    if (!simulated && !inBuildDir)
+    if (!simulated && !inBuildDir && !inAppImage)
         plan.unit = kProgram + QLatin1String(".service");
-    plan.programs = { beside };
-    if (!installed.isEmpty())
-        plan.programs.append(installed);
+    if (inAppImage) {
+        plan.programs = { appImage.file };
+        // Its runtime always unpacks to the same directory, and may remove that when the
+        // first process ends. So the service gets another place for it.
+        if (appImage.unpacked)
+            plan.environment = { QStringLiteral("APPIMAGE_EXTRACT_AND_RUN=1"),
+                                 QLatin1String("TMPDIR=")
+                                     + QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+                                     + QLatin1String("/hdspmixer-ng") };
+    } else {
+        plan.programs = { beside };
+        if (!installed.isEmpty())
+            plan.programs.append(installed);
+    }
     plan.arguments = { QStringLiteral("--card"), simulated ? QStringLiteral("sim") : QStringLiteral("alsa"),
                        QStringLiteral("--socket"), usualSocket ? places.socket : socket,
                        QStringLiteral("--config"), places.configDir };
+    if (inAppImage)
+        plan.arguments.prepend(QStringLiteral("--service"));
     plan.logFile = places.logFile;
     return plan;
 }
@@ -169,6 +199,11 @@ void ServiceLauncher::launchProgram()
 {
     const auto program = std::find_if(plan_.programs.begin(), plan_.programs.end(), isProgram);
     if (program == plan_.programs.end()) {
+        if (plan_.arguments.value(0) == QLatin1String("--service")) {
+            finish(tr("%1 was not found. It is needed to start the service. Put the AppImage back, or "
+                      "close this window and open the AppImage in its new place.").arg(plan_.programs.value(0)));
+            return;
+        }
         finish(tr("The program hdspmixerd was not found. It is part of hdspmixer-ng and "
                   "must be in the same directory. Reinstall hdspmixer-ng, or build all targets."));
         return;
@@ -207,6 +242,16 @@ void ServiceLauncher::launchProgram()
         service->setStandardErrorFile(QProcess::nullDevice());
     }
     service->setStandardInputFile(QProcess::nullDevice());
+    if (!plan_.environment.isEmpty()) {
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        for (const QString &entry : plan_.environment) {
+            const QString name = entry.section(u'=', 0, 0), value = entry.section(u'=', 1);
+            environment.insert(name, value);
+            if (name == QLatin1String("TMPDIR"))
+                QDir().mkpath(value);
+        }
+        service->setProcessEnvironment(environment);
+    }
     service->setWorkingDirectory(QStringLiteral("/"));
     // Nothing that ends the terminal or this program may reach it.
     service->setUnixProcessParameters(QProcess::UnixProcessFlag::ResetSignalHandlers

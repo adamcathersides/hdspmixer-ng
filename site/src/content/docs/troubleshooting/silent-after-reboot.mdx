@@ -37,7 +37,10 @@ Start at login has not been tried on a real card yet. Opening the window after a
 
 **Symptom:** the settings have no part called **Mixer service**.
 
-The setting needs systemd, which this computer does not have. Add the command `hdspmixerd` to the autostart programs of your desktop.
+The setting needs an installed package and systemd.
+
+- AppImage: see [Keep it running](/hdspmixer-ng/reference/service/#keep-it-running).
+- Package, on a system without systemd: add the command `hdspmixerd` to the autostart programs of your desktop.
 
 ## The old hdspmixer starts at login
 
