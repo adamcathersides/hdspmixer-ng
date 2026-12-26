@@ -1,0 +1,77 @@
+---
+title: First setup
+description: Set up a monitor mix, from the first start to a saved snapshot
+---
+
+import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+![The mixer window: inputs at the top, playbacks in the middle, outputs at the bottom, control room at the right](../../../assets/pictures/theme-dark-full.png)
+
+The top row is the inputs of the card. The middle row is the playbacks, which is what software plays. The bottom row is the outputs.
+
+:::caution
+Turn monitors and headphones down before you start.
+:::
+
+## Start the mixer
+
+<Steps>
+
+1. Close the old `hdspmixer`, if it is open.
+
+2. Open **HDSPMixer-NG** from the application menu.
+
+3. Check that the name of your card is at the bottom left of the window.
+
+   ![The bottom of the window, with the name of the card and its sample rates](../../../assets/pictures/status-bar.png)
+
+4. If the window asks to start the mixer service at login, click **Start at login**. Without it, the card is [silent after a reboot](/hdspmixer-ng/troubleshooting/silent-after-reboot/) until you open the mixer.
+
+</Steps>
+
+The first start keeps the levels that the card has. Nothing changes until you move a control.
+
+## Set the main output
+
+<Steps>
+
+1. Click the output that your monitors are connected to. The title at the top changes to **Mix to** and its name.
+
+2. Right-click the output. Under **Use as**, click **Main**.
+
+</Steps>
+
+![The menu of an output, with None, Main, Speaker B and Phones 1 to 4 under Use as](../../../assets/pictures/role-menu.png)
+
+**Dim** and **Mono** in the control room now act on this output.
+
+## Bring up a playback
+
+<Steps>
+
+1. Play music in any program. The meters of its two channels move in the **Playback** row.
+
+2. Check that the fader of the main output is up.
+
+3. Raise the faders of the two playback channels slowly.
+
+4. Turn up the monitors to your normal level.
+
+</Steps>
+
+If you hear nothing, see [No sound](/hdspmixer-ng/troubleshooting/no-sound/).
+
+## Save a snapshot
+
+Click an empty slot under **Snapshots** in the control room. It stores the complete mix, and a click on it later brings the mix back.
+
+![The list of snapshots: five stored ones, and three empty slots in grey](../../../assets/pictures/snapshots.png)
+
+The current mix is also saved by itself. It stays when you close the window.
+
+## Next
+
+<CardGrid>
+	<LinkCard title="Headphone mix" href="/hdspmixer-ng/mixing/headphone-mix/" description="A separate mix for the performer" />
+	<LinkCard title="Monitors" href="/hdspmixer-ng/control-room/monitors/" description="Main and a second pair of speakers" />
+</CardGrid>

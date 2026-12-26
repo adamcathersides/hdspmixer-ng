@@ -1,0 +1,57 @@
+---
+title: Snapshots
+description: Store and recall complete mixes
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Clip from '../../../components/Clip.astro';
+
+A snapshot is a stored mix. There are eight, in the control room at the right of the window.
+
+<Clip name="snapshots" label="Snapshots 1 and 3 are recalled, then Undo is clicked" />
+
+## Store
+
+<Steps>
+1. Set up the mix.
+2. Click an empty slot under **Snapshots**. The mix is stored there.
+3. Right-click the slot and select **Rename** to give it a name.
+</Steps>
+
+To store over a snapshot, right-click it, select **Store**, and confirm with **Replace**.
+
+## Recall
+
+:::caution
+A recall sets output levels too, at once and without asking. Turn down monitors and headphones first.
+:::
+
+Click the snapshot, or press <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>Ctrl</kbd>+<kbd>8</kbd>.
+[Undo](/hdspmixer-ng/sessions/undo/) brings back the mix from before.
+
+The active snapshot is highlighted. **edited** beside its name means that the mix has changed
+since.
+
+![Eight snapshot slots: five are filled, the second is highlighted and marked edited, and three are empty](../../../assets/pictures/snapshots.png)
+
+## What a snapshot contains
+
+| In the snapshot | Not in the snapshot |
+|---|---|
+| Fader levels and pans, for every output | Channel names |
+| Mutes and solos | Groups, and whether a mute group is on |
+| The **Mute** and **Solo** switches at the top | Which outputs are Main, Speaker B and phones |
+| Linked pairs | Dim, mono, Speaker B and talkback |
+| Output levels | The outputs selected for [per-strip outputs](/hdspmixer-ng/mixing/per-strip-outputs/) |
+
+## Sample rates
+
+A slot holds a separate mix for each [sample rate range](/hdspmixer-ng/sessions/sample-rates/).
+A slot filled at 48 kHz is empty at 96 kHz until you store there too.
+
+## Clear
+
+Right-click the snapshot, select **Clear**, and confirm. This empties the slot for all sample
+rates, and cannot be undone.
+
+Snapshots have not been tried on a real card yet.

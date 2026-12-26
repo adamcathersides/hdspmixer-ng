@@ -24,7 +24,7 @@ dim. Does not program, and may never have used a terminal.
 4. Then details, in short sections. A paragraph has at most 3 sentences.
 5. One subject. Over about 350 words, or 5 headings, is two pages. Link, do not repeat.
 
-A `:::caution` is only for what can get loud, or lose work. One per page, before the step
+A `:::caution` is only for what can get loud, or lose work. One per page at most, if possible, before the step
 that it is about. `:::note` and `:::tip` rarely.
 
 What has not been tried on a real card is said so, on the page about it.

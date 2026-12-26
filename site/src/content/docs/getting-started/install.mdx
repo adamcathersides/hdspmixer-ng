@@ -1,0 +1,133 @@
+---
+title: Install
+description: Install hdspmixer-ng on Debian, Ubuntu, Fedora or Arch, and keep it up to date
+---
+
+import { Steps, Tabs, TabItem, LinkCard } from '@astrojs/starlight/components';
+
+The packages are for 64-bit Intel and AMD computers (x86-64). Each link gives the latest version.
+
+<Tabs syncKey="distro">
+<TabItem label="Debian and Ubuntu">
+
+For Debian 13 and Ubuntu 26.04. Ubuntu 24.04 and Debian 12 are too old.
+
+<Steps>
+
+1. Download [hdspmixer-ng_amd64.deb](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb).
+
+2. Open a terminal in the folder with the download.
+
+3. Run this command:
+
+   ```sh
+   sudo apt install ./hdspmixer-ng_amd64.deb
+   ```
+
+</Steps>
+
+To download and install in the terminal instead:
+
+```sh
+wget -O hdspmixer-ng_amd64.deb https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb
+sudo apt install ./hdspmixer-ng_amd64.deb
+```
+
+</TabItem>
+<TabItem label="Fedora">
+
+For Fedora 45.
+
+<Steps>
+
+1. Download [hdspmixer-ng.x86_64.rpm](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm).
+
+2. Open a terminal in the folder with the download.
+
+3. Run this command:
+
+   ```sh
+   sudo dnf install ./hdspmixer-ng.x86_64.rpm
+   ```
+
+</Steps>
+
+To download and install in the terminal instead:
+
+```sh
+wget -O hdspmixer-ng.x86_64.rpm https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm
+sudo dnf install ./hdspmixer-ng.x86_64.rpm
+```
+
+</TabItem>
+<TabItem label="Arch">
+
+For Arch Linux.
+
+<Steps>
+
+1. Download [hdspmixer-ng-x86_64.pkg.tar.zst](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst).
+
+2. Open a terminal in the folder with the download.
+
+3. Run this command:
+
+   ```sh
+   sudo pacman -U ./hdspmixer-ng-x86_64.pkg.tar.zst
+   ```
+
+</Steps>
+
+To download and install in the terminal instead:
+
+```sh
+wget -O hdspmixer-ng-x86_64.pkg.tar.zst https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst
+sudo pacman -U ./hdspmixer-ng-x86_64.pkg.tar.zst
+```
+
+</TabItem>
+</Tabs>
+
+For other systems, [build from source](/hdspmixer-ng/reference/build/).
+
+## Look around without a card
+
+This command opens the mixer with a simulated card. It does not touch the real one.
+
+```sh
+hdspmixer-ng --sim
+```
+
+## Update
+
+<Steps>
+
+1. Install the new package in the same way.
+
+2. Close the mixer window.
+
+3. Stop the old version, which still runs in the background:
+
+   ```sh
+   hdspmixerd --stop
+   ```
+
+4. Open the mixer again.
+
+</Steps>
+
+Mixes, snapshots and settings are kept. What is new is on the [releases page](https://github.com/adamcathersides/hdspmixer-ng/releases).
+
+## Remove
+
+If the mixer starts at login, switch that off before you remove the package:
+
+```sh
+systemctl --user disable --now hdspmixerd
+```
+
+Your mixes stay on the computer. See [Files](/hdspmixer-ng/reference/files/).
+
+## Next
+
+<LinkCard title="First setup" href="/hdspmixer-ng/getting-started/first-setup/" description="From installing to a working monitor mix" />

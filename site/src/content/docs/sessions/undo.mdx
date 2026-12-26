@@ -1,0 +1,39 @@
+---
+title: Undo and redo
+description: Step back and forward through changes to the mix
+---
+
+![The top of the window: the undo and redo arrows are between the Solo switch and the Mixer and Matrix buttons](../../../assets/pictures/master-switches.png)
+
+| To | Click at the top | Press |
+|---|---|---|
+| Undo | The left arrow | <kbd>Ctrl</kbd>+<kbd>Z</kbd> |
+| Redo | The right arrow | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> |
+
+:::caution
+Undo and redo change output levels too, at once. Monitors and headphones can get louder.
+:::
+
+One movement of a fader is one step. So is the recall of a
+[snapshot](/hdspmixer-ng/sessions/snapshots/). The last 200 steps are kept, including changes
+from a MIDI controller or over OSC.
+
+## What can be undone
+
+| Can be undone | Cannot be undone |
+|---|---|
+| Fader levels and pans | Names |
+| Mutes, solos and links | Assignments to groups, and the group buttons |
+| Output levels | Dim, mono, Speaker B, talkback, and their levels |
+| Recall of a snapshot | Storing or clearing a snapshot |
+| | Selecting an output as Main, Speaker B or phones |
+
+## When the history is cleared
+
+- The mixer service restarts, for example after a reboot.
+- The sample rate changes to another [range](/hdspmixer-ng/sessions/sample-rates/).
+- A change of Main, Speaker B or phones changes output levels.
+
+Closing the window does not clear it.
+
+Undo has not been tried on a real card yet.

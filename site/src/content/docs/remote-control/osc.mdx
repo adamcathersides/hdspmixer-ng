@@ -1,0 +1,56 @@
+---
+title: Phone or tablet (OSC)
+description: Control the mixer from an app on the same network
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The mixer can be controlled from apps that send OSC, such as TouchOSC and Open Stage Control.
+Remote control is off until you enable it.
+
+## Connect
+
+:::caution
+OSC has no password. An allowed device, or another one that pretends to be it, can change any level. Use a network that you trust.
+:::
+
+<Steps>
+1. Connect the phone or tablet to the same network as the computer.
+2. Open the settings (<kbd>Ctrl</kbd>+<kbd>,</kbd>). Under **Remote control (OSC)**, switch on **Enable network remote control**.
+3. Select the network.
+4. The settings now show an address and a port. Enter both in the app.
+5. In the app, add a fader and give it an [OSC address](/hdspmixer-ng/reference/osc-addresses/), such as `/input/1/send/main/level`.
+6. Move the fader. The device appears in the settings. Click **Allow**.
+7. Enter the port on which the app receives, often 9000, in **feedback**. The faders in the app then follow the mixer.
+</Steps>
+
+<div style="max-width: 22rem">
+
+![Remote control settings: the address and port, a device that requests access with the Allow button, and an allowed device with its feedback port](../../../assets/pictures/osc-allow.png)
+
+</div>
+
+If the device does not appear, check the address and port in the app, and the firewall of the
+computer.
+
+## Devices
+
+- **Remove** ends the access of a device.
+- **Allow any device on this network** accepts every device without asking.
+- **Change network** selects another network. The mixer uses one network only.
+
+## Takeover
+
+What happens when a fader in the app is not at the level in the window.
+
+| Setting | Effect |
+|---|---|
+| **Automatic** | **Jump** if the app receives feedback, otherwise **Pickup** |
+| **Jump** | The level follows the app at once. It can get loud. |
+| **Pickup** | No change until the fader in the app passes the present level. |
+
+## Talkback
+
+Talkback from an app ends if the app sends nothing for 5 seconds.
+
+OSC has not been tried with a real card yet.

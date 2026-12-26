@@ -1,0 +1,53 @@
+---
+title: HDSPe drivers
+description: Differences between the two Linux drivers for HDSPe cards
+---
+
+HDSPe cards work with two drivers. Use `snd-hdspm` unless you need the other one.
+
+| Driver | Source | Cards |
+|---|---|---|
+| `snd-hdspm` | Part of Linux | HDSPe cards except the AIO Pro |
+| [`snd-hdspe`](https://github.com/Schroedingers-Cat/snd-hdspe) | Installed separately | HDSPe cards including the AIO Pro |
+
+HDSP cards are not affected. hdspmixer-ng detects the driver, so there is nothing to set.
+
+## Find the driver in use
+
+```sh
+readlink /sys/class/sound/card*/device/driver
+```
+
+The driver is the last word of each line.
+
+## Levels can jump to 0 dB
+
+:::caution
+With the `main` branch of `snd-hdspe`, playback can be heard at 0 dB for about 20 milliseconds when a program starts to play. Keep monitors low.
+:::
+
+That version sets every playback to 0 dB on its own output each time a program opens the card. The
+mixer service checks for this 50 times a second and restores the mix.
+
+The levels stay at 0 dB while the service does not run, and the first time at a new
+[range of sample rates](/hdspmixer-ng/sessions/sample-rates/). The `develop` branch does not do this.
+
+If another program, such as `alsamixer`, sets a playback to exactly 0 dB on its own output, the
+service undoes that too.
+
+## Other differences with snd-hdspe
+
+- ADAT on the AIO and AIO Pro above 48 kHz uses the channel numbers of that driver.
+- At the start, the service switches off every level that the driver reports as off. The `develop`
+  branch can report this without knowing the level.
+
+## Changing the driver
+
+Each driver has its own saved mix, snapshots and MIDI assignments. After a change of driver you
+start with none; the earlier ones return when you change back. Only the MADIface keeps the same ones.
+
+## Test status
+
+`snd-hdspe` support was made from the source code of the driver (September 2026) and tested with a
+simulated driver. It has not been tried with the driver itself or a card. See
+[Supported cards](/hdspmixer-ng/getting-started/supported-cards/).

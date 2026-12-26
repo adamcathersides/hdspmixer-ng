@@ -1,0 +1,44 @@
+---
+title: Meters
+description: Read the meters, and set their range, release and over lights
+---
+
+![Two strips, with the bar and the line of a meter numbered](../../../assets/pictures/meter.png)
+
+1. **Bar**: the RMS level.
+2. **White line**: the peak, held for 1.5 seconds.
+
+A **red light** above the meter is an over: a sample at full scale. A linked pair has two
+meters, **L** and **R**.
+
+These are the defaults. The meters have not been tried with a signal on a real card yet.
+
+## Clear peaks and overs
+
+Click any meter to clear held peaks and over lights on all channels. After an over,
+**Clear overs** also appears at the top of the window. It clears only the over lights.
+
+## Settings
+
+Press <kbd>Ctrl</kbd>+<kbd>,</kbd> and go to **Meters**.
+
+| Setting | Choices |
+|---|---|
+| **Show** | **RMS and peak**, **Peak** or **RMS** |
+| **Range** | The scale starts at -40, -60 or -90 dB |
+| **Release** | **Slow** 8.3, **Medium** 15 or **Fast** 23.7 dB per second |
+| **Peak hold** | **Off**, **1.5 s**, **5 s** or **Until clicked** |
+| **Over hold** | **3 s** or **Until clicked** |
+| **Over threshold (samples)** | How many full-scale samples in a row make an over, 1 to 15 |
+| **Segments** | Shows the bar in segments |
+| **RMS +3 dB** | A full-scale sine reads 0 dB RMS (AES-17) |
+
+- **Reset peaks and overs** does the same as a click on a meter.
+- **Restore defaults** resets the meter settings only.
+
+![The Meters section of the settings](../../../assets/pictures/meter-settings.png)
+
+## Digiface, Multiface and RPM
+
+These cards do not measure RMS at the outputs. Their output meters show the peak in its
+place, and **RMS +3 dB** does not change them.

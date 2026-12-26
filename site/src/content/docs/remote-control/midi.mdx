@@ -1,0 +1,62 @@
+---
+title: MIDI controller
+description: Control the mixer with real faders, knobs and buttons
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+## Assign a control
+
+<Steps>
+1. Connect the controller.
+2. Right-click a control in the window and select **Learn MIDI**. On a strip, right-click the fader, the pan, **M** or **S**; the menu says which one it is for.
+3. Move a fader on the controller, turn a knob in both directions, or press a button. The bar at the bottom says what is needed.
+4. Move the control again to check it.
+</Steps>
+
+![The bar at the bottom of the window: Turn a knob in both directions, or move a fader, to assign Gtr, mix to Main](../../../assets/pictures/learn-bar.png)
+
+**Cancel** or <kbd>Esc</kbd> ends learning. It also ends after 30 seconds.
+
+A fader is assigned for one mix, such as "Gtr, mix to Main". It controls that mix, whichever
+output is selected.
+
+## What can be assigned
+
+- Fader, pan, **M** and **S** of a strip, and output faders
+- **Dim**, **Mono**, **Speaker B**, **Talk**, **Dim level** and **Talk level**
+- Recall or store of each snapshot, and the group buttons
+- **Mute** and **Solo** at the top, undo and redo
+
+If a controller is assigned to several controls, it moves them all. To keep only the newest
+assignment, click **Remove other assignments** in the bar.
+
+## Change or remove an assignment
+
+Open the settings (<kbd>Ctrl</kbd>+<kbd>,</kbd>) and click the assignment under **MIDI**.
+
+<div style="max-width: 22rem">
+
+![MIDI settings: a device with its assignments. One is open and shows Controller type, Increment / decrement and Remove](../../../assets/pictures/midi-settings.png)
+
+</div>
+
+| Setting | Option | Effect |
+|---|---|---|
+| **Takeover** | **Pickup** | No change until the controller reaches the level in the window. |
+| | **Jump** | The level follows the controller at once. It can get loud. |
+| **Controller type** | **Absolute** | For faders, and knobs with end stops |
+| | **Relative** | For endless encoders |
+| **Button** | **Toggle** | Switches at each press |
+| | **Momentary** | On while the button is held. **Talk** always works like this. |
+
+**Increment / decrement** is for endless encoders, and is set by learning. If the level does not move,
+or only one way, find the values in the manual of the controller.
+
+## Feedback
+
+With **Send feedback** on, the lights, LED rings and motorised faders of the controller follow the
+mixer. Some controllers send back what they receive. If yours then ignores small movements, switch
+this off.
+
+MIDI has been tried with one controller so far.

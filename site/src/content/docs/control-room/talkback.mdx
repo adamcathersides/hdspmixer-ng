@@ -1,0 +1,50 @@
+---
+title: Talkback
+description: Speak to the performers on their headphones
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Clip from '../../../components/Clip.astro';
+
+Hold **Talk** to send a microphone to the headphones. The monitors dim meanwhile.
+
+<Clip name="talkback" label="Talk is held down, and released again" />
+
+Talkback has not been tried on a real card yet.
+
+## Set up
+
+![The menu of an input, with a tick at Use as talkback mic](../../../assets/pictures/input-menu.png)
+
+<Steps>
+1. Assign the monitors as [Main](/hdspmixer-ng/control-room/monitors/).
+2. Right-click each headphone output. Under **Use as**, select **Phones 1** to **Phones 4**.
+3. Right-click the input of the microphone and select **Use as talkback mic**.
+</Steps>
+
+The input gets the badge **Talk**, and the **Talk** button appears in the control room.
+
+## Talk
+
+:::caution
+The microphone goes to all assigned headphones at once. Set **Talk level** low for the first
+try.
+:::
+
+<Steps>
+1. Click the value next to **Talk level**, type a level in dB and press <kbd>Enter</kbd>.
+2. Hold the **Talk** button or <kbd>T</kbd>, and speak.
+3. Release to end.
+</Steps>
+
+![Talk is held: the button is red](../../../assets/pictures/talk-on.png)
+
+- The level in the headphones also depends on the fader of the headphone output.
+- The talkback microphone is heard even if its channel is muted.
+- The monitors are lowered by the **Dim level**, also if **Dim** is off.
+- Talk ends when another window becomes active. It is never on after a restart.
+
+## No phones output set
+
+If the button shows this text, no output is used as **Phones 1** to **Phones 4**. **Talk**
+then only dims the monitors.

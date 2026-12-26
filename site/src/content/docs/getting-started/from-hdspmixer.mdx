@@ -1,0 +1,44 @@
+---
+title: Coming from hdspmixer
+description: Find the functions of the old hdspmixer, and see what is different
+---
+
+![The mixer in the Classic theme, with grey strips and green readouts](../../../assets/pictures/theme-classic.png)
+
+The three rows are the same: inputs, playbacks and outputs. The **Classic** [theme](/hdspmixer-ng/themes/) has the look of the old mixer.
+
+:::caution[Close the old mixer first]
+Do not run both. The old `hdspmixer` resets all levels when it starts, and the two [overwrite each other's levels](/hdspmixer-ng/troubleshooting/old-hdspmixer/).
+:::
+
+## Old and new
+
+| Old mixer | Here |
+|---|---|
+| **Submix** on | The normal way: click an output, and all faders show [its mix](/hdspmixer-ng/mixing/output-mixes/) |
+| **Submix** off | Switch on [**Per-strip outputs**](/hdspmixer-ng/mixing/per-strip-outputs/), or press <kbd>S</kbd> |
+| Output selector below each strip | The same, with **Per-strip outputs** on |
+| Buttons for the rows and **Submix** | Switch on **View buttons** in the settings, or press <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> and <kbd>S</kbd> |
+| Matrix | Click **Matrix**, or press <kbd>X</kbd> |
+| Presets | [Snapshots](/hdspmixer-ng/sessions/snapshots/), eight of them |
+| Save and open files | Not available. The mix is saved by itself |
+| Several cards | Not available. One card at a time |
+
+## Per-strip outputs
+
+![Strips with an output selector below each, and the open menu of one of them](../../../assets/pictures/per-strip-outputs.png)
+
+Each input and playback has its own output selector. The fader and pan are for the output that it shows.
+
+## What is different
+
+- **The window can be closed.** The mix stays, and is saved.
+- **Starting does not reset the levels.** The first start keeps the levels that the card has. Later starts bring back your saved mix.
+- **After a reboot**, the card is silent until the mixer runs. It can [start at login](/hdspmixer-ng/troubleshooting/silent-after-reboot/).
+
+## What is new
+
+- [Control room](/hdspmixer-ng/control-room/monitors/) with dim, mono, second speakers and talkback
+- [Undo](/hdspmixer-ng/sessions/undo/) and [groups](/hdspmixer-ng/sessions/groups/)
+- Your own channel names: double-click a name
+- Remote control over [MIDI](/hdspmixer-ng/remote-control/midi/) and [OSC](/hdspmixer-ng/remote-control/osc/)

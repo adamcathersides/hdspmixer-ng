@@ -1,0 +1,45 @@
+---
+title: Known limits
+description: See what does not work yet, and what can go wrong with some cards
+---
+
+This is a test release, tried on one card. What has been tested is on [Supported cards](/hdspmixer-ng/getting-started/supported-cards/).
+
+## Not available yet
+
+- More than one card at a time
+- Loopback
+- Clock status
+- Hidden channels, and stored arrangements of the window
+- Saving a mix to a file, and opening one
+
+## Any card
+
+**Meters and matrix are missing.** They need a graphics driver with OpenGL or Vulkan. The bottom of the window says so if there is none.
+
+**After sleep, the mix can be wrong.** The card may lose its levels while the window still shows them. Whether this happens is not known yet.
+
+**Levels above +6 dB.** The mixer sets at most +6 dB for left and right together. A higher level from another program stays until you change it or the computer restarts. Then it can be up to 6 dB quieter.
+
+## Speaker B
+
+:::caution
+Turn the monitors down before each of these. Both can make an output much louder in version 0.2.0.
+:::
+
+- Switching to **Speaker B** after you recalled a snapshot that is older than the choice of
+  Speaker B. Its output has the level from the snapshot.
+- Giving **Main** to another output while **Speaker B** is on. The previous Main output, which
+  was silent, plays at once.
+
+## Digiface, Multiface and RPM
+
+These do not measure RMS at the outputs. The output meters show the peak in its place. See [Meters](/hdspmixer-ng/mixing/meters/).
+
+## HDSPe cards
+
+:::caution
+With the separate driver `snd-hdspe`, a playback can jump to 0 dB for a moment when a program starts to play. Keep monitors low. See [HDSPe drivers](/hdspmixer-ng/reference/hdspe-drivers/).
+:::
+
+**With an outside clock**, the card and the mixer may keep the old sample rate if the clock changes while nothing plays. It is right again when a program sets the new rate.

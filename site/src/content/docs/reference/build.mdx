@@ -1,0 +1,70 @@
+---
+title: Build from source
+description: Compile, test and install hdspmixer-ng yourself
+---
+
+For programmers. For ready-made packages, see [Install](/hdspmixer-ng/getting-started/install/).
+
+## Requirements
+
+- Qt 6.6 or newer, for example Debian 13, or Ubuntu 25.04 and later
+- A C++20 compiler
+- CMake 3.22 or newer
+- The ALSA development files
+
+On Debian and Ubuntu:
+
+```sh
+sudo apt install g++ cmake ninja-build libasound2-dev \
+    qt6-base-dev qt6-declarative-dev qt6-wayland \
+    qml6-module-qtquick qml6-module-qtquick-templates \
+    qml6-module-qtquick-layouts qml6-module-qtqml-workerscript \
+    qml6-module-qttest
+```
+
+`qml6-module-qttest` is only for the tests.
+
+## Build
+
+```sh
+git clone https://github.com/adamcathersides/hdspmixer-ng.git
+cd hdspmixer-ng
+cmake -B build -G Ninja
+cmake --build build
+```
+
+## Test
+
+The tests use a simulated card and need no display:
+
+```sh
+QT_QPA_PLATFORM=offscreen ctest --test-dir build -j8 --output-on-failure
+```
+
+## Run
+
+```sh
+build/hdspmixer-ng --sim    # with a simulated card
+build/hdspmixer-ng          # with the real card
+build/hdspmixerd --stop     # stops the service
+```
+
+## Install
+
+This adds an entry to the application menu:
+
+```sh
+sudo cmake --install build
+systemctl --user daemon-reload    # with systemd
+```
+
+## Build a package
+
+This needs Docker and about 3 GB of disk space:
+
+```sh
+packaging/build.sh deb    # or fedora, arch
+```
+
+The package is then in `dist/`. More is in
+[packaging/README.md](https://github.com/adamcathersides/hdspmixer-ng/blob/main/packaging/README.md).

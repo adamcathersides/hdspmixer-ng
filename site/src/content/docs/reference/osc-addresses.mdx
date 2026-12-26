@@ -1,0 +1,75 @@
+---
+title: OSC addresses
+description: Addresses and values for the controls in a remote app
+---
+
+To connect an app, see [Phone or tablet](/hdspmixer-ng/remote-control/osc/).
+
+- `<n>` is the number of the channel or group, from 1.
+- `<pair>` is the number of the output pair: 1 for outputs 1 and 2, 2 for outputs 3 and 4. `main`
+  and `phones1` to `phones4` also work, if outputs have these roles.
+
+## Inputs and playback
+
+For playback, write `/playback/` in place of `/input/`.
+
+| Address | Value |
+|---|---|
+| `/input/<n>/send/<pair>/level` | 0 to 1; 0.785 is 0 dB, 1 is +6 dB |
+| `/input/<n>/send/<pair>/pan` | 0 left, 0.5 centre, 1 right |
+| `/input/<n>/mute` | 0 or 1 |
+| `/input/<n>/solo` | 0 or 1 |
+| `/input/<n>/link` | 0 or 1; links the channel with its partner |
+
+## Outputs
+
+| Address | Value |
+|---|---|
+| `/output/<n>/level` | 0 to 1; 1 is 0 dB |
+| `/output/<n>/link` | 0 or 1 |
+
+## Control room
+
+| Address | Value |
+|---|---|
+| `/master/dim` | 0 or 1 |
+| `/master/dimLevel` | 0 to 1; 1 is 0 dB |
+| `/master/mono` | 0 or 1 |
+| `/master/speakerB` | 0 or 1 |
+| `/talkback/on` | 0 or 1 |
+| `/talkback/level` | 0 to 1; 1 is 0 dB |
+
+Dim, mono and Speaker B need an output that is Main. Talkback also needs a talkback mic, and ends
+if the app sends nothing for 5 seconds.
+
+## Mutes, solos and groups
+
+| Address | Value |
+|---|---|
+| `/master/mute` | 0 bypasses all mutes, 1 enables them |
+| `/master/solo` | 0 bypasses all solos, 1 enables them |
+| `/group/fader/<n>` | 1 enables the fader group |
+| `/group/mute/<n>` | 1 mutes the group |
+| `/group/solo/<n>` | 1 enables the solo group |
+
+## Levels in dB
+
+Add `/db` to the address of any level, such as `/output/1/level/db`. −144 is off. The highest value
+is 6 for inputs and playback, and 0 for all others.
+
+A value out of range is refused.
+
+## Feedback
+
+An allowed device with a **feedback** port receives every change. Other apps can ask:
+
+| Message | Answer |
+|---|---|
+| Any address above, without a value | The present value |
+| `/subscribe` with an address, or `/` for all | The values now, and each change |
+| `/unsubscribe` | Ends all subscriptions |
+| `/state` | All subscribed values again |
+| `/ping` | `/pong` |
+
+A subscription ends when the app is silent for 30 seconds. Send `/ping` to keep it. Errors are sent
+to `/error`.

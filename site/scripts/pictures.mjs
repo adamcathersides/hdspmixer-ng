@@ -41,7 +41,7 @@ async function take([name, { size = [1300, 960], args = [], crop, marks = [], ra
 	await sharp(shot)
 		.extract({ left: left * scale, top: top * scale, width: width * scale, height: height * scale })
 		.composite(marks.length ? [{ input: numbers(marks.map(([x, y]) => [x - left, y - top]), width, height, radius) }] : [])
-		.png({ palette: true, quality: 92 })
+		.png({ compressionLevel: 9 })
 		.toFile(join(target, `${name}.png`));
 	console.log(name);
 }

@@ -1,0 +1,39 @@
+---
+title: Dim and mono
+description: Lower the monitors for a moment, and check a mix in mono
+---
+
+import Clip from '../../../components/Clip.astro';
+
+<Clip name="control-room" label="Dim, Mono and Speaker B are switched on and off" />
+
+These controls need an output that is used as [Main](/hdspmixer-ng/control-room/monitors/).
+They have not been tried on a real card yet.
+
+| Button | Key | Does |
+|---|---|---|
+| **Dim** | <kbd>D</kbd> | Lowers the monitors by the dim level |
+| **Mono** | <kbd>O</kbd> | Plays the sum of left and right on both speakers |
+
+Click again, or press the key again, to switch off. Both act on the pair that is playing,
+Main or Speaker B. Headphones and other outputs do not change.
+
+## Set the dim level
+
+![The monitor section with Dim, Mono, Speaker B, Talk, Dim level and Talk level](../../../assets/pictures/control-room.png)
+
+Click the value next to **Dim level**, type a level in dB and press <kbd>Enter</kbd>. The
+default is -20.0 dB. [Talkback](/hdspmixer-ng/control-room/talkback/) uses the same level to
+lower the monitors.
+
+## See what is on
+
+![The Main output with the badges Main, Dim and Mono](../../../assets/pictures/main-badges.png)
+
+While **Dim**, **Mono** or **Speaker B** is on, a badge shows it at the Main output. With the
+control room folded, the badges are on its bar, and the keys still work.
+
+:::caution
+Dim, mono and Speaker B come back after a restart. Turn the monitors down before switching
+off a dim that has been on for a while.
+:::

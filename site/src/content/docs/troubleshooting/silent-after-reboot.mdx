@@ -1,0 +1,50 @@
+---
+title: Silent after a reboot
+description: Start the mixer at login, so that your mix comes back without the window
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+![The question Start the mixer service at login, with the buttons Start at login and Not now](../../../assets/pictures/login-question.png)
+
+The card loses its levels when the computer restarts. It is silent until the mixer brings back your mix.
+
+## The mixer does not start at login
+
+**Symptom:** the sound comes back when you open the mixer.
+
+The window asks once whether to start at login. To change the answer later:
+
+<Steps>
+
+1. Press <kbd>Ctrl</kbd>+<kbd>,</kbd> to open the settings.
+
+2. Scroll to **Mixer service**.
+
+3. Switch on **Start at login**.
+
+</Steps>
+
+![The settings: Mixer service, with Start at login on](../../../assets/pictures/start-at-login.png)
+
+The mix then comes back when you log in. The window can stay closed.
+
+:::note
+Start at login has not been tried on a real card yet. Opening the window after a reboot has worked on an HDSP 9652.
+:::
+
+## The setting is not there
+
+**Symptom:** the settings have no part called **Mixer service**.
+
+The setting needs systemd, which this computer does not have. Add the command `hdspmixerd` to the autostart programs of your desktop.
+
+## The old hdspmixer starts at login
+
+**Symptom:** the mixer starts at login, but the levels are wrong or off.
+
+The old `hdspmixer` resets all levels when it starts. Remove it from the autostart programs of your desktop, then [restore your mix](/hdspmixer-ng/troubleshooting/old-hdspmixer/).
+
+## Still silent
+
+If the window is open and shows your mix, see [No sound](/hdspmixer-ng/troubleshooting/no-sound/).
