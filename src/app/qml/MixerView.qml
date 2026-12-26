@@ -232,8 +232,11 @@ FocusScope {
         rest.focus = true;
     }
     // Whether at least half of a control can be seen. For one that is being
-    // dragged, any part of it will do.
+    // dragged, any part of it will do. While the matrix is shown nothing is visible, but
+    // that ends nothing here.
     function inView(control: T.Control): bool {
+        if (visible && !control.visible)
+            return false;
         const at = control.mapToItem(root, 0, 0);
         const w = Math.min(at.x + control.width, labelWidth + scroll.seenWidth) - Math.max(at.x, labelWidth);
         const h = Math.min(at.y + control.height, viewHeight) - Math.max(at.y, 0);
@@ -278,7 +281,12 @@ FocusScope {
         closeMenus();
         checkFocus();
     }
-    onVisibleChanged: if (visible) scroll.hold()
+    onVisibleChanged: {
+        if (!visible)
+            return;
+        scroll.hold();
+        checkFocus();
+    }
     onWidthChanged: closeMenus()
     onHeightChanged: closeMenus()
     onEnabledChanged: if (!enabled) closeMenus()
@@ -288,6 +296,7 @@ FocusScope {
         function onPerStripChanged() {
             root.closeMenus();
             root.endDrags();
+            root.checkFocus(); // the buttons of the outputs come or go
         }
         function onConnectedChanged() { closeMenus(); }
     }

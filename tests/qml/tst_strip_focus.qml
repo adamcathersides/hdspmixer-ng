@@ -175,6 +175,37 @@ StripScene {
             compare(control(0, 0, "fader").position, position);
         }
 
+        // The buttons of the outputs go when all strips show the same mix.
+        function test_hidingTakesTheFocus() {
+            Mixer.perStrip = true;
+            const button = control(1, 2, "outputs");
+            for (const key of [Qt.Key_Return, Qt.Key_Space]) {
+                Mixer.perStrip = true;
+                button.forceActiveFocus(Qt.TabFocusReason);
+                verify(button.activeFocus);
+                Mixer.perStrip = false;
+                keyClick(key); // at once
+                verify(!mixer.outputMenu.visible);
+            }
+            Mixer.perStrip = true;
+            button.forceActiveFocus(Qt.TabFocusReason);
+            Mixer.perStrip = false;
+            tryVerify(() => !button.activeFocus); // without a key
+            keyClick(Qt.Key_Up);
+            focused(1, 2, "solo"); // the nearest to where it was
+        }
+        // One that is only behind the matrix keeps it.
+        function test_hidingTheMixerKeepsTheFocus() {
+            const fader = control(1, 2, "fader");
+            fader.forceActiveFocus(Qt.TabFocusReason);
+            mixer.visible = false;
+            mixer.height = 900;
+            wait(50);
+            mixer.visible = true;
+            wait(50);
+            verify(fader.focus);
+        }
+
         function test_joiningTakesTheFocusAlong() {
             control(1, 1, "fader").forceActiveFocus(Qt.TabFocusReason);
             Mixer.set("/playback/1/link", 1);
