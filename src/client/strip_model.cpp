@@ -67,6 +67,7 @@ QVariant StripModel::data(const QModelIndex &index, int role) const
     case FaderGroupsRole: return strip.groups[size_t(GroupKind::Fader)];
     case MuteGroupsRole: return strip.groups[size_t(GroupKind::Mute)];
     case SoloGroupsRole: return strip.groups[size_t(GroupKind::Solo)];
+    case RoutedToRole: return QVariant::fromValue(strip.routedTo);
     }
     return {};
 }
@@ -83,7 +84,8 @@ QHash<int, QByteArray> StripModel::roleNames() const
              { UsedAsRole, "role" },
              { FaderGroupsRole, "faderGroups" },
              { MuteGroupsRole, "muteGroups" },
-             { SoloGroupsRole, "soloGroups" } };
+             { SoloGroupsRole, "soloGroups" },
+             { RoutedToRole, "routedTo" } };
 }
 
 QString StripModel::name(int ch) const
@@ -207,6 +209,12 @@ StripModel::Roles StripModel::update(Strip &strip, int ch, const Mixer &mixer, i
         assign(strip.muted, get(Kind::Mute) != 0.0, MutedRole);
         assign(strip.soloed, get(Kind::Solo) != 0.0, SoloedRole);
         assign(strip.audible, mixer.audible(row_, ch), AudibleRole);
+        QList<int> others;
+        const hdsp::Roles &uses = mixer.roles();
+        for (int other = 0; level == 0.0 && other < int(mixer.layout().pairs.size()); ++other)
+            if (get(Kind::SendLevel, other) > 0.0 && !(uses.main >= 0 && other == uses.speakerB))
+                others.append(other);
+        assign(strip.routedTo, others, RoutedToRole);
     }
     assign(strip.linked, get(Kind::Link) != 0.0, LinkedRole);
     assign(strip.usedAs, usedAs(mixer.roles(), row_, ch), UsedAsRole);
@@ -216,7 +224,7 @@ StripModel::Roles StripModel::update(Strip &strip, int ch, const Mixer &mixer, i
 void StripModel::report(int first, int last, Roles roles)
 {
     QList<int> list;
-    for (int role = NameRole; role <= SoloGroupsRole; ++role)
+    for (int role = NameRole; role <= LastRole; ++role)
         if (roles & bit(Role(role)))
             list.append(role);
     emit dataChanged(index(first), index(last), list);

@@ -157,4 +157,6 @@ QtObject {
     readonly property var fontFeatures: ({ "tnum": 1 })
     readonly property FontLoader medium: FontLoader { source: Qt.resolvedUrl("fonts/" + Theme.font + ".ttf") }
     readonly property FontLoader semiBold: FontLoader { source: Qt.resolvedUrl("fonts/" + Theme.strongFont + ".ttf") }
+    // For the arrow, which the other family lacks: Qt then looks among all that are loaded.
+    readonly property FontLoader symbols: FontLoader { source: Qt.resolvedUrl("fonts/LiberationSans-Regular.ttf") }
 }

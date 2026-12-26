@@ -6,6 +6,19 @@ description: Control room, snapshots, undo, groups, settings and keys
 
 # The mixer
 
+## Mixes
+
+Each output pair has a mix of its own. Click an output: the faders of the inputs and
+playbacks then show, and set, what goes to that output. The title says which one it is.
+
+So a fader can be off in this mix while its channel plays to another output. The strip
+then says where to, for example **→ ADAT 1+2**, or **→ 3 outputs**; on a narrow strip
+there is only the arrow. Point at it for all the names, or click it to show the mix to
+the first of them.
+
+In the original `hdspmixer`, each strip has its own choice of output instead. If a fader
+seems to do nothing here, select the output that you want to change first.
+
 ## The control room
 
 The panel at the right holds the monitor controls, snapshots and groups. `C` or its

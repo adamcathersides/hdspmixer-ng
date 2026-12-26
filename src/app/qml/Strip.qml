@@ -303,6 +303,16 @@ Item {
         }
     }
 
+    // In the same place, below that. The fader is at its lower end while this shows.
+    RouteMark {
+        objectName: "routeMark"
+        x: root.faderX
+        y: root.zoneTop + (Theme.cap ? 0 : 3) + (root.talks ? Theme.badgeHeight + 2 : 0)
+        width: root.faderWidth
+        opacity: zone.opacity
+        routes: root.strip.routedTo
+    }
+
     LevelField {
         id: level
         objectName: "level"

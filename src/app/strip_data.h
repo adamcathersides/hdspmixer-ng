@@ -36,6 +36,7 @@ class StripData : public QObject {
     Q_PROPERTY(int faderGroups READ faderGroups NOTIFY faderGroupsChanged)
     Q_PROPERTY(int muteGroups READ muteGroups NOTIFY muteGroupsChanged)
     Q_PROPERTY(int soloGroups READ soloGroups NOTIFY soloGroupsChanged)
+    Q_PROPERTY(QList<int> routedTo READ routedTo NOTIFY routedToChanged) // see StripModel
 public:
     using QObject::QObject;
 
@@ -61,6 +62,7 @@ public:
     int faderGroups() const { return get(StripModel::FaderGroupsRole).toInt(); }
     int muteGroups() const { return get(StripModel::MuteGroupsRole).toInt(); }
     int soloGroups() const { return get(StripModel::SoloGroupsRole).toInt(); }
+    QList<int> routedTo() const { return get(StripModel::RoutedToRole).value<QList<int>>(); }
 
 signals:
     void modelChanged();
@@ -79,6 +81,7 @@ signals:
     void faderGroupsChanged();
     void muteGroupsChanged();
     void soloGroupsChanged();
+    void routedToChanged();
 
 private:
     QVariant get(StripModel::Role) const;

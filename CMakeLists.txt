@@ -117,7 +117,7 @@ set(ui_components
     ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
     LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
     MixerRow MixerView MonitorLights MonitorSection NameField PairStrip PanControl PanelLevel PanelSection
-    RoleBadge ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
+    RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewSwitch
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
     LoginQuestion LoginSetting OscSetting
