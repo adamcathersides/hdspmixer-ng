@@ -24,10 +24,10 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("hdspmixer-ng"));
     QGuiApplication::setApplicationVersion(QStringLiteral(HDSPMIXER_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("hdspmixer-ng"));
-    // No dash: KDE would cut the name there, and icon themes have one for the old hdspmixer.
     // Installed somewhere that icon themes do not know of, such as in an AppImage
     QIcon::setThemeSearchPaths(QIcon::themeSearchPaths()
                                << QCoreApplication::applicationDirPath() + QLatin1String("/../share/icons"));
+    // No dash: KDE would cut the name there, and icon themes have one for the old hdspmixer.
     QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("hdspmixerng")));
 
     QCommandLineParser parser;
