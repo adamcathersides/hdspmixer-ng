@@ -499,6 +499,12 @@ T.Control {
             accent: Theme.hue(column >> 1)
             Accessible.name: root.focusName
             onEdited: level => root.setLevel(row, column, level)
+            // What was typed for one channel is not for two, nor the other way round.
+            StripData {
+                model: root.stripRow(field.row) === 0 ? Mixer.inputs : Mixer.playbacks
+                channel: root.channel(field.row)
+                onLinkedChanged: field.cancel()
+            }
         }
     }
 

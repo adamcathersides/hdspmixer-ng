@@ -432,6 +432,27 @@ MatrixScene {
 
         // --- Keyboard
 
+        // What was typed for one channel is not for two, nor the other way round.
+        function test_linkedWhileTyping_data() {
+            return [{ tag: "linked", link: 1 }, { tag: "split", link: 0 }];
+        }
+        function test_linkedWhileTyping(data) {
+            Mixer.set("/input/5/link", 1 - data.link);
+            Mixer.set("/playback/5/link", 0);
+            takeFocus();
+            cells.focusRow = 4;
+            type("-3");
+            Rig.set("/playback/5/link", 1); // of no concern to it
+            tryVerify(() => Rig.shown("/playback/5/link") === 1);
+            verify(cells.editing);
+            const before = mix();
+            Rig.set("/input/5/link", data.link);
+            tryVerify(() => Rig.shown("/input/5/link") === data.link);
+            verify(!cells.editing && cells.activeFocus);
+            keyClick(Qt.Key_Escape);
+            compare(mix(), before);
+        }
+
         function test_arrows() {
             takeFocus();
             const before = mix();
