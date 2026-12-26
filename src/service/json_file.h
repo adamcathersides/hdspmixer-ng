@@ -11,6 +11,9 @@
 
 namespace hdsp {
 
+// <path>.bad, or .bad.2, .bad.3 and so on: the first that is free
+QString freeBadName(const QString &path);
+
 // One of these per file: two would not know of each other's changes.
 class JsonFile {
 public:

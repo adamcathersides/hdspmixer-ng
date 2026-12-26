@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service/store.h"
 
+#include "service/json_file.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -91,11 +93,6 @@ std::optional<QByteArray> readFile(const QString &path)
     return file.error() == QFile::NoError ? std::optional(data) : std::nullopt;
 }
 
-QString badName(const QString &file)
-{
-    return file + QLatin1String(".bad");
-}
-
 // Leaves the target as it was if anything fails.
 bool writeFile(const QString &path, const QByteArray &data)
 {
@@ -140,20 +137,20 @@ std::optional<QJsonObject> Store::load(const QString &cardIdentity, QString *war
             return document.object();
     }
 
-    const bool kept = keepBad(file);
+    const QString badName = freeBadName(file);
+    const bool kept = keepBad(file, badName);
     if (warning)
         *warning = QStringLiteral("The saved mix could not be read, so the card's current "
                                   "gains are used. ")
-            + (kept ? QStringLiteral("The file is %1.").arg(badName(file))
+            + (kept ? QStringLiteral("The file is %1.").arg(badName)
                     : QStringLiteral("Nothing is saved until the file %1 can be renamed to %2.")
-                          .arg(file, badName(file)));
+                          .arg(file, badName));
     return std::nullopt;
 }
 
-bool Store::keepBad(const QString &file)
+bool Store::keepBad(const QString &file, const QString &badName)
 {
-    QFile::remove(badName(file)); // rename does not replace
-    if (QFile::exists(file) && !QFile::rename(file, badName(file))) {
+    if (QFile::exists(file) && !QFile::rename(file, badName)) {
         bad_.insert(file);
         return false;
     }
@@ -164,7 +161,7 @@ bool Store::keepBad(const QString &file)
 bool Store::save(const QString &cardIdentity, const QJsonObject &state)
 {
     const QString file = path(cardIdentity);
-    if (bad_.contains(file) && !keepBad(file))
+    if (bad_.contains(file) && !keepBad(file, freeBadName(file)))
         return false;
     QJsonObject versioned = state;
     versioned[QLatin1String("version")] = kVersion;
