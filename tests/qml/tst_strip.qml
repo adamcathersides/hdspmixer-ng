@@ -441,6 +441,12 @@ StripScene {
             compare(menu.itemAt(2).text, Mixer.pairNames[2]);
             verify(menu.itemAt(2).chosen && !menu.itemAt(3).chosen);
             verify(menu.itemAt(0).strong && !menu.itemAt(2).strong);
+            // They follow the levels, whoever changes those.
+            Mixer.set("/playback/3/send/4/level", 1);
+            compare(menu.itemAt(3).chosen, true);
+            tryVerify(() => Rig.value("/playback/3/send/4/level") === 1);
+            Rig.set("/playback/3/send/4/level", 0);
+            tryCompare(menu.itemAt(3), "chosen", false);
             waitForRendering(mixer, 100);
             mouseClick(menu.itemAt(2));
             tryCompare(menu, "visible", false);

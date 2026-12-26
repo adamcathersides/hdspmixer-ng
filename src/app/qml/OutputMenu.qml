@@ -17,9 +17,18 @@ PopupMenu {
         row = strip.row;
         channel = strip.strip.channel;
         pair = strip.strip.pair;
-        plays = Mixer.pairNames.map((name, i) => Mixer.cell(row, channel, 2 * i) + Mixer.cell(row, channel, 2 * i + 1) > 0);
+        readPlays();
         popup(strip, x, y);
         currentIndex = pair;
+    }
+    function readPlays() {
+        plays = Mixer.pairNames.map((name, i) => Mixer.cell(row, channel, 2 * i) + Mixer.cell(row, channel, 2 * i + 1) > 0);
+    }
+    // Others may change the levels while it is open.
+    Connections {
+        target: Mixer
+        enabled: root.visible
+        function onCellsChanged() { root.readPlays(); }
     }
 
     // Not from what the list measures: that depends on the height, too.
