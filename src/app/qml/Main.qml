@@ -58,8 +58,10 @@ Window {
         if (!ready || wasReady)
             return;
         // Only now it is known which mixes there are.
-        if (memory)
+        if (memory) {
             Mixer.selectedPair = memory.mix;
+            Mixer.stripOutputs = memory.stripOutputs;
+        }
         wasReady = true;
     }
     function rememberSize() {
@@ -81,6 +83,10 @@ Window {
             if (root.memory && root.wasReady)
                 root.memory.mix = Mixer.chosenPair;
         }
+        function onStripOutputsChanged() {
+            if (root.memory && root.wasReady)
+                root.memory.stripOutputs = Mixer.stripOutputs;
+        }
     }
     readonly property list<int> hiddenRows: [0, 1, 2].filter(row => !mixer.rows[row].expanded)
     onHiddenRowsChanged: if (memory && remembering) memory.hiddenRows = hiddenRows
@@ -91,6 +97,7 @@ Window {
         value: root.visible && root.visibility !== Window.Minimized && !root.matrixShown
     }
 
+    Binding { target: Mixer; property: "perStrip"; value: Look.perStripOutputs }
     Binding { target: Mixer.meters; property: "overSamples"; value: Look.overSamples }
     Binding { target: Mixer.meters; property: "overHoldMs"; value: Look.overHold === "3" ? 3000 : 0 }
     Binding { target: Mixer.meters; property: "holdPeaks"; value: Look.meterHold < 0 }
@@ -112,6 +119,12 @@ Window {
         enabled: root.ready
         autoRepeat: false
         onActivated: root.showMatrix(!root.matrixShown)
+    }
+    Shortcut {
+        sequence: "S" // as in the original hdspmixer
+        enabled: root.ready && !root.matrixShown
+        autoRepeat: false
+        onActivated: Look.perStripOutputs = !Look.perStripOutputs
     }
     Shortcut {
         sequence: "Ctrl+,"
@@ -193,7 +206,7 @@ Window {
                         elide: Text.ElideRight
                         font.pixelSize: 19
                         font.weight: Font.DemiBold
-                        text: root.matrixShown ? qsTr("Routing Matrix") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
+                        text: root.matrixShown ? qsTr("Routing Matrix") : Mixer.perStrip ? qsTr("Per-strip outputs") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
 
                         Box {
                             x: 8 - title.x - header.x
@@ -290,6 +303,8 @@ Window {
                         width: implicitWidth
                         enabled: root.ready
                         accent: mixer.accent
+                        mixer: mixer
+                        mixerShown: !root.matrixShown
                         onRecalling: root.endDrags()
                         // In a narrow window it is no choice for wide ones.
                         onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
@@ -343,7 +358,7 @@ Window {
                 qsTr("Shift: fine adjustment"),
                 qsTr("X: mixer")
             ] : [
-                qsTr("Click an output to edit its mix"),
+                Mixer.perStrip ? qsTr("Click the output below a strip to select another") : qsTr("Click an output to edit its mix"),
                 Look.faderDoubleClick ? qsTr("Double-click a fader to set 0 dB, or a name to rename it") : qsTr("Double-click a name to rename it"),
                 qsTr("Shift: fine adjustment"),
                 qsTr("1, 2, 3: show or hide a row"),

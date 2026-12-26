@@ -116,9 +116,9 @@ set(ui_components
     GroupEntry GroupGrid GroupMark HistoryButtons MenuEntry PopupMenu SnapshotList SnapshotMenu SnapshotRow
     ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
     LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView
-    MixerRow MixerView MonitorLights MonitorSection NameField PairStrip PanControl PanelLevel PanelSection
+    MixerRow MixerView MonitorLights MonitorSection NameField OutputButton OutputMenu PairStrip PanControl PanelLevel PanelSection
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
-    ToggleButton ViewSwitch
+    ToggleButton ViewButtons ViewSwitch
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
     LoginQuestion LoginSetting OscSetting
     LearnArea LearnBar LearnEntries LearnMenu

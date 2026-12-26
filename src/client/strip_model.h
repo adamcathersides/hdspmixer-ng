@@ -11,6 +11,7 @@
 #include <QString>
 
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace hdsp {
@@ -23,7 +24,7 @@ public:
         NameRole = Qt::UserRole, // "name": the user's, or else the original
         OriginalNameRole,        // "originalName"
         PathRole,                // "path": e.g. "/input/3", without a control
-        // For an input or playback the send to the selected pair, for an output
+        // For an input or playback the send to its pair, see PairRole; for an output
         // its own level.
         LevelRole,               // "level": linear, 1 = 0 dB
         PosRole,                 // "pos": the fader's position, 0..1
@@ -45,7 +46,8 @@ public:
         // "routedTo": while the send to the selected pair is off, the other output
         // pairs that the strip has a send to. Without Speaker B's own, which nobody hears.
         RoutedToRole,
-        LastRole = RoutedToRole,
+        PairRole,                // "pair": the output pair that level and pan are for
+        LastRole = PairRole,
     };
     Q_ENUM(Role)
 
@@ -65,6 +67,9 @@ public:
     void reset(const Mixer &, int pair, const std::vector<QString> &names);
     void setName(int ch, const QString &);
     void setGroups(const Groups &); // to be repeated after reset
+    // For the next reset or refresh: the pair that each strip shows, in place of the one
+    // given there. Empty if all show that one.
+    void setPairs(std::vector<int> pairs) { pairs_ = std::move(pairs); }
 
     enum class Report {
         Exact,  // one signal for each run of rows with the same changes
@@ -85,6 +90,7 @@ private:
         QString usedAs;
         std::array<int, 3> groups{}; // by GroupKind, a bit for each
         QList<int> routedTo;
+        int pair = 0;
     };
     using Roles = quint32; // a bit for each, from NameRole
 
@@ -94,6 +100,7 @@ private:
 
     const Row row_;
     std::vector<Strip> strips_;
+    std::vector<int> pairs_;
 };
 
 } // namespace hdsp

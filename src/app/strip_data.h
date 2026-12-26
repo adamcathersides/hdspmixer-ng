@@ -37,6 +37,7 @@ class StripData : public QObject {
     Q_PROPERTY(int muteGroups READ muteGroups NOTIFY muteGroupsChanged)
     Q_PROPERTY(int soloGroups READ soloGroups NOTIFY soloGroupsChanged)
     Q_PROPERTY(QList<int> routedTo READ routedTo NOTIFY routedToChanged) // see StripModel
+    Q_PROPERTY(int pair READ pair NOTIFY pairChanged) // the output pair of its level and pan
 public:
     using QObject::QObject;
 
@@ -63,6 +64,7 @@ public:
     int muteGroups() const { return get(StripModel::MuteGroupsRole).toInt(); }
     int soloGroups() const { return get(StripModel::SoloGroupsRole).toInt(); }
     QList<int> routedTo() const { return get(StripModel::RoutedToRole).value<QList<int>>(); }
+    int pair() const { return get(StripModel::PairRole).toInt(); }
 
 signals:
     void modelChanged();
@@ -82,6 +84,7 @@ signals:
     void muteGroupsChanged();
     void soloGroupsChanged();
     void routedToChanged();
+    void pairChanged();
 
 private:
     QVariant get(StripModel::Role) const;

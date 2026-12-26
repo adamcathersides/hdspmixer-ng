@@ -507,6 +507,8 @@ private slots:
         QCOMPARE(look.overHold(), "click");
         QCOMPARE(look.theme(), "dark");
         QCOMPARE(look.faderDoubleClick(), true);
+        QCOMPARE(look.perStripOutputs(), false);
+        QCOMPARE(look.viewButtons(), false);
     }
 
     void lookSurvivesARestart()
@@ -517,7 +519,7 @@ private slots:
             { "meterShows", "peak" },    { "meterRange", 90 },      { "meterFall", "slow" },
             { "meterHold", -1.0 },       { "meterRmsPlus3", true }, { "meterSegments", true },
             { "overSamples", 15 },       { "overHold", "3" },       { "theme", "solarizedLight" },
-            { "faderDoubleClick", false },
+            { "faderDoubleClick", false }, { "perStripOutputs", true }, { "viewButtons", true },
         };
         {
             WindowMemory memory(file);
@@ -536,7 +538,7 @@ private slots:
         look.resetMeters();
         QCOMPARE(changed.count(), 1);
         for (const auto &[name, value] : chosen.asKeyValueRange())
-            if (name != "theme" && name != "faderDoubleClick") // are none of the meters' settings
+            if (name != "theme" && name != "faderDoubleClick" && name != "perStripOutputs" && name != "viewButtons") // are none of the meters' settings
                 QCOMPARE(look.property(name.toLatin1()), Look({}).property(name.toLatin1()));
         QCOMPARE(look.theme(), "solarizedLight");
         QCOMPARE(look.faderDoubleClick(), false);

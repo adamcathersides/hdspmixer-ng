@@ -12,6 +12,7 @@ FocusScope {
     Behavior on accent { ColorAnimation { duration: Theme.transition } }
 
     readonly property alias stripMenu: menu
+    readonly property alias outputMenu: outputMenu
     // How much of the width something hides, at the right. Everything stays where
     // it is, but scrolls further, and no key acts on what is there.
     property real covered: 0
@@ -22,8 +23,12 @@ FocusScope {
     readonly property alias maxScrollX: scroll.maxX
     readonly property alias maxScrollY: scroll.maxY
 
-    function toggleRow(row: int) {
+    function closeMenus() {
         menu.close();
+        outputMenu.close();
+    }
+    function toggleRow(row: int) {
+        closeMenus();
         folding.restart();
         rows[row].expanded = !rows[row].expanded;
     }
@@ -54,10 +59,11 @@ FocusScope {
     readonly property int viewHeight: height - (narrow ? 14 : 6)
     // For the outputs' roles, if any has one
     readonly property int badgeRoom: Mixer.mainPair >= 0 || Mixer.speakerBPair >= 0 || Mixer.phonesPairs.some(pair => pair >= 0) ? Theme.badgeHeight + 4 : 0
+    readonly property int outputRoom: Mixer.perStrip ? Theme.outputRoom : 0
     // Leaves a fader 90 px of travel. The badges take 6 px of that from each row, so that
     // all still fits into 1280 x 720.
     function lowest(row: MixerRow): int {
-        return !row.expanded ? foldedHeight : (row.output ? 187 + badgeRoom : 210) - badgeRoom / 3;
+        return !row.expanded ? foldedHeight : (row.output ? 187 + badgeRoom : 210 + outputRoom) - badgeRoom / 3;
     }
     readonly property int contentHeight: lowest(inputs) + lowest(playbacks) + lowest(outputs) + 2 * gap
     readonly property real spare: Math.max(0, viewHeight - contentHeight)
@@ -105,8 +111,8 @@ FocusScope {
         onYChanged: root.checkFocus()
         onHeightChanged: root.checkFocus()
         onLetGo: pair => root.letGo(pair)
-        onReshaped: menu.close()
-        onMenuRequested: (strip, x, y, part) => menu.openFor(strip, x, y, part)
+        onReshaped: closeMenus()
+        onMenuRequested: (strip, x, y, part) => part === "output" ? outputMenu.openFor(strip, x, y) : menu.openFor(strip, x, y, part)
         Behavior on height {
             enabled: folding.running
             NumberAnimation { duration: Theme.transition; easing.type: Easing.OutCubic }
@@ -203,6 +209,12 @@ FocusScope {
         onRenameRequested: (row, channel) => root.stripOf(row, channel)?.editName()
     }
 
+    OutputMenu {
+        id: outputMenu
+        objectName: "outputMenu"
+        onUsed: (entry, x, y) => guard.cover(entry, x, y)
+    }
+
     // --- Strips move and are used again for other channels. Nothing may stay
     // with a strip that is out of view, or go along to its next channel.
 
@@ -211,7 +223,7 @@ FocusScope {
     property var lastFocus: null // the last place in a strip: row, channel, control
 
     function letGo(pair: PairStrip) {
-        menu.close();
+        closeMenus();
         const control = rows[pair.row].list.focus ? pair.focusedControl() : null;
         if (!control)
             return;
@@ -259,21 +271,25 @@ FocusScope {
         event.accepted = false;
     }
     onScrollXChanged: {
-        menu.close();
+        closeMenus();
         checkFocus();
     }
     onScrollYChanged: {
-        menu.close();
+        closeMenus();
         checkFocus();
     }
     onVisibleChanged: if (visible) scroll.hold()
-    onWidthChanged: menu.close()
-    onHeightChanged: menu.close()
-    onEnabledChanged: if (!enabled) menu.close()
+    onWidthChanged: closeMenus()
+    onHeightChanged: closeMenus()
+    onEnabledChanged: if (!enabled) closeMenus()
     Connections {
         target: Mixer
-        function onSelectedPairChanged() { menu.close(); }
-        function onConnectedChanged() { menu.close(); }
+        function onSelectedPairChanged() { closeMenus(); }
+        function onPerStripChanged() {
+            root.closeMenus();
+            root.endDrags();
+        }
+        function onConnectedChanged() { closeMenus(); }
     }
 
     // --- Keyboard

@@ -87,7 +87,8 @@ SidePage {
 
         Repeater {
             model: [
-                qsTr("Click an output to display and edit its mix."),
+                Mixer.perStrip ? qsTr("Click the output below a strip to select another for its fader and pan.")
+                               : qsTr("Click an output to display and edit its mix."),
                 qsTr("Drag to adjust a fader. Hold Shift for fine adjustment."),
                 Look.faderDoubleClick ? qsTr("Double-click a fader to set 0 dB, or a name to rename it.")
                                       : qsTr("Press Home on a fader to set 0 dB. Double-click a name to rename it."),
@@ -110,6 +111,7 @@ SidePage {
                 { keys: "X", does: qsTr("Switch between mixer and matrix") },
                 { keys: "M", does: qsTr("Mixer") },
                 { keys: "1, 2, 3", does: qsTr("Show or hide a mixer row") },
+                { keys: "S", does: qsTr("Per-strip outputs on or off") },
                 { keys: "C", does: qsTr("Show or hide the control room") },
                 { keys: "D, O, B", does: qsTr("Dim, mono, Speaker B") },
                 { keys: qsTr("Hold T"), does: qsTr("Talk") },

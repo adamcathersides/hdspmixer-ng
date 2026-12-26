@@ -18,8 +18,26 @@ the first of them.
 
 To see and set the levels to all outputs at once, use the matrix (`X`).
 
-In the original `hdspmixer`, each strip has its own choice of output instead. If a fader
-seems to do nothing here, select the output that you want to change first.
+If a fader seems to do nothing, select the output that you want to change first.
+
+### Per-strip outputs
+
+The original `hdspmixer` can also give each strip its own choice of output: that is how it
+works without its "Submix". For the same here, press `S` or switch on **Per-strip
+outputs** in the settings.
+
+- Below each input and playback is the output that its fader and pan are for. Click it to
+  select another. A tick means that the strip plays to that output.
+- At first a strip shows its own output, the first input the first output and so on, or if
+  it does not play there, the first one that it does play to.
+- A linked pair has one output for both.
+- A click on an output at the bottom lights up the strips that show it.
+
+This changes only what the faders show, never what you hear. The choices are kept on this
+computer, not in snapshots.
+
+**With fader groups:** a fader moves the others of its group on *its own* output, also those
+that show another one, where you do not see it.
 
 ## The control room
 
@@ -90,7 +108,11 @@ until you go back.
   Solarized dark and Solarized light.
 - Meters: RMS, peak or both, range, release, peak hold, over hold,
   the number of full-scale samples that make an over, segments, and RMS +3 dB.
-- Faders: whether a double-click sets 0 dB. The `Home` key always does.
+- Faders: whether a double-click sets 0 dB (the `Home` key always does), and
+  [per-strip outputs](#per-strip-outputs).
+- View buttons: a **View** section at the bottom of the control room, with buttons that
+  show or hide the inputs, playbacks and outputs, and **Submix**, as in the original
+  `hdspmixer`. With Submix off, each strip has its own output. Off by default.
 
 Click any meter to clear held peaks and over lights. The Digiface, Multiface and RPM
 do not measure RMS at the outputs; their output meters show the peak in its place,
@@ -103,6 +125,7 @@ and RMS +3 dB leaves them as they are.
 | `X` | Switch between mixer and matrix |
 | `M` | Mixer view |
 | `1` `2` `3` | Show or hide a row, in the mixer view |
+| `S` | Per-strip outputs on or off, in the mixer view |
 | `C` | Show or hide the control room |
 | `D` `O` `B` | Dim, mono, Speaker B |
 | `T`, held | Talk |

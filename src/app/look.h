@@ -34,6 +34,8 @@ class Look : public QObject {
     Q_PROPERTY(int overSamples READ overSamples WRITE setOverSamples NOTIFY changed) // 1..15
     Q_PROPERTY(QString overHold READ overHold WRITE setOverHold NOTIFY changed) // "click", or "3" seconds
     Q_PROPERTY(bool faderDoubleClick READ faderDoubleClick WRITE setFaderDoubleClick NOTIFY changed) // sets 0 dB
+    Q_PROPERTY(bool perStripOutputs READ perStripOutputs WRITE setPerStripOutputs NOTIFY changed) // see MixerClient::perStrip
+    Q_PROPERTY(bool viewButtons READ viewButtons WRITE setViewButtons NOTIFY changed) // in the control panel
     Q_PROPERTY(bool metersAreDefault READ metersAreDefault NOTIFY changed)
 public:
     // Without a file nothing is kept.
@@ -55,6 +57,8 @@ public:
     int overSamples() const { return meters_.overSamples; }
     QString overHold() const { return meters_.overHold; }
     bool faderDoubleClick() const { return faderDoubleClick_; }
+    bool perStripOutputs() const { return perStripOutputs_; }
+    bool viewButtons() const { return viewButtons_; }
     bool metersAreDefault() const { return meters_ == defaults(theme_); }
 
     // The classic theme has segments as long as the user has not chosen otherwise.
@@ -68,6 +72,8 @@ public:
     void setOverSamples(int);
     void setOverHold(const QString &);
     void setFaderDoubleClick(bool);
+    void setPerStripOutputs(bool);
+    void setViewButtons(bool);
     Q_INVOKABLE void resetMeters();
 
     MeterStyle meterStyle() const;
@@ -98,6 +104,8 @@ private:
     QString theme_ = QStringLiteral("dark");
     Meters meters_;
     bool faderDoubleClick_ = true;
+    bool perStripOutputs_ = false;
+    bool viewButtons_ = false;
 };
 
 } // namespace hdsp

@@ -342,6 +342,121 @@ StripScene {
             verify(mark.tip.includes(Mixer.pairNames[0]));
         }
 
+        // With an output for each strip
+        function perStrip() {
+            Mixer.perStrip = true;
+            Mixer.stripOutputs = [];
+            Mixer.showPair(1, 2, 0);
+            Mixer.showPair(1, 4, 5);
+            waitForRendering(mixer);
+        }
+        function cleanupPerStrip() {
+            Mixer.perStrip = false;
+            Mixer.stripOutputs = [];
+        }
+        function test_perStripFaders() {
+            verify(!control(1, 2, "outputs").visible);
+            const mute = control(1, 2, "mute"), y = mute.y;
+            perStrip();
+            verify(mute.y < y);
+            verify(!control(2, 2, "outputs").visible);
+            compare(control(1, 2, "outputs").text, Mixer.pairNames[0]);
+            compare(control(1, 4, "outputs").text, Mixer.pairNames[5]);
+            tryVerify(() => Qt.colorEqual(strip(1, 4).accent, Theme.hue(5)));
+            Mixer.set("/playback/3/send/1/level", 1);
+            const before = Mixer.cell(1, 4, 0);
+            drag(control(1, 2, "fader"), 40);
+            verify(Mixer.cell(1, 2, 0) + Mixer.cell(1, 2, 1) < 1);
+            Mixer.set("/playback/5/send/6/level", 1);
+            drag(control(1, 4, "fader"), 40);
+            tryVerify(() => Rig.value("/playback/5/send/6/level") < 1);
+            compare(Mixer.cell(1, 4, 0), before);
+            // An output at the bottom changes nothing but the light.
+            const fader = control(1, 4, "fader").position;
+            mouseClick(control(2, 10, "meter"));
+            compare(Mixer.selectedPair, 5);
+            verify(control(1, 4, "outputs").lit && !control(1, 2, "outputs").lit);
+            compare(control(1, 4, "fader").position, fader);
+            cleanupPerStrip();
+            compare(mute.y, y);
+        }
+        function test_perStripMenu() {
+            perStrip();
+            Mixer.set("/playback/3/send/3/level", 0.5);
+            Mixer.set("/playback/3/send/4/level", 0);
+            const menu = mixer.outputMenu, before = levels();
+            mouseClick(control(1, 2, "outputs"));
+            tryCompare(menu, "opened", true);
+            compare(menu.count, Mixer.pairNames.length);
+            compare(menu.itemAt(2).text, Mixer.pairNames[2]);
+            verify(menu.itemAt(2).chosen && !menu.itemAt(3).chosen);
+            verify(menu.itemAt(0).strong && !menu.itemAt(2).strong);
+            waitForRendering(mixer, 100);
+            mouseClick(menu.itemAt(2));
+            tryCompare(menu, "visible", false);
+            compare(strip(1, 2).strip.pair, 2);
+            compare(strip(1, 2).strip.level, 0.5);
+            compare(levels(), before);
+
+            // With the keyboard
+            control(1, 2, "solo").forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Down);
+            focused(1, 2, "outputs");
+            keyClick(Qt.Key_Return);
+            tryCompare(menu, "opened", true);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Return);
+            tryCompare(menu, "visible", false);
+            compare(strip(1, 2).strip.pair, 3);
+            compare(levels(), before);
+            cleanupPerStrip();
+        }
+        // It has 32 pairs, more than fit.
+        function test_perStripMenuOfAMadiCard() {
+            Rig.stop();
+            tryCompare(Mixer, "connected", false);
+            Rig.startMadi();
+            tryCompare(Mixer, "connected", true);
+            tryCompare(Mixer.outputs, "count", 64);
+            Mixer.perStrip = true;
+            tryVerify(() => strip(1, 2) !== null);
+            waitForRendering(mixer);
+            const menu = mixer.outputMenu;
+            mouseClick(control(1, 2, "outputs"));
+            tryCompare(menu, "opened", true);
+            compare(menu.count, 32);
+            tryVerify(() => menu.contentItem.contentHeight > menu.contentItem.height); // Qt 6.8 lays it out a little later
+            const top = menu.contentItem.mapToItem(scene, 0, 0).y;
+            verify(top >= 0 && top + menu.contentItem.height <= scene.height);
+            for (let i = menu.currentIndex; i < 31; ++i)
+                keyClick(Qt.Key_Down);
+            const last = menu.itemAt(31);
+            tryVerify(() => last.mapToItem(menu.contentItem, 0, last.height).y <= menu.contentItem.height + 1);
+            keyClick(Qt.Key_Return);
+            tryCompare(menu, "visible", false);
+            compare(strip(1, 2).strip.pair, 31);
+            cleanupPerStrip();
+        }
+        function test_perStripRouteMark() {
+            perStrip();
+            for (let pair = 1; pair <= 13; ++pair)
+                Mixer.set("/playback/3/send/" + pair + "/level", pair === 9 ? 1 : 0);
+            const mark = control(1, 2, "routeMark");
+            verify(mark.visible);
+            mouseClick(mark);
+            compare(strip(1, 2).strip.pair, 8);
+            compare(Mixer.selectedPair, 0);
+            cleanupPerStrip();
+        }
+        function test_perStripKeepsRoom() {
+            perStrip();
+            mixer.height = 400; // much too low
+            waitForRendering(mixer);
+            verify(control(1, 2, "fader").travel >= 80);
+            verify(mixer.maxScrollY > 0);
+            cleanupPerStrip();
+        }
+
         // A double-click by a shaking hand is still exactly 0 dB.
         function test_reset() {
             const fader = control(2, 0, "fader");

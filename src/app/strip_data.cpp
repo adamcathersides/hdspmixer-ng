@@ -57,6 +57,7 @@ void StripData::report(int role)
     case StripModel::MuteGroupsRole: emit muteGroupsChanged(); break;
     case StripModel::SoloGroupsRole: emit soloGroupsChanged(); break;
     case StripModel::RoutedToRole: emit routedToChanged(); break;
+    case StripModel::PairRole: emit pairChanged(); break;
     }
 }
 

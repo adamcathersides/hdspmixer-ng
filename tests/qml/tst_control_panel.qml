@@ -44,6 +44,8 @@ Item {
         function cleanup() {
             Rig.stop();
             Look.theme = "dark";
+            Look.viewButtons = false;
+            Look.perStripOutputs = false;
             tryCompare(Mixer, "connected", false);
             Mixer.selectedPair = 0;
         }
@@ -68,6 +70,39 @@ Item {
         function onAtService(path) { return Rig.value(path) === 1; }
         function near(actual, expected) {
             verify(Math.abs(actual - expected) < 1e-3, actual + " is not " + expected);
+        }
+
+        // --- The view
+
+        function test_viewRows() {
+            Look.viewButtons = true;
+            main.height = 1000;
+            waitForRendering(main.contentItem);
+            ["viewInputs", "viewPlaybacks", "viewOutputs"].forEach((name, row) => {
+                const button = child(name);
+                verify(button.on && mixer().rows[row].expanded, name);
+                mouseClick(button);
+                verify(!button.on && !mixer().rows[row].expanded, name);
+                keyClick(Qt.Key_1 + row); // both show the same
+                verify(button.on && mixer().rows[row].expanded, name);
+            });
+        }
+        function test_viewSubmix() {
+            Look.viewButtons = true;
+            main.height = 1000;
+            waitForRendering(main.contentItem);
+            const button = child("viewSubmix");
+            verify(button.on && !Mixer.perStrip);
+            mouseClick(button);
+            verify(!button.on && Mixer.perStrip);
+            keyClick(Qt.Key_S);
+            verify(button.on && !Mixer.perStrip);
+            keyClick(Qt.Key_X); // there is nothing of it in the matrix
+            verify(child("view").visible && !button.enabled);
+            mouseClick(button);
+            verify(button.on && !Mixer.perStrip);
+            keyClick(Qt.Key_X);
+            verify(button.enabled);
         }
 
         // --- What there is

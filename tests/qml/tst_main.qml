@@ -36,6 +36,8 @@ Item {
             main.requestActivate();
         }
         function cleanup() {
+            Look.perStripOutputs = false;
+            Mixer.stripOutputs = [];
             Rig.stop();
             tryCompare(Mixer, "connected", false);
         }
@@ -220,6 +222,26 @@ Item {
             window.showMatrix(false);
             findChild(window.contentItem, "mixer").toggleRow(1);
             Mixer.selectedPair = 0;
+        }
+
+        function test_memoryKeepsTheStripsOutputs() {
+            const memory = Rig.newMemory();
+            let window = createTemporaryObject(mainComponent, null, { memory: memory });
+            Rig.start();
+            tryCompare(window, "ready", true);
+            Look.perStripOutputs = true;
+            Mixer.showPair(1, 2, 4);
+            compare(memory.stripOutputs.length, 1);
+            window.close();
+            window.destroy();
+            wait(0);
+            Mixer.stripOutputs = [];
+            window = createTemporaryObject(mainComponent, null, { memory: Rig.newMemory() });
+            tryCompare(window, "wasReady", true);
+            compare(Mixer.stripOutputs.length, 1);
+            const strips = findChild(window.contentItem, "mixer").rows[1].list;
+            tryVerify(() => strips.itemAtIndex(1) !== null);
+            compare(strips.itemAtIndex(1).stripOf(0).strip.pair, 4);
         }
 
         // At 96 kHz there are only 7 mixes. That is no reason to forget the user's.

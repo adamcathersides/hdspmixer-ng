@@ -159,6 +159,21 @@ SidePage {
             text: qsTr("Double-click to set 0 dB")
             tip: qsTr("The Home key sets 0 dB regardless of this setting")
         }
+        Switch {
+            setting: "perStripOutputs"
+            text: qsTr("Per-strip outputs")
+            tip: qsTr("Each input and playback has its own output selector, instead of all showing the selected output (S)")
+        }
+    }
+
+    PagePart {
+        title: qsTr("Control room")
+
+        Switch {
+            setting: "viewButtons"
+            text: qsTr("View buttons")
+            tip: qsTr("Buttons for the mixer rows and Submix, as in the original hdspmixer")
+        }
     }
 
     PagePart {

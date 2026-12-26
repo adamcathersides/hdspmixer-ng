@@ -33,6 +33,8 @@ Item {
         function cleanup() {
             Look.theme = "dark";
             Look.faderDoubleClick = true;
+            Look.perStripOutputs = false;
+            Look.viewButtons = false;
             Look.resetMeters();
             Rig.stop();
             tryCompare(Mixer, "connected", false);
@@ -359,6 +361,33 @@ Item {
             }
         }
 
+        function test_perStripOutputs() {
+            const title = child("title");
+            verify(title.text.startsWith("Mix to"));
+            keyClick(Qt.Key_S);
+            verify(Look.perStripOutputs && Mixer.perStrip);
+            compare(title.text, "Per-strip outputs");
+            keyClick(Qt.Key_S);
+            verify(!Look.perStripOutputs && !Mixer.perStrip);
+            keyClick(Qt.Key_X); // does nothing in the matrix
+            keyClick(Qt.Key_S);
+            verify(!Mixer.perStrip);
+            keyClick(Qt.Key_X);
+            open();
+            const button = reveal("perStripOutputs");
+            mouseClick(button);
+            verify(button.on && Mixer.perStrip);
+        }
+        function test_viewButtons() {
+            child("panel").expanded = true; // the tests' screen is small
+            const view = child("view");
+            verify(!view.visible);
+            open();
+            const button = reveal("viewButtons");
+            verify(!button.on);
+            mouseClick(button);
+            verify(button.on && view.visible);
+        }
         function test_faderDoubleClick() {
             open();
             const button = reveal("faderDoubleClick"), fader = findChild(strip(0, 0), "fader");
