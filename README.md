@@ -33,6 +33,16 @@ Then follow the [install instructions](https://adamcathersides.github.io/hdspmix
 This is an early test release, tried on two cards so far, an HDSP 9652 and an HDSP 9632.
 Keep your monitors low when you first try it. The project is not affiliated with RME.
 
+## Testers wanted
+
+Only the HDSP 9652 and the HDSP 9632 have been tried so far. If you have another card, or one of these, you can help:
+
+- **Test your card:** from version 0.4.0, a built-in test checks the playback channels, outputs and levels, and writes a
+  report to send. It takes a few minutes at most. See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
+- **Use it for real:** recording, mixing, headphone mixes, long sessions, MIDI controllers, OSC, or whatever
+  you normally do. [Tell us how it went](https://github.com/adamcathersides/hdspmixer-ng/issues/new), with your card and
+  sample rate. It helps to hear what works, too.
+
 ## Licence
 
 GPL-2.0-or-later, see [COPYING](COPYING).
