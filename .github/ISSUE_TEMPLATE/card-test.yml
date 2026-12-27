@@ -1,0 +1,37 @@
+name: Card test report
+description: Send the result of a card test, good or bad
+title: "Card test: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. How to run the test: [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
+  - type: input
+    id: card
+    attributes:
+      label: Card
+      description: With the I/O box or expansion boards, if it has any
+      placeholder: HDSP Multiface II
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Drag the file hdspmixer-ng-card-test-….txt into this field.
+    validations:
+      required: true
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Do the input meters move on the right channels?
+      description: Play something into the inputs that you use, with the mixer window open.
+  - type: textarea
+    id: sound
+    attributes:
+      label: Is the sound clean, without clicks or noise?
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else?
+      description: What did not work, or surprised you

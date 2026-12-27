@@ -173,6 +173,7 @@ int AlsaCard::open(int index)
         return err;
     }
 
+    index_ = index;
     expansion_ = {};
     if (type_ == CardType::H9632) {
         hdsp_9632_aeb aeb{};
@@ -228,6 +229,24 @@ int AlsaCard::readSpeed()
     // Without a clock the last known speed stays.
     speed_ = speedFromRate(int(snd_ctl_elem_value_get_integer(value, 0))).value_or(speed_);
     return 0;
+}
+
+int AlsaCard::sampleRate() const
+{
+    snd_ctl_elem_value_t *value;
+    snd_ctl_elem_value_alloca(&value);
+    long rate = 0;
+    for (const auto interface : { SND_CTL_ELEM_IFACE_MIXER, SND_CTL_ELEM_IFACE_HWDEP }) {
+        snd_ctl_elem_value_set_name(value, "System Sample Rate");
+        snd_ctl_elem_value_set_interface(value, interface);
+        if (ctl_ && rate <= 0 && snd_ctl_elem_read(ctl_, value) >= 0)
+            rate = snd_ctl_elem_value_get_integer(value, 0);
+    }
+    if (rate <= 0)
+        return 48000;
+    // An HDSPe measures it, and may be a few Hz off.
+    static constexpr int kRates[] = { 32000, 44100, 48000, 64000, 88200, 96000, 128000, 176400, 192000 };
+    return *std::ranges::min_element(kRates, {}, [&](int usual) { return std::abs(usual - rate); });
 }
 
 void AlsaCard::poll()

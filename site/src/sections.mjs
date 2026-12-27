@@ -1,7 +1,7 @@
 // The sections of the site, in order. Each has the colour of an output in the mixer.
 // `dir` is its folder in src/content/docs; a new page there also needs a line here.
 export const sections = [
-	{ label: 'Getting started', dir: 'getting-started', colour: 'blue', pages: ['supported-cards', 'install', 'first-setup', 'from-hdspmixer'] },
+	{ label: 'Getting started', dir: 'getting-started', colour: 'blue', pages: ['supported-cards', 'install', 'first-setup', 'from-hdspmixer', 'test-your-card'] },
 	{ label: 'Mixing', dir: 'mixing', colour: 'violet', pages: ['window', 'output-mixes', 'headphone-mix', 'mute-solo-link', 'matrix', 'per-strip-outputs', 'meters'] },
 	{ label: 'Control room', dir: 'control-room', colour: 'orange', pages: ['monitors', 'dim-mono', 'talkback'] },
 	{ label: 'Sessions', dir: 'sessions', colour: 'teal', pages: ['snapshots', 'undo', 'groups', 'sample-rates'] },

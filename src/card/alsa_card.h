@@ -35,6 +35,8 @@ public:
     Speed speed() const override { return speed_; }
     Expansion expansion() const override { return expansion_; }
     CardDriver driver() const override { return driver_; }
+    int index() const { return index_; } // ALSA's number for it, which may change
+    int sampleRate() const; // the usual rate that is nearest, 48000 without a clock
     void refreshSpeed() override;
     bool hasOutputRms() const override;
     std::optional<int> readGain(int src, int dst) override;
@@ -61,6 +63,7 @@ private:
     const CardType type_;
     const QString name_, identity_, sysfs_;
     const CardDriver driver_;
+    int index_ = -1;
     Speed speed_ = Speed::Single;
     Expansion expansion_;
     _snd_ctl *ctl_ = nullptr; // both handles are null while the card is gone
