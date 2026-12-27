@@ -572,6 +572,7 @@ Item {
                 verify(!Mixer.talkback && !Mixer.speakerB);
                 mouseRelease(panel, panel.width - 20, y);
                 wait(250);
+                tryVerify(() => !findChild(panel, "guard").visible); // later on a slow computer
                 mousePress(panel, panel.width - 20, y); // it was there
                 verify(button.on);
                 mouseRelease(panel, panel.width - 20, y);
