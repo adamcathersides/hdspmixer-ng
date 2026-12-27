@@ -30,8 +30,8 @@ Then follow the [install instructions](https://adamcathersides.github.io/hdspmix
 
 ![The mixer in the light theme](docs/images/light.png)
 
-This is an early test release, tried on one card so far, an HDSP 9652. Keep your monitors
-low when you first try it. The project is not affiliated with RME.
+This is an early test release, tried on two cards so far, an HDSP 9652 and an HDSP 9632.
+Keep your monitors low when you first try it. The project is not affiliated with RME.
 
 ## Licence
 
