@@ -87,9 +87,9 @@ commit, and push a tag with the same number, such as `v0.2.0`. The workflow
 `packages.yml` builds all targets, and makes a GitHub release of them with
 `SHA256SUMS` if all succeed. A tag that is not the version fails.
 
-The release is marked as the latest. Each package is there twice, once without the version
-in its name, for the links in `README.md` and `docs/install.md`. The release begins with `release-notes.md`: bring that
-up to date first.
+The release is marked as the latest. The names of its files have no version, for the links
+in `README.md` and on the site, which always give the latest. The release begins with
+`release-notes.md`: bring that up to date first.
 
 The pictures in `docs/images/` come from a simulated card. To take one again, if the
 window has changed:

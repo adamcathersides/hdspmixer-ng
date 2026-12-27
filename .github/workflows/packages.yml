@@ -86,11 +86,11 @@ jobs:
         run: |
           rm -r dist/pictures
           cd dist
-          # The same again without a version, for links that always give the latest.
-          cp -- *.deb hdspmixer-ng_amd64.deb
-          cp -- *.rpm hdspmixer-ng.x86_64.rpm
-          cp -- *.pkg.tar.zst hdspmixer-ng-x86_64.pkg.tar.zst
-          cp -- *.AppImage hdspmixer-ng-x86_64.AppImage
+          # Without a version in the name, for links that always give the latest.
+          mv -- *.deb hdspmixer-ng_amd64.deb
+          mv -- *.rpm hdspmixer-ng.x86_64.rpm
+          mv -- *.pkg.tar.zst hdspmixer-ng-x86_64.pkg.tar.zst
+          mv -- *.AppImage hdspmixer-ng-x86_64.AppImage
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
