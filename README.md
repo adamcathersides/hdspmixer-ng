@@ -30,8 +30,40 @@ Then follow the [install instructions](https://adamcathersides.github.io/hdspmix
 
 ![The mixer in the light theme](docs/images/light.png)
 
-This is an early test release, tried on two cards so far, an HDSP 9652 and an HDSP 9632.
-Keep your monitors low when you first try it. The project is not affiliated with RME.
+## Tested cards
+
+| Card | Tested on a real card |
+|---|---|
+| HDSP 9652 | ✅ Yes, at 48 kHz |
+| HDSP 9632 | ✅ Yes, [reported by a user](https://github.com/adamcathersides/hdspmixer-ng/issues/10) |
+| HDSP Digiface | ❌ Not yet |
+| HDSP Multiface | ❌ Not yet |
+| HDSP RPM | ❌ Not yet |
+| HDSPe MADI, MADIface | ❌ Not yet |
+| HDSPe AES, AES32 | ❌ Not yet |
+| HDSPe RayDAT | ❌ Not yet |
+| HDSPe AIO | ❌ Not yet |
+| HDSPe AIO Pro | ❌ Not yet. Supported with the [extra driver `snd-hdspe`](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/) |
+
+The mixer is made for all of these, but the cards marked "Not yet" have only been tested in simulation.
+
+**HDSPe drivers:** the mixer supports both the driver that is part of Linux, `snd-hdspm`, and the extra driver
+[`snd-hdspe`](https://github.com/Schroedingers-Cat/snd-hdspe), which the AIO Pro needs. It detects which one is in use.
+Support for `snd-hdspe` has not been tried on a real card yet either. The documentation has more about [both drivers](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/).
+
+[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/) has the details.
+
+This is an early test release. Keep your monitors low when you first try it. The project is not affiliated with RME.
+
+## Testers wanted
+
+Do you have a card marked "Not yet"? Then your help is especially useful, but reports from all cards are welcome:
+
+- **Test your card:** from version 0.4.0, a built-in test checks the playback channels, outputs and levels, and writes a
+  report to send. It takes a few minutes at most. See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
+- **Use it for real:** recording, mixing, headphone mixes, long sessions, MIDI controllers, OSC, or whatever
+  you normally do. [Tell us how it went](https://github.com/adamcathersides/hdspmixer-ng/issues/new), with your card and
+  sample rate. It helps to hear what works, too.
 
 ## Licence
 

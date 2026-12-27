@@ -1,0 +1,125 @@
+---
+title: Test your card
+description: Run the card test and send the report
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Most cards have not been tried yet. This test shows whether the mixer works with yours, and writes a report
+that you can send. It needs no cables. On an HDSP 9652 it takes 7 seconds for each sample rate, and
+longer on cards with more channels.
+
+It needs version 0.4.0 or later. To see your version, run `hdspmixerd --version`.
+
+## What it does
+
+- It plays a quiet tone on every playback channel, one after the other.
+- It sends the tone to all outputs, and reads the meters of the card to see where it arrives, and how loud.
+- It does the same at the other sample rates of the card.
+- At the end it sets your levels and your sample rate back.
+
+It does not test the inputs, or how the sound is. There are questions about those when you send the report.
+
+## Run the test
+
+:::caution[Turn your monitors off]
+Turn off monitors and amplifiers, and take off your headphones. The tone is quiet, but equipment on the digital outputs
+can make loud noises when the sample rate changes.
+:::
+
+<Steps>
+
+1. Turn off your monitors and amplifiers.
+
+2. Close all programs that play or record, and the mixer window.
+
+3. Open a terminal, stop the mixer service, and start the test:
+
+   <Tabs syncKey="package">
+   <TabItem label="Package">
+
+   ```sh
+   hdspmixerd --stop
+   hdspmixerd --test-card
+   ```
+
+   </TabItem>
+   <TabItem label="AppImage">
+
+   In the folder with the AppImage:
+
+   ```sh
+   ./hdspmixer-ng-x86_64.AppImage --service --stop
+   ./hdspmixer-ng-x86_64.AppImage --service --test-card
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   If you have a converter that cannot follow to higher sample rates, or do not know, add `--current-rate`
+   to the second command. The test then leaves the sample rate alone.
+
+4. Type `yes` and press <kbd>Enter</kbd>. <kbd>Ctrl</kbd>+<kbd>C</kbd> ends the test early, and sets your levels back too.
+
+5. Wait for the result. The last lines say where the report is.
+
+6. Open the mixer window, which starts the service again. Check your levels before you turn your monitors on.
+
+</Steps>
+
+## Read the result
+
+| It says | It means |
+|---|---|
+| **All right** | Every playback channel arrived at every output, at the right level |
+| **Something is wrong** | Some did not. The lines with **WRONG** say which. Please send the report |
+| **Not finished** | The test was ended early, or could not start. The report says why |
+| **Levels set back: yes** | Your levels are as they were before the test |
+| **Levels set back: NO** | Some are not. Keep your monitors off, open the mixer, and check the levels |
+| **96000 Hz: not tested** | The card cannot change to that rate now, often because its clock comes from another device |
+
+## Send the report
+
+Please send it when all is right, too: then the card can be listed as working.
+
+<Steps>
+
+1. Open [a new card test report](https://github.com/adamcathersides/hdspmixer-ng/issues/new?template=card-test.yml) on GitHub.
+
+2. Drag the file `hdspmixer-ng-card-test-….txt` into the field **Report**.
+
+3. Answer the questions, and send it.
+
+</Steps>
+
+Everybody can read it there. The report is plain text, so you can look at it first. It contains:
+
+- The card, its driver, and the driver's own status, without serial numbers
+- The versions of the mixer and of Linux
+- What was tested, and what the meters showed
+
+It does not contain your name, the name of your computer, or your mix.
+
+## Use it for real
+
+The test cannot replace normal work with the mixer. Reports from real sessions are just as useful, also from cards that
+have been tried. These have had little or no testing on a real card:
+
+- Sample rates other than 48 kHz
+- Control room, snapshots, groups and undo
+- Start at login, and sleep and resume
+- MIDI controllers and OSC apps
+- Long sessions
+
+[Write a report](https://github.com/adamcathersides/hdspmixer-ng/issues/new) with your card, the sample rate, what you did, and what
+worked or did not.
+
+## If the test does not start
+
+| Message | What to do |
+|---|---|
+| Another service is running | Close the mixer window, and stop the service as in step 3 |
+| The old hdspmixer is running | Close it |
+| Another program is using the card | Close programs with sound, browsers too. If you use JACK, stop it |
+| No supported RME card found | See [Supported cards](/hdspmixer-ng/getting-started/supported-cards/). An HDSPe card may need [another driver](/hdspmixer-ng/reference/hdspe-drivers/) |
+| The firmware … is not loaded | Run `hdsploader`, from the package `alsa-tools` or `alsa-tools-gui` |

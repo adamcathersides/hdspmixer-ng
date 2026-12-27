@@ -2,6 +2,7 @@
 // hdspmixerd: owns the card's mixer and serves it to clients.
 #include "card/alsa_card.h"
 #include "card/sim_card.h"
+#include "cardtest/command.h"
 #include "ipc/messages.h"
 #include "midi/alsa_ports.h"
 #include "service/log_file.h"
@@ -86,8 +87,15 @@ int main(int argc, char *argv[])
         QStringLiteral("MIDI devices of this system (alsa) or none (off). None is the default for "
                        "the simulated card."),
         QStringLiteral("alsa|off"));
+    const QCommandLineOption testOption(
+        QStringLiteral("test-card"),
+        QStringLiteral("Test the card and write a report. Changes the levels for a moment and "
+                       "plays quiet tones. Asks first."));
+    const QCommandLineOption rateOption(
+        QStringLiteral("current-rate"),
+        QStringLiteral("With --test-card: test only the sample rate that the card has now."));
     parser.addOptions({ cardOption, simOption, socketOption, configOption, logOption, midiOption,
-                        stopOption });
+                        stopOption, testOption, rateOption });
     parser.process(app);
 
     const auto fail = [](const QString &reason) {
@@ -124,8 +132,19 @@ int main(int argc, char *argv[])
     case SocketClaim::Ok: break;
     case SocketClaim::InUse:
         log(QStringLiteral("Another service is running on %1.").arg(socketPath));
+        if (parser.isSet(testOption))
+            log(QStringLiteral("Close the mixer window and stop it with --stop, then test the card."));
         return kExitInUse;
     case SocketClaim::Failed: return fail(error);
+    }
+
+    if (parser.isSet(testOption)) {
+        if (!simulated && stockMixerRunning())
+            return fail(QStringLiteral("The old hdspmixer is running. Close it first."));
+        // A closed terminal must not end it halfway.
+        std::signal(SIGHUP, SIG_IGN);
+        std::signal(SIGPIPE, SIG_IGN);
+        return runCardTest(simulated, !parser.isSet(rateOption), signalFd, QCoreApplication::applicationVersion());
     }
 
     // After the claim, because only one service may replace the file.

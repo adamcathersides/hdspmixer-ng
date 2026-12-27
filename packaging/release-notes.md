@@ -1,12 +1,12 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer and matrix views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.3.1
+## New in 0.4.0
 
-- **Bypassed mutes and solos look bypassed:** the switches at the top are now called **Mutes** and **Solos**. When they are off they say **Mutes bypassed** and **Solos bypassed**, and the lit **M** and **S** buttons of the strips lose most of their colour. The Classic theme keeps its names and colours. See [Mute, solo and link](https://adamcathersides.github.io/hdspmixer-ng/mixing/mute-solo-link/).
-- **Easier to read:** a faint dB scale beside the faders, a line in the colour of the output on the arrow markers, and darker titles in the control room of the light themes.
-- **Keyboard:** Tab goes through the controls of one strip and then on to the next row. The left and right arrows go to the other strips. See [Shortcuts](https://adamcathersides.github.io/hdspmixer-ng/reference/shortcuts/).
-- **MIDI:** the line that shows where a waiting knob is moves as smoothly as a fader.
-- **Downloads:** each package is there once, without a version in its name.
+- **Card test:** `hdspmixerd --test-card` checks a real card by itself, without cables. It plays a quiet tone on each playback channel, sends it to every output, and reads the card's meters. Your levels are set back at the end. **Turn off your speakers and amplifiers first.** See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
+
+**Testers wanted:** most cards have not been tried yet. The test writes a report that you can [send on GitHub](https://github.com/adamcathersides/hdspmixer-ng/issues/new?template=card-test.yml), also if all is right. Reports from normal use are just as welcome.
+
+New in 0.3.1: [clearer mutes and solos, and easier keyboard use](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.3.1).
 
 New in 0.3.0: [meters before or after the fader, and the AppImage](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.3.0).
 
@@ -22,7 +22,7 @@ To update, install the new package, run `hdspmixerd --stop`, and open the window
 
 **This is a test release: please keep your monitors low when you first try it.**
 
-- **Tried on two cards only:** an HDSP 9652 at 48 kHz, and an HDSP 9632, which a user reports to work. All others are untested; see the [list of cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/).
+- **Tried on two cards only:** an HDSP 9652 at 48 kHz, and an HDSP 9632, which a user reports to work. The card test has passed on the HDSP 9652 at 48 kHz, and has not been tried at other sample rates. All other cards are untested; see the [list of cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/).
 - **Not tested on a card yet:** other sample rates, sleep and resume, and most of the control room, snapshots, groups and undo. They are tested with a simulated card.
 - **The AppImage is new.** It has been tried in containers with a simulated card, but not on a real card or on Linux Mint itself. It has no **Start at login** switch; see [how to keep the service running](https://adamcathersides.github.io/hdspmixer-ng/reference/service/#keep-it-running).
 - **MIDI is experimental.** It has been tried with one controller.

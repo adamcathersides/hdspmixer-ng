@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(hdspmixer-ng VERSION 0.3.1 LANGUAGES CXX)
+project(hdspmixer-ng VERSION 0.4.0 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, Debug or RelWithDebInfo" FORCE)
@@ -48,6 +48,16 @@ add_library(card STATIC
     src/card/sim_card.cpp
 )
 target_link_libraries(card PUBLIC core Qt6::Core PRIVATE ALSA::ALSA)
+
+# Tests a card with its own meters.
+add_library(cardtest STATIC
+    src/cardtest/alsa_tone.cpp
+    src/cardtest/card_test.cpp
+    src/cardtest/command.cpp
+    src/cardtest/sim_loop.cpp
+    src/cardtest/tone.h
+)
+target_link_libraries(cardtest PUBLIC card Qt6::Core PRIVATE ALSA::ALSA)
 
 # What MIDI needs, whatever delivers it.
 add_library(midi STATIC
@@ -186,7 +196,7 @@ target_link_libraries(hdspmixer-ng PRIVATE ui uiplugin)
 target_compile_definitions(hdspmixer-ng PRIVATE HDSPMIXER_VERSION="${PROJECT_VERSION}")
 
 add_executable(hdspmixerd src/service/main.cpp)
-target_link_libraries(hdspmixerd PRIVATE service midi_alsa)
+target_link_libraries(hdspmixerd PRIVATE service midi_alsa cardtest)
 target_compile_definitions(hdspmixerd PRIVATE HDSPMIXER_VERSION="${PROJECT_VERSION}")
 
 configure_file(data/hdspmixerd.service hdspmixerd.service @ONLY)
@@ -222,6 +232,9 @@ hdsp_add_test(tst_control_value core)
 hdsp_add_test(tst_takeover core)
 hdsp_add_test(tst_card card)
 hdsp_add_test(tst_alsa_convert card)
+hdsp_add_test(tst_card_test cardtest)
+target_compile_definitions(tst_card_test PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")
+add_dependencies(tst_card_test hdspmixerd)
 # Has its own versions of some ALSA functions, so that it needs no card.
 hdsp_add_test(tst_compat service ALSA::ALSA)
 add_test(NAME tst_compat_symbols COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
