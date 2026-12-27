@@ -35,7 +35,7 @@ ThemeValues {
     faint: "#4c636b"
     selectedFaint: "#2f4d56"
     accentInk: "#000000"
-    panelInk: "#4c636b"
+    panelInk: "#415a62"
     error: "#a81d1a"
     warning: "#6b4f00"
 
@@ -43,10 +43,10 @@ ThemeValues {
     muteInk: "#ffffff"
     solo: "#b58900"
     soloInk: "#000000"
-    muteIdle: "#dc322f"
-    muteIdleInk: "#ffffff"
-    soloIdle: "#b58900"
-    soloIdleInk: "#000000"
+    muteIdle: "#efcdc2"
+    muteIdleInk: "#861715"
+    soloIdle: "#ebdba4"
+    soloIdleInk: "#564000"
     monitorInk: "#fdf6e3"
     monitorOn: "#073642"
     groupOn: "#d5cfbb"
@@ -68,7 +68,7 @@ ThemeValues {
     capLine: "transparent"
     capHover: "#808080"
     capMark: "#93a1a1"
-    ticks: "transparent"
+    ticks: "#2a000000"
     grooveTint: 1.0
     grooveWidth: 4
     groove: "#ddd6c1"

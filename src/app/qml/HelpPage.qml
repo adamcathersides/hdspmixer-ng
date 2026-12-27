@@ -111,6 +111,7 @@ SidePage {
                 { keys: "X", does: qsTr("Switch between mixer and matrix") },
                 { keys: "M", does: qsTr("Mixer") },
                 { keys: "1, 2, 3", does: qsTr("Show or hide a mixer row") },
+                { keys: "\u2190 \u2192, Tab", does: qsTr("Next strip, next control in it") },
                 { keys: "S", does: qsTr("Per-strip outputs on or off") },
                 { keys: "C", does: qsTr("Show or hide the control room") },
                 { keys: "D, O, B", does: qsTr("Dim, mono, Speaker B") },

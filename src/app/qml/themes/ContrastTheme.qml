@@ -43,10 +43,10 @@ ThemeValues {
     muteInk: "#000000"
     solo: "#ffe600"
     soloInk: "#000000"
-    muteIdle: "#ff6f57"
-    muteIdleInk: "#000000"
-    soloIdle: "#ffe600"
-    soloIdleInk: "#000000"
+    muteIdle: "#4a1a12"
+    muteIdleInk: "#ffc9bf"
+    soloIdle: "#403a00"
+    soloIdleInk: "#fff6a0"
     monitorInk: "#000000"
     monitorOn: "#ffffff"
     groupOn: "#565656"
@@ -68,7 +68,7 @@ ThemeValues {
     capLine: "#ffffff"
     capHover: "#ffffff"
     capMark: "#ffffff"
-    ticks: "transparent"
+    ticks: "#5cffffff"
     grooveTint: 1.0
     grooveWidth: 6
     groove: "#262626"

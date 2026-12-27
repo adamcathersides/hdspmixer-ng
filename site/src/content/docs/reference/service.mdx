@@ -26,8 +26,8 @@ Before you remove the package, undo this:
 systemctl --user disable --now hdspmixerd
 ```
 
-Without systemd, add `hdspmixerd` to the autostart programs of your desktop. It is then not
-restarted after a crash; an open window offers to start it again.
+Without systemd, add `hdspmixerd` to the autostart programs of your desktop. If the
+service stops, an open window offers to start it again.
 
 ## AppImage
 
@@ -44,7 +44,7 @@ you log out or restart the computer.
 
 ### Keep it running
 
-This starts the service at login, and again after a crash. It needs systemd, which Ubuntu, Linux Mint
+This starts the service at login, and keeps it running. It needs systemd, which Ubuntu, Linux Mint
 and Debian have. The settings of the AppImage have no **Start at login**, so it is done once in a terminal.
 
 <Steps>
@@ -90,8 +90,7 @@ and Debian have. The settings of the AppImage have no **Start at login**, so it 
 
 </Steps>
 
-Keep the line `KillMode=process`. Without it, the service crashes when systemd stops it, because its
-files are taken away too early.
+Keep the line `KillMode=process`. It lets the service shut down properly.
 
 To undo this:
 
@@ -103,8 +102,8 @@ rm ~/.config/systemd/user/hdspmixer-appimage.service
 Undo it before you change to a package, which has its own way to start at login.
 
 Without systemd, add the start command to the autostart programs of your desktop, with the full path, such
-as `/home/NAME/Applications/hdspmixer-ng-x86_64.AppImage --service`. The service is then not restarted
-after a crash; an open window offers to start it again.
+as `/home/NAME/Applications/hdspmixer-ng-x86_64.AppImage --service`. If the service
+stops, an open window offers to start it again.
 
 ### Before an update
 

@@ -51,9 +51,10 @@ StripScene {
                 return way;
             };
             const forth = walk(Qt.NoModifier), back = walk(Qt.ShiftModifier);
-            // 7 controls on inputs and playbacks, 4 on outputs, links, headers
+            // One strip of each row: 6 controls on inputs and playbacks, 4 on outputs; its
+            // link, and the row's header.
             compare(new Set(forth).size, forth.length);
-            compare(forth.length, 26 * (6 + 6) + 26 * 4 + 3 * 13 + 3);
+            compare(forth.length, 6 + 6 + 4 + 3 + 3);
             compare(back.map(name).join("; "), [start].concat(forth.slice(1).reverse()).map(name).join("; "));
             verify(back.every((item, i) => item === forth[(forth.length - i) % forth.length]));
         }

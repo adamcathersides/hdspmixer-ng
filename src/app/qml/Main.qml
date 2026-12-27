@@ -219,7 +219,7 @@ Window {
                     }
                     HeaderBox {
                         title: root.tight ? "" : qsTr("Master")
-                        MasterSwitches { accent: mixer.accent }
+                        MasterSwitches { accent: mixer.accent; tight: root.tight }
                     }
                     HeaderBox {
                         visible: !root.tight // the keys still work

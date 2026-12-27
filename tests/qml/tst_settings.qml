@@ -166,14 +166,14 @@ Item {
             compare(mixer().scrollX, mixer().maxScrollX);
         }
 
-        function test_tabPastTheVisibleStrips() {
+        function test_arrowPastTheVisibleStrips() {
             open();
             findChild(strip(0, 16), "fader").forceActiveFocus(Qt.TabFocusReason);
             let passed = 0;
-            for (let i = 0; i < 80 && mixer().placeOf(main.activeFocusItem)?.row === 0; ++i) {
+            for (let i = 0; i < 12; ++i) {
                 tryVerify(focusInSight);
                 passed = Math.max(passed, mixer().placeOf(main.activeFocusItem).channel);
-                keyClick(Qt.Key_Tab);
+                keyClick(Qt.Key_Right);
             }
             compare(passed, 25);
         }
@@ -187,8 +187,8 @@ Item {
         }
 
         function test_focusedStripGetsCovered() {
-            mixer().focusControl(1, 23, 3);
             const fader = findChild(strip(1, 23), "fader");
+            mixer().focusControl(1, 23, strip(1, 23).controls.indexOf(fader));
             verify(fader.activeFocus);
             const place = strip => { const p = strip.mapToItem(main.contentItem, 0, 0); return [p.x, p.y, strip.width, strip.height]; };
             const before = place(strip(1, 23));
@@ -206,7 +206,7 @@ Item {
             keyClick(Qt.Key_Escape);
 
             mixer().scrollX = 0; // the keys may have scrolled
-            mixer().focusControl(1, 23, 3);
+            mixer().focusControl(1, 23, strip(1, 23).controls.indexOf(fader));
             open();
             keyClick(Qt.Key_Escape);
             verify(fader.activeFocus);

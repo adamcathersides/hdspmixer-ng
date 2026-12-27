@@ -9,6 +9,7 @@
 #include "service/service.h"
 #include "service/store.h"
 
+#include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -1726,6 +1727,16 @@ private slots:
             emit midi.waiting(fromPath("/input/1/send/1/level").value(), i / 128.0);
         QTRY_VERIFY(!a.inbox.isEmpty() && a.inbox.last()["pos"].toDouble() == 100 / 128.0);
         QVERIFY(a.inbox.size() <= 3);
+        // But often enough to look like a movement.
+        a.inbox.clear();
+        QElapsedTimer time;
+        time.start();
+        for (int i = 1; i <= 100; ++i) {
+            emit midi.waiting(fromPath("/input/1/send/1/level").value(), i / 128.0);
+            QTest::qWait(4);
+        }
+        const qint64 ms = time.elapsed();
+        QVERIFY2(a.inbox.size() > ms / 35, qPrintable(QStringLiteral("%1 in %2 ms").arg(a.inbox.size()).arg(ms)));
     }
 
     void learningEnds_data()

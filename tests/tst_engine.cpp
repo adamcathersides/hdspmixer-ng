@@ -94,6 +94,7 @@ struct Rig {
     TestCard card;
     Store store{ dir.path() };
     bool otherMixer = false;
+    int looks = 0; // how often the engine has looked for it
     std::function<void()> onLook; // called when the engine looks for it
     std::unique_ptr<Engine> engine;
 
@@ -102,6 +103,7 @@ struct Rig {
         stop();
         card.writes.clear();
         engine = std::make_unique<Engine>(card, store, [this] {
+            ++looks;
             if (onLook)
                 std::exchange(onLook, nullptr)();
             return otherMixer;
@@ -110,11 +112,14 @@ struct Rig {
         settle();
         return *engine;
     }
-    // Starts or ends the old mixer; returns once the engine must have noticed.
+    // Starts or ends the old mixer; returns once the engine has noticed, however slow this
+    // computer is at the moment.
     void setOtherMixer(bool running)
     {
         otherMixer = running;
+        const int before = looks;
         QTest::qWait(4 * kLookMs);
+        QTRY_VERIFY(looks >= before + 2);
     }
     // How many gains are not 0 that the layout for this speed lacks.
     int hiddenGains(Speed speed)
