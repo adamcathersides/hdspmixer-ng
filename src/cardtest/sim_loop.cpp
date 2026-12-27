@@ -12,6 +12,11 @@ namespace hdsp {
 SimLoop::SimLoop(CardType type, int rate, CardDriver driver)
     : type_(type), driver_(driver), rate_(rate)
 {
+    straightThrough();
+}
+
+void SimLoop::straightThrough()
+{
     const Layout l = layout();
     for (size_t i = 0; i < std::min(l.playbacks.size(), l.outputs.size()); ++i)
         gains_[{ l.playbacks[i].hw + l.playbackOffset, l.outputs[i].hw }] = kHwUnity;
@@ -77,6 +82,8 @@ int SimLoop::open(int rate, QString *error)
     }
     rate_ = rate;
     open_ = true;
+    if (opensLoud)
+        straightThrough();
     return int(layout().playbacks.size());
 }
 

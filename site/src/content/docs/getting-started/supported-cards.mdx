@@ -14,7 +14,10 @@ These are the cards that hdspmixer-ng is made for. Two of them have been tried s
 | HDSPe AES, AES32 | No |
 | HDSPe RayDAT | No |
 | HDSPe AIO | No. ADAT routing above 48 kHz is doubtful with the standard Linux driver |
-| HDSPe AIO Pro | No. Needs a [separate driver](/hdspmixer-ng/reference/hdspe-drivers/) |
+| HDSPe AIO Pro | No. Supported with the extra driver [`snd-hdspe`](/hdspmixer-ng/reference/hdspe-drivers/) |
+
+HDSPe cards are supported with both drivers, `snd-hdspm` from Linux and the extra `snd-hdspe`. The second has not been
+tried on a real card. See [HDSPe drivers](/hdspmixer-ng/reference/hdspe-drivers/).
 
 The cards marked "No" were checked against the old `hdspmixer`, and tested with a simulated card.
 

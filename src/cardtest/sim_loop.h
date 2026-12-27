@@ -42,9 +42,11 @@ public:
     std::function<double(double level)> wrongLevel;
     int onlyRate = 0; // the clock comes from outside
     int busy = 0;     // so many times another program has the card
+    bool opensLoud = false; // each time, as snd-hdspe's main branch does
     int writesLeft = -1; // then it fails, unless negative
 
 private:
+    void straightThrough(); // each playback to its own output at 0 dB
     Layout layout() const { return *layoutFor(type_, speed(), {}, driver_); }
 
     const CardType type_;

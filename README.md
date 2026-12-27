@@ -43,9 +43,14 @@ Then follow the [install instructions](https://adamcathersides.github.io/hdspmix
 | HDSPe AES, AES32 | ❌ Not yet |
 | HDSPe RayDAT | ❌ Not yet |
 | HDSPe AIO | ❌ Not yet |
-| HDSPe AIO Pro | ❌ Not yet. Needs a [separate driver](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/) |
+| HDSPe AIO Pro | ❌ Not yet. Supported with the extra driver `snd-hdspe`, see below |
 
 The mixer is made for all of these, but the cards marked "Not yet" have only been tested in simulation.
+
+**HDSPe drivers:** the mixer supports both the driver that is part of Linux, `snd-hdspm`, and the extra driver
+[`snd-hdspe`](https://github.com/Schroedingers-Cat/snd-hdspe), which the AIO Pro needs. It detects which one is in use.
+Support for `snd-hdspe` has not been tried on a real card yet either. See [HDSPe drivers](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/).
+
 [Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/) has the details.
 
 This is an early test release. Keep your monitors low when you first try it. The project is not affiliated with RME.

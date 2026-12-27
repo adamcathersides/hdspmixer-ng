@@ -93,6 +93,17 @@ private slots:
         QCOMPARE(card.rate(), 88200);
     }
 
+    void copesWithADriverThatOpensLoud()
+    {
+        SimLoop card(CardType::Aio, 48000, CardDriver::SndHdspe);
+        card.opensLoud = true;
+        card.writeGain(64, 0, 1234);
+        const Gains before = gainsOf(card);
+        const CardTestResult result = test(card);
+        QVERIFY2(result.finished && !result.failed && result.restored, qPrintable(text(result)));
+        QCOMPARE(gainsOf(card), before);
+    }
+
     void findsSwappedPlaybacks()
     {
         SimLoop card;

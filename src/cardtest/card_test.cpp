@@ -223,7 +223,8 @@ private:
     bool oneSpeed(int rate, int channels, Speed speed)
     {
         say(QStringLiteral("%1 Hz").arg(rate));
-        if (!options_.wait(kSettleMs))
+        // One version of snd-hdspe sets every playback to 0 dB when a program opens the card.
+        if (!options_.wait(kSettleMs) || !silenceAll())
             return false;
         card_.refreshSpeed();
         check(card_.speed() == speed, QStringLiteral("speed"),
