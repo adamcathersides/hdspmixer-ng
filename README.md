@@ -30,12 +30,29 @@ Then follow the [install instructions](https://adamcathersides.github.io/hdspmix
 
 ![The mixer in the light theme](docs/images/light.png)
 
-This is an early test release, tried on two cards so far, an HDSP 9652 and an HDSP 9632.
-Keep your monitors low when you first try it. The project is not affiliated with RME.
+## Tested cards
+
+| Card | Tested on a real card |
+|---|---|
+| HDSP 9652 | ✅ Yes, at 48 kHz |
+| HDSP 9632 | ✅ Yes, [reported by a user](https://github.com/adamcathersides/hdspmixer-ng/issues/10) |
+| HDSP Digiface | ❌ Not yet |
+| HDSP Multiface | ❌ Not yet |
+| HDSP RPM | ❌ Not yet |
+| HDSPe MADI, MADIface | ❌ Not yet |
+| HDSPe AES, AES32 | ❌ Not yet |
+| HDSPe RayDAT | ❌ Not yet |
+| HDSPe AIO | ❌ Not yet |
+| HDSPe AIO Pro | ❌ Not yet. Needs a [separate driver](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/) |
+
+The mixer is made for all of these, but the cards marked "Not yet" have only been tested in simulation.
+[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/) has the details.
+
+This is an early test release. Keep your monitors low when you first try it. The project is not affiliated with RME.
 
 ## Testers wanted
 
-Only the HDSP 9652 and the HDSP 9632 have been tried so far. If you have another card, or one of these, you can help:
+Do you have a card marked "Not yet"? Then your help is especially useful, but reports from all cards are welcome:
 
 - **Test your card:** from version 0.4.0, a built-in test checks the playback channels, outputs and levels, and writes a
   report to send. It takes a few minutes at most. See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
