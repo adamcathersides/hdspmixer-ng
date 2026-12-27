@@ -4,6 +4,7 @@
 #include "core/gain.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -15,7 +16,7 @@ constexpr double kSilent = 1e-5;     // -100 dB
 constexpr double kToleranceDb = 0.2;
 constexpr double kRangeDb = 30.0;    // of the levels of the outputs
 constexpr int kSettleMs = 120;       // longer than the sound waits in the card's buffer
-constexpr int kLooks = 4, kLookMs = 20;
+constexpr int kLooks = 5, kLookMs = 20;
 constexpr int kBusyTries = 16, kBusyMs = 500; // a sound server lets go after some seconds
 constexpr int kMeters = 64;          // the most that a driver has in one row
 
@@ -24,6 +25,7 @@ struct Row {
 };
 struct Look {
     Row playbacks, outputs;
+    QString unsteady; // meters that did not show the same each time
 };
 
 QString db(double level)
@@ -149,7 +151,8 @@ private:
     void note(const QString &what, const Look &seen)
     {
         result_.measurements << QStringLiteral("%1 | playbacks %2 | outputs %3")
-                                    .arg(what, shown(seen.playbacks), shown(seen.outputs));
+                                    .arg(what, shown(seen.playbacks), shown(seen.outputs))
+                                 + seen.unsteady;
     }
 
     bool silenceAll()
@@ -167,13 +170,27 @@ private:
         // The first one still has what was before.
         if (!options_.wait(kSettleMs) || !card_.readMeters(all_, meters))
             return false;
+        std::array<std::array<double, kLooks>, 2 * kMeters> all{};
         for (int n = 0; n < kLooks; ++n) {
             if (!options_.wait(kLookMs) || !card_.readMeters(all_, meters) || !tone_.playing())
                 return false;
-            for (int i = 0; i < kMeters; ++i) {
-                seen.playbacks.peak[i] = std::max(seen.playbacks.peak[i], double(meters.peak[i]));
-                seen.outputs.peak[i] = std::max(seen.outputs.peak[i], double(meters.peak[kMeters + i]));
-            }
+            for (int i = 0; i < 2 * kMeters; ++i)
+                all[i][n] = meters.peak[i];
+        }
+        // The one in the middle: now and then a meter still shows the peak of long before.
+        for (int i = 0; i < 2 * kMeters; ++i) {
+            const bool output = i >= kMeters;
+            auto sorted = all[i];
+            std::sort(sorted.begin(), sorted.end());
+            (output ? seen.outputs : seen.playbacks).peak[i % kMeters] = sorted[kLooks / 2];
+            if (sorted.back() < kSilent || same(sorted.front(), sorted.back()))
+                continue;
+            QStringList levels;
+            for (double level : all[i])
+                levels << db(level);
+            seen.unsteady += QStringLiteral(" | %1 %2 unsteady: %3")
+                                 .arg(output ? QStringLiteral("output") : QStringLiteral("playback"))
+                                 .arg(i % kMeters).arg(levels.join(QStringLiteral(", ")));
         }
         return true;
     }

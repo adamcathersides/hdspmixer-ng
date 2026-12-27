@@ -43,6 +43,7 @@ public:
     int onlyRate = 0; // the clock comes from outside
     int busy = 0;     // so many times another program has the card
     bool opensLoud = false; // each time, as snd-hdspe's main branch does
+    int staleEvery = 0; // so many readings, an output shows an old peak
     int writesLeft = -1; // then it fails, unless negative
 
 private:
@@ -54,6 +55,7 @@ private:
     int rate_;
     bool open_ = false;
     int channel_ = -1;
+    int readings_ = 0;
     double amplitude_ = 0.0, loudest_ = 0.0;
     std::map<std::pair<int, int>, int> gains_;
 };

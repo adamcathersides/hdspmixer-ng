@@ -64,6 +64,8 @@ bool SimLoop::readMeters(const Layout &asked, Meters &meters)
             outputs[out.meter] = raw(amplitude_ * level);
         }
     }
+    if (staleEvery && ++readings_ % staleEvery == 0)
+        outputs[l.outputs[3].meter] = raw(0.007);
     fillMeters(asked, {}, { playbacks, {} }, { outputs, {} }, meters);
     return true;
 }

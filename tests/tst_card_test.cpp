@@ -104,6 +104,18 @@ private slots:
         QCOMPARE(gainsOf(card), before);
     }
 
+    // As an HDSP 9652 does now and then
+    void ignoresAStalePeak()
+    {
+        SimLoop card;
+        card.staleEvery = 7;
+        const CardTestResult result = test(card);
+        QVERIFY2(result.finished && !result.failed, qPrintable(text(result)));
+        QVERIFY(!result.measurements.filter(QStringLiteral("output 3 unsteady")).isEmpty());
+        card.staleEvery = 1; // always is a fault
+        QVERIFY(test(card).failed > 0);
+    }
+
     void findsSwappedPlaybacks()
     {
         SimLoop card;
