@@ -145,4 +145,19 @@ WindowCase {
         keyClick(Qt.Key_Escape);
         compare(main.visibility, Window.Windowed);
     }
+
+    // That is what Esc is for then.
+    function test_learningInFullscreen() {
+        main.setFullscreen(true);
+        tryCompare(main, "fullscreen", true);
+        Mixer.learn("/master/dim");
+        tryVerify(() => Rig.learning() !== "");
+        tryCompare(child("learnBar"), "visible", true);
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => Rig.learning() === "");
+        verify(main.fullscreen);
+        tryCompare(child("learnBar"), "visible", false);
+        keyClick(Qt.Key_Escape);
+        tryCompare(main, "fullscreen", false);
+    }
 }
