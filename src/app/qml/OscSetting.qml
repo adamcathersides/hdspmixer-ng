@@ -4,9 +4,10 @@ import QtQuick
 
 // The part of the settings page about remote control over the network. Off until the
 // user has said on which network.
-Column {
+PagePart {
     id: root
     objectName: "oscSetting"
+    title: qsTr("Remote control (OSC)")
 
     property bool open: false // the page
     property color accent: Theme.ink
@@ -38,7 +39,6 @@ Column {
         focusSwitch();
         choosing = false;
     }
-    spacing: 12
 
     component Note: Label {
         width: parent?.width ?? 0
@@ -68,27 +68,16 @@ Column {
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
-    component Action: ToggleButton {
-        implicitHeight: 28
+    component Action: PageAction {
         accent: root.accent
-        Accessible.role: Accessible.Button
-        Accessible.checkable: false
-        Accessible.name: text
     }
     component Radio: ToggleButton {
         implicitHeight: 28
         accent: root.accent
         Accessible.role: Accessible.RadioButton
     }
-    component Tick: MasterSwitch {
-        x: -10 // its text is in line with the others
-        width: root.width + 20
-        plain: true
-        onColor: "transparent"
+    component Tick: SettingSwitch {
         accent: root.accent
-        count: 1
-        holdingColor: root.accent
-        Accessible.name: text
     }
     // Nothing but digits; what is out of range is not taken.
     component PortField: EditableText {
@@ -116,12 +105,6 @@ Column {
         }
     }
 
-    SectionTitle {
-        section: root
-        font.pixelSize: Theme.largeFontSize
-        font.weight: Font.DemiBold
-        text: qsTr("Remote control (OSC)")
-    }
     Column {
         width: parent.width
         spacing: 4

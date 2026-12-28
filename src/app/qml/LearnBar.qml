@@ -4,13 +4,10 @@ import QtQuick
 import QtQuick.Layouts
 
 // Says what to do while a knob or button is being learned, what came of it, and where a
-// knob has to go that has no effect yet. It lies over the status bar, so that nothing
-// moves when it comes and goes, and takes no focus.
-FocusScope {
+// knob has to go that has no effect yet.
+NoticeBar {
     id: root
 
-    property color accent: Theme.ink
-    property Item view: null // what has the focus afterwards, if this had it
     readonly property bool learning: Mixer.midi.learnState === "learning"
     readonly property list<string> also: Mixer.midi.learnedAlso
     readonly property string result: {
@@ -34,7 +31,7 @@ FocusScope {
         return path === "" ? "" : qsTr("Controller position for %1: %2.").arg(Mixer.midi.waitingTarget).arg(place(path, shape, Mixer.midi.waitingPosition))
             + " " + goal(path, shape, Mixer.midi.waitingFor);
     }
-    readonly property string message: learning ? request : result !== "" ? result : waiting
+    text: learning ? request : result !== "" ? result : waiting
 
     function learnedText(): string {
         const said = [qsTr("%1 of %2 is assigned to %3.").arg(Mixer.midi.learnedSource).arg(Mixer.midi.learnedDevice).arg(Mixer.midi.learnTarget)];
@@ -62,11 +59,11 @@ FocusScope {
                                                   : qsTr("Move to %1 to pick up.").arg(place(path, shape, position));
     }
 
-    visible: message !== ""
-    onVisibleChanged: if (!visible && focus) view?.forceActiveFocus(Qt.OtherFocusReason)
-    implicitHeight: Math.max(30, Math.ceil(words.implicitHeight) + 12)
-    Accessible.role: Accessible.AlertMessage
-    Accessible.name: words.text
+    visible: text !== ""
+    onVisibleChanged: if (!visible) leave()
+    textName: "learnText"
+    lit: learning
+    spacing: 7
 
     // Wherever the focus is, and for nothing else
     Shortcut {
@@ -84,66 +81,24 @@ FocusScope {
         onTriggered: Mixer.midi.dismiss()
     }
 
-    component Action: ToggleButton {
-        implicitHeight: 22
-        on: !Theme.bevel
-        accent: root.accent
-        Accessible.role: Accessible.Button
-        Accessible.name: text
-        Accessible.checkable: false
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.bevel ? Theme.statusBar : Theme.strip
-        Rectangle {
-            width: parent.width
-            height: 1
-            color: Theme.line
-        }
-    }
     HoverHandler { id: hover }
-    // Nothing gets through to what is below.
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.AllButtons
-        hoverEnabled: true
-        onWheel: {}
-    }
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        spacing: 7
-
-        Light {
-            size: Theme.bevel ? 11 : 8
-            color: root.accent
-            visible: root.learning
-        }
-        Label {
-            id: words
-            objectName: "learnText"
-            Layout.fillWidth: true
-            Layout.maximumWidth: Math.ceil(implicitWidth)
-            Layout.rightMargin: 14
-            wrapMode: Text.Wrap
-            text: root.message
-        }
-        Action {
+    actions: [
+        NoticeAction {
             objectName: "learnCancel"
+            accent: root.accent
             visible: root.learning
             text: qsTr("Cancel")
             onActivated: Mixer.cancelLearn()
-        }
-        Action {
+        },
+        NoticeAction {
             objectName: "learnOnly"
+            accent: root.accent
             visible: !root.learning && root.result !== "" && root.also.length > 0
             text: qsTr("Remove other assignments")
             tip: qsTr("Keep only the new assignment for this controller")
             onActivated: Mixer.keepOnlyMapping(Mixer.midi.learnedId)
-        }
+        },
         Item { Layout.fillWidth: true }
-    }
+    ]
 }

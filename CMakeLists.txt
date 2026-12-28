@@ -130,7 +130,7 @@ set(ui_components
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewButtons ViewSwitch
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
-    LoginQuestion LoginSetting OscSetting
+    LoginQuestion LoginSetting NoticeAction NoticeBar OscSetting SettingSwitch
     LearnArea LearnBar LearnEntries LearnMenu
     ChoiceRow MidiSettings
     Bevel Box ButtonGround HeaderBox Light PeakBox RibbedCap Ridge SectionTitle TickBox
@@ -251,8 +251,9 @@ hdsp_add_test(tst_json_file service)
 hdsp_add_test(tst_mapping_file service)
 target_sources(tst_mapping_file PRIVATE tests/fake_ports.h)
 hdsp_add_test(tst_review service)
+target_sources(tst_review PRIVATE tests/midi_rig.h tests/fake_ports.h)
 hdsp_add_test(tst_midi_control service)
-target_sources(tst_midi_control PRIVATE tests/fake_ports.h)
+target_sources(tst_midi_control PRIVATE tests/midi_rig.h tests/fake_ports.h)
 hdsp_add_test(tst_midi_feedback service)
 target_sources(tst_midi_feedback PRIVATE tests/fake_ports.h)
 hdsp_add_test(tst_alsa_ports midi_alsa ALSA::ALSA)
