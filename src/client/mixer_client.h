@@ -27,6 +27,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -60,6 +61,9 @@ class MixerClient : public QObject {
     // The pairs that were chosen for strips, by names that are the same at every speed,
     // to be kept for the next time. What makes no sense is ignored.
     Q_PROPERTY(QStringList stripOutputs READ stripOutputs WRITE setStripOutputs NOTIFY stripOutputsChanged)
+    // The pairs of strips that are hidden, to be kept in the same way. Only a matter of
+    // what is shown: see StripModel::hiddenPairs.
+    Q_PROPERTY(QStringList hiddenStrips READ hiddenStrips WRITE setHiddenStrips NOTIFY hiddenStripsChanged)
     Q_PROPERTY(QStringList pairNames READ pairNames NOTIFY pairNamesChanged)
     Q_PROPERTY(bool metersWanted READ metersWanted WRITE setMetersWanted NOTIFY metersWantedChanged)
     // Whether mute and solo buttons have any effect; "/master/mute" and
@@ -130,6 +134,8 @@ public:
     void setPerStrip(bool);
     QStringList stripOutputs() const;
     void setStripOutputs(const QStringList &);
+    QStringList hiddenStrips() const { return { hiddenStrips_.begin(), hiddenStrips_.end() }; }
+    void setHiddenStrips(const QStringList &);
     QStringList pairNames() const { return pairNames_; }
     bool metersWanted() const { return metersWanted_; }
     bool inputsPostFader() const { return postFader_[0]; }
@@ -180,6 +186,10 @@ public:
     // Shows a strip's send to that pair: selects the pair, or with perStrip chooses it for
     // the strip and a linked partner.
     Q_INVOKABLE void showPair(int row, int ch, int pair);
+    // The pair counts within its row. The selected output cannot be hidden, nor the last
+    // pair of a row. If either comes about later, it is shown for as long.
+    Q_INVOKABLE void setPairHidden(int row, int pair, bool hidden);
+    Q_INVOKABLE bool canHide(int row, int pair) const;
     // The gain from a strip to one output; see Mixer::setCell.
     Q_INVOKABLE void setCell(int row, int ch, int outCh, double gain);
     Q_INVOKABLE double cell(int row, int ch, int outCh) const;
@@ -238,6 +248,7 @@ signals:
     void chosenPairChanged();
     void perStripChanged();
     void stripOutputsChanged();
+    void hiddenStripsChanged();
     void pairNamesChanged();
     void metersWantedChanged();
     void metersPostFaderChanged();
@@ -306,6 +317,7 @@ private:
     void refresh(bool cells);
     void placeStrips(bool keep);
     void givePairs();
+    void updateHiddenPairs();
     void updatePairNames();
     void updateSwitches();
     void updateGroupsFilled();
@@ -335,6 +347,7 @@ private:
     int selectedPair_ = 0, chosenPair_ = 0;
     bool perStrip_ = false;
     std::map<QString, QString> stripOutputs_; // see stripKey
+    std::set<QString> hiddenStrips_; // the first of each pair, by stripKey
     std::array<std::vector<int>, 2> stripPairs_; // of inputs and playbacks, while perStrip_
     bool metersWanted_ = false;
     std::array<bool, 2> postFader_{}; // of inputs and playbacks

@@ -107,10 +107,18 @@ std::optional<ParamId> stripControl(const Request &request)
     return set->id;
 }
 
-// Names an input or playback, the same at every speed
+// Names a strip, the same at every speed
 QString stripKey(Row row, const Channel &channel)
 {
-    return (row == Row::Input ? QStringLiteral("input/") : QStringLiteral("playback/")) + QString::fromStdString(channel.id);
+    const QString kind = row == Row::Input ? QStringLiteral("input/")
+        : row == Row::Playback             ? QStringLiteral("playback/")
+                                           : QStringLiteral("output/");
+    return kind + QString::fromStdString(channel.id);
+}
+
+const std::vector<Channel> &channelsOf(const Layout &layout, Row row)
+{
+    return row == Row::Input ? layout.inputs : row == Row::Playback ? layout.playbacks : layout.outputs;
 }
 
 } // namespace
@@ -346,6 +354,7 @@ void MixerClient::apply(const State &state, qint64 ack)
     const int sources = inputs_.rowCount() + playbacks_.rowCount();
     meters_.setCount(sources + outputs_.rowCount());
     meters_.setRmsCount(card.outputRms ? sources + outputs_.rowCount() : sources);
+    updateHiddenPairs();
     if (pairChanged)
         emit selectedPairChanged();
     updatePairNames();
@@ -636,6 +645,7 @@ void MixerClient::setSelectedPair(int pair)
         return;
     for (Row row : kRows)
         model(int(row))->refresh(mixer_, selectedPair_, StripModel::Report::AsOne);
+    updateHiddenPairs();
     emit selectedPairChanged();
 }
 
@@ -753,6 +763,52 @@ void MixerClient::setStripOutputs(const QStringList &all)
     for (Row row : kRows)
         model(int(row))->refresh(mixer_, selectedPair_, StripModel::Report::AsOne);
     emit stripOutputsChanged();
+}
+
+void MixerClient::setPairHidden(int row, int pair, bool hidden)
+{
+    if (!model(row) || pair < 0 || 2 * pair >= model(row)->count() || (hidden && !canHide(row, pair)))
+        return;
+    const QString key = stripKey(Row(row), channelsOf(mixer_.layout(), Row(row))[size_t(2 * pair)]);
+    if (hidden ? !hiddenStrips_.insert(key).second : hiddenStrips_.erase(key) == 0)
+        return;
+    updateHiddenPairs();
+    emit hiddenStripsChanged();
+}
+
+bool MixerClient::canHide(int row, int pair) const
+{
+    const StripModel *const strips = model(row);
+    const int pairs = strips ? (strips->count() + 1) / 2 : 0;
+    return pair >= 0 && pair < pairs && !strips->hiddenPairs().contains(pair)
+        && !(Row(row) == Row::Output && pair == selectedPair_) && pairs - strips->hiddenPairs().size() > 1;
+}
+
+void MixerClient::setHiddenStrips(const QStringList &all)
+{
+    std::set<QString> strips(all.begin(), all.end());
+    strips.erase(QString());
+    if (std::exchange(hiddenStrips_, strips) == strips)
+        return;
+    updateHiddenPairs();
+    emit hiddenStripsChanged();
+}
+
+void MixerClient::updateHiddenPairs()
+{
+    for (Row row : kRows) {
+        const std::vector<Channel> &channels = channelsOf(mixer_.layout(), row);
+        const int pairs = int(channels.size() + 1) / 2;
+        QList<int> hidden;
+        for (int pair = 0; pair < pairs; ++pair)
+            if (hiddenStrips_.contains(stripKey(row, channels[size_t(2 * pair)]))
+                && !(row == Row::Output && pair == selectedPair_))
+                hidden.append(pair);
+        // At this speed there may be no others.
+        if (pairs > 0 && hidden.size() == pairs)
+            hidden.removeFirst();
+        model(int(row))->setHiddenPairs(hidden);
+    }
 }
 
 void MixerClient::setMetersWanted(bool wanted)

@@ -141,6 +141,12 @@ void StripModel::setName(int ch, const QString &name)
     report(ch, ch, bit(NameRole));
 }
 
+void StripModel::setHiddenPairs(const QList<int> &pairs)
+{
+    if (std::exchange(hiddenPairs_, pairs) != pairs)
+        emit hiddenPairsChanged();
+}
+
 void StripModel::setGroups(const Groups &groups)
 {
     std::vector<Roles> changed(strips_.size());
