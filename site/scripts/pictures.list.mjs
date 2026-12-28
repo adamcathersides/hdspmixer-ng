@@ -5,7 +5,7 @@ const theme = (name) => ({ size: [1000, 960], args: [...studio, '--folded', '--l
 
 export const pictures = {
 	'theme-dark-full': { size: [1440, 900], args: studio },
-	window: { args: studio, marks: [[15, 130], [15, 415], [15, 700], [140, 26], [1036, 26], [1240, 67], [1240, 26]] },
+	window: { args: studio, marks: [[15, 130], [15, 415], [15, 700], [140, 26], [972, 26], [1240, 67], [1121, 26]] },
 	strip: { args: studio, crop: [0, 50, 263, 290], radius: 9, marks: [[14, 65], [14, 86], [14, 147], [76, 225], [14, 295], [14, 319], [84, 281]] },
 	'mix-to-phones': { args: [...studio, '--mix', '3'], crop: [0, 0, 760, 916], marks: [[285, 740], [170, 26], [15, 415]] },
 	marker: { args: [...studio, '--mix', '3'], crop: [0, 340, 390, 290] },
