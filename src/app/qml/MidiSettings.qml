@@ -3,9 +3,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 // The part of the settings page about MIDI: which knob or button is for what, by device.
-Column {
+PagePart {
     id: root
     objectName: "midiSettings"
+    title: qsTr("MIDI")
 
     property bool open: false // the page
     property color accent: Theme.ink
@@ -24,14 +25,6 @@ Column {
 
     onOpenChanged: if (!open) unfolded = 0
 
-    spacing: 12
-
-    SectionTitle {
-        section: root
-        font.pixelSize: Theme.largeFontSize
-        font.weight: Font.DemiBold
-        text: qsTr("MIDI")
-    }
     Label {
         objectName: "midiProblem"
         width: parent.width
@@ -66,16 +59,10 @@ Column {
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
-        MasterSwitch {
+        SettingSwitch {
             objectName: "midiFeedback"
-            x: -10 // its text is in line with the others
-            width: parent.width + 20
             visible: heading.about.output || !heading.about.feedback
-            plain: true
-            onColor: "transparent"
             accent: root.accent
-            count: 1
-            holdingColor: root.accent
             on: heading.about.feedback
             text: qsTr("Send feedback")
             tip: qsTr("For controllers with indicators, LED rings or motorised faders")
@@ -226,14 +213,11 @@ Column {
                         ]
                         onChosen: value => Mixer.editMapping(entry.mappingId, "button", value)
                     }
-                    ToggleButton {
+                    PageAction {
                         objectName: "removeMapping"
-                        implicitHeight: 28
                         accent: root.accent
                         text: qsTr("Remove")
                         tip: qsTr("Remove this MIDI assignment")
-                        Accessible.role: Accessible.Button
-                        Accessible.checkable: false
                         Accessible.name: qsTr("Remove %1 for %2").arg(entry.source).arg(entry.target)
                         onActivated: {
                             root.focusBeside(entry.index, focusReason); // this button goes

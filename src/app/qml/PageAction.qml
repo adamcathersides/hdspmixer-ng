@@ -7,4 +7,5 @@ ToggleButton {
     strength: enabled ? 1 : 0.4
     Accessible.role: Accessible.Button
     Accessible.checkable: false
+    Accessible.name: text
 }

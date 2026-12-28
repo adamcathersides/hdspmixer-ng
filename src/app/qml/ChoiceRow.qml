@@ -14,6 +14,7 @@ Column {
     property list<var> options // value, text, perhaps tip
     property color accent: Theme.ink
     readonly property int at: options.findIndex(option => option.value === value)
+    readonly property Item current: buttons.count > 0 ? buttons.itemAt(at) : null // the button of value
     signal chosen(var value)
 
     function step(by: int) {

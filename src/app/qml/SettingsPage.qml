@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Templates as T
 
 // What the user can choose about the window.
@@ -14,80 +13,22 @@ SidePage {
 
     // --- Parts
 
-    // One of several values. Left and right go through them.
-    component Choice: Column {
-        id: choice
-
-        property string title
+    component Choice: ChoiceRow {
         property string setting // of Look
-        property list<var> options // value, text, perhaps tip
-        readonly property Item current: buttons.count > 0 ? buttons.itemAt(options.findIndex(option => option.value === Look[setting])) : null
-
-        function step(by: int) {
-            const to = buttons.itemAt(options.findIndex(option => option.value === Look[setting]) + by) as ToggleButton;
-            if (!to)
-                return;
-            to.forceActiveFocus(Qt.TabFocusReason);
-            to.activated();
-        }
-
-        width: parent.width
-        spacing: 4
-        opacity: enabled ? 1 : 0.4
-
-        Label {
-            color: Theme.dim
-            text: choice.title
-        }
-        Rectangle {
-            width: parent.width
-            height: Theme.bevel ? 28 : 32
-            radius: 6
-            color: Theme.bevel ? "transparent" : Theme.well
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: Theme.bevel ? 0 : 3
-                spacing: Theme.bevel ? 4 : 2
-                Keys.onLeftPressed: choice.step(-1)
-                Keys.onRightPressed: choice.step(1)
-
-                Repeater {
-                    id: buttons
-                    model: choice.options
-                    ToggleButton {
-                        required property var modelData
-                        objectName: choice.setting + "=" + modelData.value
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        accent: root.accent
-                        plain: !Theme.bevel
-                        on: Look[choice.setting] === modelData.value
-                        focusPolicy: on || activeFocus ? Qt.StrongFocus : Qt.ClickFocus // one stop for Tab
-                        text: modelData.text
-                        tip: modelData.tip ?? ""
-                        Accessible.role: Accessible.RadioButton
-                        Accessible.name: choice.title + ": " + text
-                        onActivated: Look[choice.setting] = modelData.value
-                    }
-                }
-            }
-        }
-    }
-
-    component Switch: MasterSwitch {
-        property string setting // of Look
-        objectName: setting
-        x: -10 // its text is in line with the others
-        width: parent.width + 20
-        plain: true
-        onColor: "transparent"
+        name: setting
+        value: Look[setting]
+        width: parent?.width ?? 0
         opacity: enabled ? 1 : 0.4
         accent: root.accent
-        count: 1
-        holdingColor: root.accent
+        onChosen: value => Look[setting] = value
+    }
+
+    component Switch: SettingSwitch {
+        property string setting // of Look
+        objectName: setting
+        opacity: enabled ? 1 : 0.4
+        accent: root.accent
         on: Look[setting]
-        Accessible.name: text
         onActivated: Look[setting] = !on
     }
 
