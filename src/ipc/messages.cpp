@@ -9,9 +9,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <limits>
 #include <set>
+#include <type_traits>
 #include <utility>
 
 namespace hdsp {
@@ -69,6 +69,54 @@ constexpr Named<OscEvent::State> kOscStates[] = {
     { OscEvent::Waiting, u"waiting" },
     { OscEvent::Failed, u"failed" },
 };
+
+// The "t" of each message. One that is missing here does not compile.
+template<typename Message> constexpr QLatin1String kType = Message::kHasNoType;
+// In both directions
+template<> constexpr QLatin1String kType<ChannelName>{ "name" };
+// From a client
+template<> constexpr QLatin1String kType<Hello>{ "hello" };
+template<> constexpr QLatin1String kType<SetParam>{ "set" };
+template<> constexpr QLatin1String kType<SetCell>{ "cell" };
+template<> constexpr QLatin1String kType<RestoreSend>{ "restore" };
+template<> constexpr QLatin1String kType<Hold>{ "hold" };
+template<> constexpr QLatin1String kType<SubscribeMeters>{ "meters" };
+template<> constexpr QLatin1String kType<SetRole>{ "role" };
+template<> constexpr QLatin1String kType<SetTalkInput>{ "talkInput" };
+template<> constexpr QLatin1String kType<SetGroupMember>{ "group" };
+template<> constexpr QLatin1String kType<SnapshotAction>{ "snapshot" };
+template<> constexpr QLatin1String kType<Undo>{ "undo" };
+template<> constexpr QLatin1String kType<Redo>{ "redo" };
+template<> constexpr QLatin1String kType<MidiLearn>{ "midiLearn" };
+template<> constexpr QLatin1String kType<MidiCancel>{ "midiCancel" };
+template<> constexpr QLatin1String kType<MidiEdit>{ "midiEdit" };
+template<> constexpr QLatin1String kType<MidiRemove>{ "midiRemove" };
+template<> constexpr QLatin1String kType<MidiFeedbackSwitch>{ "midiFeedback" };
+template<> constexpr QLatin1String kType<SetOsc>{ "setOsc" };
+template<> constexpr QLatin1String kType<GetOsc>{ "getOsc" };
+// From the service
+template<> constexpr QLatin1String kType<State>{ "state" };
+template<> constexpr QLatin1String kType<Changed>{ "changed" };
+template<> constexpr QLatin1String kType<Status>{ "status" };
+template<> constexpr QLatin1String kType<Error>{ "error" };
+template<> constexpr QLatin1String kType<RolesEvent>{ "roles" };
+template<> constexpr QLatin1String kType<GroupsEvent>{ "groups" };
+template<> constexpr QLatin1String kType<SnapshotsEvent>{ "snapshots" };
+template<> constexpr QLatin1String kType<HistoryEvent>{ "history" };
+template<> constexpr QLatin1String kType<MidiEvent>{ "midi" };
+template<> constexpr QLatin1String kType<MidiLearnEvent>{ "midiLearn" };
+template<> constexpr QLatin1String kType<MidiWaitEvent>{ "midiWait" };
+template<> constexpr QLatin1String kType<OscEvent>{ "osc" };
+
+template<typename... Messages> struct Kinds {
+    static bool has(const Request &request) { return (std::holds_alternative<Messages>(request) || ...); }
+    static bool has(const QString &type) { return ((type == kType<Messages>) || ...); }
+};
+// What carries the "g" of the state.
+using AboutLayout = Kinds<SetParam, SetCell, RestoreSend, Hold, ChannelName, SetRole, SetTalkInput,
+                          SetGroupMember, SnapshotAction, Undo, Redo, MidiLearn>;
+// What can carry the "e" of a gesture.
+using OfGesture = Kinds<SetParam, SetCell, RestoreSend, Hold>;
 
 template<typename T, size_t N>
 QString nameOf(const Named<T> (&table)[N], T value)
@@ -168,8 +216,7 @@ std::optional<Change> toChange(const QString &path, const QJsonValue &value)
 
 QJsonObject toJson(const ChannelName &message)
 {
-    return { { "t", "name" },
-             { "row", nameOf(kRows, message.row) },
+    return { { "row", nameOf(kRows, message.row) },
              { "ch", message.ch + 1 },
              { "v", message.name } };
 }
@@ -432,10 +479,15 @@ std::optional<MidiWaitEvent> toMidiWait(const QJsonObject &json)
     return MidiWaitEvent{ wait->id, wait->value };
 }
 
-QJsonObject withType(const char *type, QJsonObject body)
+// Of any message: what body makes of it, and its type.
+template<typename Message, typename Body>
+QJsonObject build(const Message &message, const Body &body)
 {
-    body["t"] = QLatin1String(type);
-    return body;
+    return std::visit([&](const auto &m) {
+        QJsonObject json = body(m);
+        json["t"] = kType<std::decay_t<decltype(m)>>;
+        return json;
+    }, message);
 }
 
 // --- State
@@ -483,8 +535,7 @@ QJsonObject toJson(const State &state)
     if (!card.outputRms)
         cardJson["outputRms"] = false;
 
-    return { { "t", "state" },
-             { "v", kProtocolVersion },
+    return { { "v", kProtocolVersion },
              { "g", state.g },
              { "card", cardJson },
              { "layout", layout },
@@ -633,37 +684,25 @@ QString cleanName(QString name, int maxLength)
         .trimmed();
 }
 
-bool needsLayout(const Request &request)
-{
-    return !std::holds_alternative<Hello>(request)
-        && !std::holds_alternative<SubscribeMeters>(request)
-        && !std::holds_alternative<MidiCancel>(request)
-        && !std::holds_alternative<MidiEdit>(request)
-        && !std::holds_alternative<MidiRemove>(request)
-        && !std::holds_alternative<MidiFeedbackSwitch>(request)
-        && !std::holds_alternative<SetOsc>(request) && !std::holds_alternative<GetOsc>(request);
-}
+bool needsLayout(const Request &request) { return AboutLayout::has(request); }
 
 QByteArray buildRequest(const Request &request, Numbers numbers)
 {
-    QJsonObject json = std::visit(
-        Overloaded{
-            [](const Hello &m) { return QJsonObject{ { "t", "hello" }, { "v", m.version } }; },
+    QJsonObject json = build(
+        request, Overloaded{
+            [](const Hello &m) { return QJsonObject{ { "v", m.version } }; },
             [](const SetParam &m) {
-                return QJsonObject{ { "t", "set" },
-                                    { "p", QString::fromStdString(toPath(m.id)) },
+                return QJsonObject{ { "p", QString::fromStdString(toPath(m.id)) },
                                     { "v", m.value } };
             },
             [](const SetCell &m) {
-                return QJsonObject{ { "t", "cell" },
-                                    { "row", nameOf(kRows, m.row) },
+                return QJsonObject{ { "row", nameOf(kRows, m.row) },
                                     { "ch", m.ch + 1 },
                                     { "out", m.outCh + 1 },
                                     { "v", m.gain } };
             },
             [](const RestoreSend &m) {
-                QJsonObject out{ { "t", "restore" },
-                                 { "row", nameOf(kRows, m.row) },
+                QJsonObject out{ { "row", nameOf(kRows, m.row) },
                                  { "ch", m.ch + 1 },
                                  { "pair", m.pair + 1 },
                                  { "level", m.state.level },
@@ -673,62 +712,55 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
                 return out;
             },
             [](const Hold &m) {
-                return QJsonObject{ { "t", "hold" },
-                                    { "p", QString::fromStdString(toPath(m.id)) },
+                return QJsonObject{ { "p", QString::fromStdString(toPath(m.id)) },
                                     { "v", m.value } };
             },
             [](const ChannelName &m) { return toJson(m); },
             [](const SubscribeMeters &m) {
-                return QJsonObject{ { "t", "meters" }, { "on", m.on } };
+                return QJsonObject{ { "on", m.on } };
             },
             [](const SetRole &m) {
-                return QJsonObject{ { "t", "role" },
-                                    { "pair", m.pair + 1 },
+                return QJsonObject{ { "pair", m.pair + 1 },
                                     { "role", roleName(m.role) } };
             },
             [](const SetTalkInput &m) {
-                return QJsonObject{ { "t", "talkInput" }, { "ch", m.ch + 1 } };
+                return QJsonObject{ { "ch", m.ch + 1 } };
             },
             [](const SetGroupMember &m) {
-                return QJsonObject{ { "t", "group" },
-                                    { "kind", nameOf(kGroupKinds, m.kind) },
+                return QJsonObject{ { "kind", nameOf(kGroupKinds, m.kind) },
                                     { "group", m.group + 1 },
                                     { "row", nameOf(kRows, m.row) },
                                     { "ch", m.ch + 1 },
                                     { "on", m.on } };
             },
             [](const SnapshotAction &m) {
-                QJsonObject out{ { "t", "snapshot" },
-                                 { "slot", m.slot + 1 },
+                QJsonObject out{ { "slot", m.slot + 1 },
                                  { "do", nameOf(kSnapshotActions, m.action) } };
                 if (m.action == SnapshotAction::Rename)
                     out["name"] = m.name;
                 return out;
             },
-            [](const Undo &) { return QJsonObject{ { "t", "undo" } }; },
-            [](const Redo &) { return QJsonObject{ { "t", "redo" } }; },
+            [](const Undo &) { return QJsonObject(); },
+            [](const Redo &) { return QJsonObject(); },
             [](const MidiLearn &m) {
-                return QJsonObject{ { "t", "midiLearn" }, { "p", pathOf(m.target) } };
+                return QJsonObject{ { "p", pathOf(m.target) } };
             },
-            [](const MidiCancel &) { return QJsonObject{ { "t", "midiCancel" } }; },
-            [](const MidiEdit &m) { return withType("midiEdit", withId(m.mapping)); },
+            [](const MidiCancel &) { return QJsonObject(); },
+            [](const MidiEdit &m) { return withId(m.mapping); },
             [](const MidiRemove &m) {
-                return QJsonObject{ { "t", "midiRemove" }, { "id", m.id } };
+                return QJsonObject{ { "id", m.id } };
             },
             [](const MidiFeedbackSwitch &m) {
-                return QJsonObject{ { "t", "midiFeedback" }, { "device", m.device }, { "on", m.on } };
+                return QJsonObject{ { "device", m.device }, { "on", m.on } };
             },
-            [](const SetOsc &m) { return withType("setOsc", toJson(m.settings)); },
-            [](const GetOsc &) { return QJsonObject{ { "t", "getOsc" } }; },
-        },
-        request);
+            [](const SetOsc &m) { return toJson(m.settings); },
+            [](const GetOsc &) { return QJsonObject(); },
+        });
     if (numbers.n > 0)
         json["n"] = numbers.n;
     if (needsLayout(request))
         json["g"] = numbers.g;
-    if (numbers.e > 0
-        && (std::holds_alternative<SetParam>(request) || std::holds_alternative<SetCell>(request)
-            || std::holds_alternative<RestoreSend>(request) || std::holds_alternative<Hold>(request)))
+    if (numbers.e > 0 && OfGesture::has(request))
         json["e"] = numbers.e;
     return compact(json);
 }
@@ -752,100 +784,93 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
         return fail(QStringLiteral("The message's \"n\" is not a whole number from 0 up."));
     numbers->n = *counter;
 
-    static constexpr QLatin1String changing[] = {
-        QLatin1String("set"), QLatin1String("cell"), QLatin1String("restore"),
-        QLatin1String("hold"), QLatin1String("name"), QLatin1String("role"),
-        QLatin1String("talkInput"), QLatin1String("group"), QLatin1String("snapshot"),
-        QLatin1String("undo"), QLatin1String("redo"), QLatin1String("midiLearn"),
-    };
-    if (std::find(std::begin(changing), std::end(changing), type) != std::end(changing)) {
+    if (AboutLayout::has(type)) {
         const std::optional<qint64> g = toCounter(json["g"]);
         if (!g || !json.contains("g"))
             return fail(QStringLiteral("The message's \"g\" is missing or not a whole number from "
                                        "0 up. It is that of the state."));
         numbers->g = *g;
     }
-    if (type == QLatin1String("set") || type == QLatin1String("cell")
-        || type == QLatin1String("restore") || type == QLatin1String("hold")) {
+    if (OfGesture::has(type)) {
         const std::optional<qint64> e = toCounter(json["e"]);
         if (!e)
             return fail(QStringLiteral("The message's \"e\" is not a whole number from 0 up."));
         numbers->e = *e;
     }
 
-    if (type == QLatin1String("hello")) {
+    if (type == kType<Hello>) {
         if (const auto version = toInt(json["v"]))
             return Hello{ *version };
-    } else if (type == QLatin1String("set")) {
+    } else if (type == kType<SetParam>) {
         if (const auto change = toChange(json["p"].toString(), json["v"]))
             return SetParam{ change->id, change->value };
-    } else if (type == QLatin1String("cell")) {
+    } else if (type == kType<SetCell>) {
         const auto row = valueOf(kRows, json["row"].toString());
         const auto ch = toIndex(json["ch"]), out = toIndex(json["out"]);
         const auto gain = toNumber(json["v"]);
         if (row && ch && out && gain)
             return SetCell{ *row, *ch, *out, *gain };
-    } else if (type == QLatin1String("restore")) {
+    } else if (type == kType<RestoreSend>) {
         const auto row = valueOf(kRows, json["row"].toString());
         const auto ch = toIndex(json["ch"]), pair = toIndex(json["pair"]);
         const auto level = toNumber(json["level"]), pan = toNumber(json["pan"]);
         const auto partnerPan = toNumber(json["partnerPan"]);
         if (row && ch && pair && level && pan && (partnerPan || !json.contains("partnerPan")))
             return RestoreSend{ *row, *ch, *pair, { *level, *pan, partnerPan } };
-    } else if (type == QLatin1String("hold")) {
+    } else if (type == kType<Hold>) {
         const auto change = toChange(json["p"].toString(), json["v"]);
         if (change && numbers->e > 0)
             return Hold{ change->id, change->value };
-    } else if (type == QLatin1String("name")) {
+    } else if (type == kType<ChannelName>) {
         if (const auto name = toChannelName(json))
             return *name;
-    } else if (type == QLatin1String("meters")) {
+    } else if (type == kType<SubscribeMeters>) {
         if (json["on"].isBool())
             return SubscribeMeters{ json["on"].toBool() };
-    } else if (type == QLatin1String("role")) {
+    } else if (type == kType<SetRole>) {
         const auto pair = toIndex(json["pair"]);
         const auto role = roleFromName(json["role"].toString());
         if (pair && role)
             return SetRole{ *pair, *role };
-    } else if (type == QLatin1String("talkInput")) {
+    } else if (type == kType<SetTalkInput>) {
         if (const auto ch = toIndexOrNone(json["ch"]))
             return SetTalkInput{ *ch };
-    } else if (type == QLatin1String("group")) {
+    } else if (type == kType<SetGroupMember>) {
         const auto kind = groupKindFromName(json["kind"].toString());
         const auto group = toIndex(json["group"], kGroups), ch = toIndex(json["ch"]);
         const auto row = valueOf(kRows, json["row"].toString());
         if (kind && group && row && ch && json["on"].isBool())
             return SetGroupMember{ *kind, *group, *row, *ch, json["on"].toBool() };
-    } else if (type == QLatin1String("snapshot")) {
+    } else if (type == kType<SnapshotAction>) {
         const auto slot = toIndex(json["slot"], kSnapshotSlots);
         const auto action = valueOf(kSnapshotActions, json["do"].toString());
         if (slot && action && (action != SnapshotAction::Rename || json["name"].isString()))
             return SnapshotAction{ *slot, *action, json["name"].toString() };
-    } else if (type == QLatin1String("undo")) {
+    } else if (type == kType<Undo>) {
         return Undo{};
-    } else if (type == QLatin1String("redo")) {
+    } else if (type == kType<Redo>) {
         return Redo{};
-    } else if (type == QLatin1String("midiLearn")) {
+    } else if (type == kType<MidiLearn>) {
         if (const auto target = toTarget(json["p"]))
             return MidiLearn{ *target };
-    } else if (type == QLatin1String("midiCancel")) {
+    } else if (type == kType<MidiCancel>) {
         return MidiCancel{};
-    } else if (type == QLatin1String("midiEdit")) {
+    } else if (type == kType<MidiEdit>) {
         if (const auto mapping = toMapping(json))
             return MidiEdit{ *mapping };
-    } else if (type == QLatin1String("midiRemove")) {
+    } else if (type == kType<MidiRemove>) {
         if (const auto id = toMappingId(json["id"]))
             return MidiRemove{ *id };
-    } else if (type == QLatin1String("midiFeedback")) {
+    } else if (type == kType<MidiFeedbackSwitch>) {
         const QString device = json["device"].toString();
         if (isMidiName(device) && json["on"].isBool())
             return MidiFeedbackSwitch{ device, json["on"].toBool() };
-    } else if (type == QLatin1String("setOsc")) {
+    } else if (type == kType<SetOsc>) {
         bool good = json["on"].isBool();
         const OscSettings settings = good ? oscFromJson(json, &good) : OscSettings();
         if (good)
             return SetOsc{ settings };
-    } else if (type == QLatin1String("getOsc")) {
+    } else if (type == kType<GetOsc>) {
         return GetOsc{};
     } else {
         return fail(QStringLiteral("Unknown message type \"%1\".").arg(type.left(32)));
@@ -855,45 +880,42 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
 
 QByteArray buildEvent(const Event &event, qint64 ack)
 {
-    QJsonObject json = std::visit(
-        Overloaded{
+    QJsonObject json = build(
+        event, Overloaded{
             [](const State &m) { return toJson(m); },
             [](const Changed &m) {
                 QJsonArray changes;
                 for (const Change &change : m.changes)
                     changes.append(QJsonArray{ QString::fromStdString(toPath(change.id)),
                                                change.value });
-                return QJsonObject{ { "t", "changed" }, { "c", changes } };
+                return QJsonObject{ { "c", changes } };
             },
             [](const ChannelName &m) { return toJson(m); },
             [](const Status &m) {
-                QJsonObject status{ { "t", "status" },
-                                    { "present", m.cardPresent },
+                QJsonObject status{ { "present", m.cardPresent },
                                     { "warnings", QJsonArray::fromStringList(m.warnings) } };
                 if (m.speed)
                     status["speed"] = speedName(*m.speed);
                 return status;
             },
             [](const Error &m) {
-                QJsonObject error{ { "t", "error" }, { "m", m.text } };
+                QJsonObject error{ { "m", m.text } };
                 if (m.version)
                     error["version"] = *m.version;
                 return error;
             },
-            [](const RolesEvent &m) { return withType("roles", toJson(m.roles)); },
-            [](const GroupsEvent &m) { return withType("groups", toJson(m.groups)); },
-            [](const SnapshotsEvent &m) { return withType("snapshots", toJson(m)); },
-            [](const HistoryEvent &m) { return withType("history", toJson(m)); },
-            [](const MidiEvent &m) { return withType("midi", toJson(m)); },
-            [](const MidiLearnEvent &m) { return withType("midiLearn", toJson(m)); },
-            [](const OscEvent &m) { return withType("osc", toJson(m)); },
+            [](const RolesEvent &m) { return toJson(m.roles); },
+            [](const GroupsEvent &m) { return toJson(m.groups); },
+            [](const SnapshotsEvent &m) { return toJson(m); },
+            [](const HistoryEvent &m) { return toJson(m); },
+            [](const MidiEvent &m) { return toJson(m); },
+            [](const MidiLearnEvent &m) { return toJson(m); },
+            [](const OscEvent &m) { return toJson(m); },
             [](const MidiWaitEvent &m) {
-                return QJsonObject{ { "t", "midiWait" },
-                                    { "p", pathOf(m.id) },
+                return QJsonObject{ { "p", pathOf(m.id) },
                                     { "pos", m.position } };
             },
-        },
-        event);
+        });
     if (!std::holds_alternative<Status>(event) && !std::holds_alternative<Error>(event))
         json["ack"] = ack;
     return compact(json);
@@ -913,33 +935,33 @@ std::optional<Event> parseEvent(const QByteArray &data, qint64 *ack)
     const auto event = [](const auto &message) {
         return message ? std::optional<Event>(*message) : std::nullopt;
     };
-    if (type == QLatin1String("state"))
+    if (type == kType<State>)
         return event(toState(json));
-    if (type == QLatin1String("changed"))
+    if (type == kType<Changed>)
         return event(toChanged(json));
-    if (type == QLatin1String("name"))
+    if (type == kType<ChannelName>)
         return event(toChannelName(json));
-    if (type == QLatin1String("status"))
+    if (type == kType<Status>)
         return event(toStatus(json));
-    if (type == QLatin1String("snapshots"))
+    if (type == kType<SnapshotsEvent>)
         return event(toSnapshots(json));
-    if (type == QLatin1String("history"))
+    if (type == kType<HistoryEvent>)
         return event(toHistory(json));
-    if (type == QLatin1String("midi"))
+    if (type == kType<MidiEvent>)
         return event(toMidi(json));
-    if (type == QLatin1String("osc"))
+    if (type == kType<OscEvent>)
         return event(toOsc(json));
-    if (type == QLatin1String("midiLearn"))
+    if (type == kType<MidiLearnEvent>)
         return event(toMidiLearn(json));
-    if (type == QLatin1String("midiWait"))
+    if (type == kType<MidiWaitEvent>)
         return event(toMidiWait(json));
-    if (type == QLatin1String("roles"))
+    if (type == kType<RolesEvent>)
         if (const auto roles = toRoles(json))
             return RolesEvent{ *roles };
-    if (type == QLatin1String("groups"))
+    if (type == kType<GroupsEvent>)
         if (const auto groups = toGroups(json))
             return GroupsEvent{ *groups };
-    if (type == QLatin1String("error") && json["m"].isString())
+    if (type == kType<Error> && json["m"].isString())
         return Error{ json["m"].toString(),
                       json["version"].isDouble() ? std::optional(json["version"].toInt())
                                                  : std::nullopt };
