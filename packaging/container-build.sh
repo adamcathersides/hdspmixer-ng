@@ -3,7 +3,7 @@
 # Runs in a container, as root. See build.sh.
 # Leaves the package in out/package, and what the check needs in out.
 set -euo pipefail
-target=$1 version=$2
+target=$1 version=$2 quick_link=${4:-}
 tree=/hdspmixer
 work=/tmp/build
 out=$tree/out
@@ -69,7 +69,10 @@ fedora)
     tar -czf "$work/hdspmixer-ng-$version.tar.gz" -C "$tree" --exclude=./out \
         --transform "s,^\.,hdspmixer-ng-$version," .
     chown -R builder "$work"
-    as_builder rpmbuild -bb -D "_topdir $work" -D "_sourcedir $work" -D "app_version $version" "$spec"
+    # Only for the linker: the compiler does the same either way, so both can use one cache.
+    link=()
+    [[ -z $quick_link ]] || link=(-D "_pkg_extra_ldflags -fno-lto")
+    as_builder rpmbuild -bb -D "_topdir $work" -D "_sourcedir $work" -D "app_version $version" "${link[@]}" "$spec"
     find "$work/RPMS" -name 'hdspmixer-ng-[0-9]*.rpm' -exec cp {} "$out/package/" \;
     ;;
 arch)

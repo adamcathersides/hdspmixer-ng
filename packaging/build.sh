@@ -14,6 +14,8 @@
 # limits: "docker run --rm -i --init --memory 4g --cpus 4".
 # HDSPMIXER_CCACHE: if set, what the compiler makes is kept in build/ccache-TARGET for
 # the next build.
+# HDSPMIXER_QUICK_LINK: if set, Fedora's programs are linked without optimising them as a
+# whole (LTO), which takes minutes. For a test, not for a release.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -52,7 +54,7 @@ run() {
         mkdir /hdspmixer
         tar -x -C /hdspmixer
         bash "/hdspmixer/packaging/container-$0.sh" "$@" </dev/null >&2
-        tar -c -C /hdspmixer/out .' "$stage" "$target" "$version" "${image/:/-}"
+        tar -c -C /hdspmixer/out .' "$stage" "$target" "$version" "${image/:/-}" "${HDSPMIXER_QUICK_LINK:-}"
 }
 
 if [[ $stage != check ]]; then
