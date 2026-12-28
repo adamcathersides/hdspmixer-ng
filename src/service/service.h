@@ -4,6 +4,7 @@
 
 #include "card/backend.h"
 #include "midi/ports.h"
+#include "service/card_settings.h"
 #include "service/engine.h"
 #include "service/mapping_file.h"
 #include "service/midi_control.h"
@@ -46,6 +47,7 @@ signals:
 private:
     void openCard();
     void startMidi();
+    QString pathBesideMix(const char *what) const;
 
     const CardOpener opener_;
     const std::function<bool()> otherMixerRunning_;
@@ -54,6 +56,7 @@ private:
     // Each needs those before it.
     Store store_;
     std::unique_ptr<CardBackend> card_;
+    std::unique_ptr<CardSettings> cardSettings_;
     std::unique_ptr<Engine> engine_;
     const std::unique_ptr<MidiPorts> ports_;
     std::optional<MappingFile> mappings_;

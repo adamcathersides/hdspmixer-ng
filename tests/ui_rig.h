@@ -11,6 +11,7 @@
 #include "fake_mappings.h"
 #include "fake_systemctl.h"
 #include "madi_card.h"
+#include "service/card_settings.h"
 #include "service/engine.h"
 #include "service/osc_service.h"
 #include "service/server.h"
@@ -65,6 +66,24 @@ public:
         SimCard *const card = sim.get();
         startWith(std::move(sim));
         sim_ = card;
+    }
+    // The card's own settings: with the levels of a 9632, as somebody else sets one, and if
+    // the card is in use.
+    Q_INVOKABLE void startAnalog()
+    {
+        auto sim = std::make_unique<SimCard>();
+        SimCard *const card = sim.get();
+        card->addAnalogControls();
+        startWith(std::move(sim));
+        sim_ = card;
+    }
+    Q_INVOKABLE void putCard(const QString &name, int value, int index = 0) { sim_->putControl(name, value, index); }
+    Q_INVOKABLE void refuseCard(bool refuse) { sim_->refuseControls(refuse); }
+    Q_INVOKABLE int cardSetting(const QString &name) const
+    {
+        const std::vector<CardControl> controls = sim_->controls();
+        const CardControl *const control = findControl(controls, name);
+        return control ? control->value : -1;
     }
     Q_INVOKABLE void startMadi() { startWith(std::make_unique<MadiCard>()); }
     // Without a card.
@@ -142,6 +161,7 @@ public:
         midi_.reset();
         osc_.reset();
         engine_.reset();
+        cardSettings_.reset();
         store_.reset();
         sim_ = nullptr;
         card_.reset();
@@ -247,9 +267,12 @@ private:
         const QString config = dir_.filePath(QStringLiteral("config%1").arg(++starts_));
         card_ = std::move(card);
         store_ = std::make_unique<Store>(config);
+        QDir().mkpath(config);
+        cardSettings_ = std::make_unique<CardSettings>(*card_, config + QStringLiteral("/card.json"), 50);
         engine_ = std::make_unique<Engine>(*card_, *store_, [this] { return otherMixer_; });
         engine_->start();
         server_ = std::make_unique<Server>();
+        server_->setCardSettings(*cardSettings_);
         server_->setEngine(*engine_, *card_);
         midi_ = std::make_unique<FakeMappings>(*engine_);
         midi_->connected = { { 1, QStringLiteral("Knob box: MIDI 1"), true, true } };
@@ -293,6 +316,7 @@ private:
     std::unique_ptr<CardBackend> card_;
     SimCard *sim_ = nullptr; // the card, if it is that kind
     std::unique_ptr<Store> store_;
+    std::unique_ptr<CardSettings> cardSettings_;
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<FakeMappings> midi_;
     std::unique_ptr<OscService> osc_;

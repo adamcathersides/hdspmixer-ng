@@ -5,6 +5,7 @@
 
 #include "client/meter_store.h"
 #include "client/midi_model.h"
+#include "client/card_model.h"
 #include "client/osc_model.h"
 #include "client/snapshot_model.h"
 #include "client/strip_model.h"
@@ -98,6 +99,7 @@ class MixerClient : public QObject {
     Q_PROPERTY(hdsp::SnapshotModel *snapshots READ snapshots CONSTANT)
     Q_PROPERTY(hdsp::MidiModel *midi READ midi CONSTANT)
     Q_PROPERTY(hdsp::OscModel *osc READ osc CONSTANT)
+    Q_PROPERTY(hdsp::CardModel *card READ card CONSTANT)
     Q_PROPERTY(hdsp::StripModel *inputs READ inputs CONSTANT)
     Q_PROPERTY(hdsp::StripModel *playbacks READ playbacks CONSTANT)
     Q_PROPERTY(hdsp::StripModel *outputs READ outputs CONSTANT)
@@ -156,6 +158,7 @@ public:
     SnapshotModel *snapshots() { return &snapshots_; }
     MidiModel *midi() { return &midi_; }
     OscModel *osc() { return &osc_; }
+    CardModel *card() { return &cardModel_; }
     StripModel *inputs() { return &inputs_; }
     const StripModel *inputs() const { return &inputs_; }
     StripModel *playbacks() { return &playbacks_; }
@@ -347,6 +350,7 @@ private:
     SnapshotModel snapshots_;
     MidiModel midi_;
     OscModel osc_;
+    CardModel cardModel_;
 
     // mixer_ is what we show. confirmed_ is what the service last told, or what
     // we have set since and it will not contradict. They differ only in the

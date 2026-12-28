@@ -27,6 +27,12 @@ int main(int argc, char **argv)
     std::printf("Driver:   %s\n", card->driver() == CardDriver::SndHdspe ? "snd-hdspe" : "stock");
     std::printf("Speed:    %s\n", kSpeeds[int(card->speed())]);
 
+    std::printf("\nSettings and states:\n");
+    for (const CardControl &control : card->controls())
+        std::printf("  %-28s %d  %s%s\n", qPrintable(control.name), control.index,
+                    qPrintable(control.items.isEmpty() ? QString::number(control.value) : control.items[control.value]),
+                    control.writable ? "" : "  (state)");
+
     const auto layout = layoutFor(card->type(), card->speed(), card->expansion(), card->driver());
     if (!layout) {
         std::fprintf(stderr, "The card has no such speed.\n");

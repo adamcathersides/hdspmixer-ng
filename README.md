@@ -1,8 +1,18 @@
 # hdspmixer-ng
 
-A mixer for RME HDSP and HDSPe sound cards on Linux. It replaces `hdspmixer` from
-alsa-tools. It has mixer and matrix views, a control room, snapshots, groups, undo,
-themes, and remote control over MIDI and OSC.
+A mixer for RME HDSP and HDSPe sound cards on Linux. It has mixer and matrix views, a control
+room, snapshots, groups, undo, themes, and remote control over MIDI and OSC.
+
+**One program for the mix and the card.** From version 0.5.0, the card is set up here as well: clock
+source, sync, SPDIF and analog levels.
+
+| Program from alsa-tools | With hdspmixer-ng |
+|---|---|
+| `hdspmixer` | Not needed. Do not run both |
+| `hdspconf` | Not needed for HDSP cards. Its settings are on the [**Card** page](https://adamcathersides.github.io/hdspmixer-ng/reference/card/) |
+| `hdsploader` | Still needed for a Digiface, Multiface or RPM |
+
+The **Card** page does not support HDSPe cards yet. `hdspconf` does not either.
 
 **[Documentation](https://adamcathersides.github.io/hdspmixer-ng/)** ·
 **[Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/)** ·

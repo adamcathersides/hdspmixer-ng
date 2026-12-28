@@ -144,9 +144,9 @@ Item {
 
         function test_status() {
             start();
-            compare(child("status").text, Mixer.cardName + ", 32\u201348 kHz");
+            compare(child("status").text, Mixer.cardName + ", 48 kHz, internal clock");
             Rig.setDoubleSpeed(true);
-            tryCompare(child("status"), "text", Mixer.cardName + ", 64\u201396 kHz");
+            tryCompare(child("status"), "text", Mixer.cardName + ", 96 kHz, internal clock");
             Rig.setPresent(false);
             tryCompare(child("status"), "text", "No card");
         }

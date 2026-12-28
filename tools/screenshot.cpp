@@ -330,6 +330,7 @@ int main(int argc, char *argv[])
     parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
     parser.addOption({ "settings", "Show the settings page." });
+    parser.addOption({ "card", "Show the card page; with analog, for a card with those levels.", "what" });
     parser.addOption({ "info", "Show the help page." });
     parser.addOption({ "osc", "With OSC: ask, on, or fail, at the end of the settings page.", "what" });
     parser.addOption({ "login", "With the question about starting at login: ask, fail, or on without it.", "what" });
@@ -356,7 +357,7 @@ int main(int argc, char *argv[])
         LauncherForeign::instance->start();
     } else {
         rig.setOtherMixer(parser.isSet("warning"));
-        parser.isSet("madi") ? rig.startMadi() : rig.start();
+        parser.isSet("madi") ? rig.startMadi() : parser.value("card") == "analog" ? rig.startAnalog() : rig.start();
     }
     if (parser.isSet("double"))
         rig.setDoubleSpeed(true);
@@ -466,6 +467,8 @@ int main(int argc, char *argv[])
         driveMeters(client, 1);
         wait(4500); // until all that is held has fallen
     }
+    if (parser.isSet("card"))
+        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("cardPage")), "show");
     if (parser.isSet("settings"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
     if (parser.isSet("info"))
@@ -496,7 +499,7 @@ int main(int argc, char *argv[])
         wait(300);
         findItem(window.contentItem(), QStringLiteral("midiSettings"))->setProperty("unfolded", 5); // the pan
     }
-    if (parser.isSet("settings") || parser.isSet("info") || parser.isSet("fold") || login == "fail")
+    if (parser.isSet("settings") || parser.isSet("card") || parser.isSet("info") || parser.isSet("fold") || login == "fail")
         wait(400);
     if (parser.isSet("ask")) {
         QMetaObject::invokeMethod(findItem(window.contentItem(), "snapshot" + parser.value("ask")), "ask",

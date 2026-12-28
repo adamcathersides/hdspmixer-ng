@@ -42,6 +42,8 @@ public:
     std::optional<int> readGain(int src, int dst) override;
     bool writeGain(int src, int dst, int value) override;
     bool readMeters(const Layout &, Meters &) override;
+    std::vector<CardControl> controls() override;
+    bool setControl(const QString &name, int value, QString *error) override;
 
 private:
     AlsaCard(Access, CardType, const QString &name, const QString &identity,
@@ -51,6 +53,7 @@ private:
     int open(int index);
     int readSpeed();
 
+    void findControls();
     void close();
     void poll();
     void drainEvents();
@@ -68,6 +71,12 @@ private:
     Expansion expansion_;
     _snd_ctl *ctl_ = nullptr; // both handles are null while the card is gone
     _snd_hwdep *hwdep_ = nullptr;
+    // The controls that it has, with their values left out, and ALSA's number for each
+    struct Found {
+        CardControl control;
+        unsigned int id;
+    };
+    std::vector<Found> found_;
     std::unique_ptr<QSocketNotifier> events_;
     QTimer timer_; // polls the speed, or looks for a lost card
 };

@@ -94,6 +94,8 @@ template<> constexpr QLatin1String kType<MidiRemove>{ "midiRemove" };
 template<> constexpr QLatin1String kType<MidiFeedbackSwitch>{ "midiFeedback" };
 template<> constexpr QLatin1String kType<SetOsc>{ "setOsc" };
 template<> constexpr QLatin1String kType<GetOsc>{ "getOsc" };
+template<> constexpr QLatin1String kType<SetCardControl>{ "setCard" };
+template<> constexpr QLatin1String kType<ForgetCardSettings>{ "forgetCard" };
 // From the service
 template<> constexpr QLatin1String kType<State>{ "state" };
 template<> constexpr QLatin1String kType<Changed>{ "changed" };
@@ -107,6 +109,7 @@ template<> constexpr QLatin1String kType<MidiEvent>{ "midi" };
 template<> constexpr QLatin1String kType<MidiLearnEvent>{ "midiLearn" };
 template<> constexpr QLatin1String kType<MidiWaitEvent>{ "midiWait" };
 template<> constexpr QLatin1String kType<OscEvent>{ "osc" };
+template<> constexpr QLatin1String kType<CardSettingsEvent>{ "cardSettings" };
 
 template<typename... Messages> struct Kinds {
     static bool has(const Request &request) { return (std::holds_alternative<Messages>(request) || ...); }
@@ -425,6 +428,39 @@ QJsonObject toJson(const MidiLearnEvent &event)
     return json;
 }
 
+// --- The card's settings
+
+QJsonObject toJson(const CardSettingsEvent &settings)
+{
+    QJsonArray controls;
+    for (const CardControl &control : settings.controls)
+        controls.append(QJsonObject{ { "name", control.name },
+                                     { "index", control.index },
+                                     { "writable", control.writable },
+                                     { "items", QJsonArray::fromStringList(control.items) },
+                                     { "value", control.value } });
+    return { { "controls", controls },
+             { "kept", QJsonArray::fromStringList(settings.kept) },
+             { "problem", settings.problem } };
+}
+
+std::optional<CardSettingsEvent> toCardSettings(const QJsonValue &json)
+{
+    const auto kept = toStrings(json["kept"]);
+    if (!json["controls"].isArray() || !kept || !json["problem"].isString())
+        return std::nullopt;
+    CardSettingsEvent settings{ {}, *kept, json["problem"].toString() };
+    for (const QJsonValue control : json["controls"].toArray()) {
+        const auto items = toStrings(control["items"]);
+        const auto index = toInt(control["index"]), value = toInt(control["value"]);
+        if (!control["name"].isString() || !control["writable"].isBool() || !items || !index || !value
+            || (!items->isEmpty() && (*value < 0 || *value >= items->size())))
+            return std::nullopt;
+        settings.controls.push_back({ control["name"].toString(), *index, control["writable"].toBool(), *items, *value });
+    }
+    return settings;
+}
+
 // --- OSC
 
 QJsonObject toJson(const OscEvent &osc)
@@ -547,7 +583,8 @@ QJsonObject toJson(const State &state)
              { "snapshots", toJson(state.snapshots) },
              { "history", toJson(state.history) },
              { "midi", toJson(state.midi) },
-             { "osc", toJson(state.osc) } };
+             { "osc", toJson(state.osc) },
+             { "cardSettings", toJson(state.cardSettings) } };
 }
 
 bool sameChannels(const QJsonValue &json, const std::vector<Channel> &channels)
@@ -575,7 +612,8 @@ std::optional<State> toState(const QJsonObject &json)
     const auto history = toHistory(json["history"]);
     const auto midi = toMidi(json["midi"]);
     const auto osc = toOsc(json["osc"]);
-    if (!roles || !groups || !snapshots || !history || !midi || !osc)
+    const auto cardSettings = toCardSettings(json["cardSettings"]);
+    if (!roles || !groups || !snapshots || !history || !midi || !osc || !cardSettings)
         return std::nullopt;
 
     State state{};
@@ -590,6 +628,7 @@ std::optional<State> toState(const QJsonObject &json)
     state.history = *history;
     state.midi = *midi;
     state.osc = *osc;
+    state.cardSettings = *cardSettings;
 
     if (!card["type"].isUndefined()) {
         const QJsonValue expansion = card["expansion"];
@@ -755,6 +794,10 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
             },
             [](const SetOsc &m) { return toJson(m.settings); },
             [](const GetOsc &) { return QJsonObject(); },
+            [](const SetCardControl &m) {
+                return QJsonObject{ { "name", m.name }, { "value", m.value } };
+            },
+            [](const ForgetCardSettings &) { return QJsonObject(); },
         });
     if (numbers.n > 0)
         json["n"] = numbers.n;
@@ -872,6 +915,12 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
             return SetOsc{ settings };
     } else if (type == kType<GetOsc>) {
         return GetOsc{};
+    } else if (type == kType<SetCardControl>) {
+        const auto value = toInt(json["value"]);
+        if (json["name"].isString() && value)
+            return SetCardControl{ json["name"].toString(), *value };
+    } else if (type == kType<ForgetCardSettings>) {
+        return ForgetCardSettings{};
     } else {
         return fail(QStringLiteral("Unknown message type \"%1\".").arg(type.left(32)));
     }
@@ -911,6 +960,7 @@ QByteArray buildEvent(const Event &event, qint64 ack)
             [](const MidiEvent &m) { return toJson(m); },
             [](const MidiLearnEvent &m) { return toJson(m); },
             [](const OscEvent &m) { return toJson(m); },
+            [](const CardSettingsEvent &m) { return toJson(m); },
             [](const MidiWaitEvent &m) {
                 return QJsonObject{ { "p", pathOf(m.id) },
                                     { "pos", m.position } };
@@ -951,6 +1001,8 @@ std::optional<Event> parseEvent(const QByteArray &data, qint64 *ack)
         return event(toMidi(json));
     if (type == kType<OscEvent>)
         return event(toOsc(json));
+    if (type == kType<CardSettingsEvent>)
+        return event(toCardSettings(json));
     if (type == kType<MidiLearnEvent>)
         return event(toMidiLearn(json));
     if (type == kType<MidiWaitEvent>)

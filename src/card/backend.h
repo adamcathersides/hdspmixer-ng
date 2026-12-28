@@ -2,6 +2,7 @@
 // The only way to a sound card's mixer and meters.
 #pragma once
 
+#include "card/controls.h"
 #include "core/layout.h"
 
 #include <QObject>
@@ -38,6 +39,11 @@ public:
     virtual bool hasOutputRms() const { return true; }
     // Resizes the meters to fit the layout.
     virtual bool readMeters(const Layout &, Meters &) = 0;
+    // Those of the known controls that the card has, as they are now. None of an HDSPe.
+    virtual std::vector<CardControl> controls() { return {}; }
+    // Only a setting, and only to a value that it has. Else, or if the driver refuses,
+    // false, perhaps with a reason.
+    virtual bool setControl(const QString & /*name*/, int /*value*/, QString * /*error*/) { return false; }
 
 signals:
     void speedChanged();

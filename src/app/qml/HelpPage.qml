@@ -119,6 +119,7 @@ SidePage {
                 { keys: "Ctrl+1 \u2026 8", does: qsTr("Recall a snapshot") },
                 { keys: "Ctrl+Z", does: qsTr("Undo") },
                 { keys: "Ctrl+Shift+Z", does: qsTr("Redo") },
+                { keys: "K", does: qsTr("Card settings: clock, SPDIF, levels") },
                 { keys: "Z", does: qsTr("Scale to the window on or off") },
                 { keys: "Ctrl++, Ctrl+\u2212", does: qsTr("Zoom in or out") },
                 { keys: "Ctrl+0", does: qsTr("Traditional size") },

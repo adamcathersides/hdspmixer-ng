@@ -37,6 +37,15 @@ namespace {
 
 using Ints = QList<int>;
 
+// Another control than "Mixer", as the driver has them
+struct Element {
+    snd_ctl_elem_iface_t interface;
+    std::string name;
+    unsigned int index;
+    std::vector<std::string> items; // a switch without any
+    int value;
+};
+
 // What sound/pci/rme9652/hdsp.c and hdspm.c in the kernel do, as far as the mixer
 // sees it.
 struct Driver {
@@ -49,6 +58,8 @@ struct Driver {
     int speed = 0; // an HDSPe's, reported with the levels
     hdsp_9632_aeb boards{};
     bool is9632 = false;
+    std::vector<Element> elements; // whose numbers start at 1
+    int writeError = 0;  // that setting one fails with, negative
     int levelsError = 0; // that reading the levels fails with, negative
 
     int levelReads = 0, rateReads = 0; // failed ones included
@@ -107,6 +118,13 @@ void fillRms(__u64 (&rms)[N], int row)
         rms[i] = rmsAt(row, int(i));
 }
 
+Element *elementOf(unsigned int number)
+{
+    return number >= 1 && number <= driver.elements.size() ? &driver.elements[number - 1] : nullptr;
+}
+// What snd_ctl_elem_info was last asked for, and the item
+unsigned int askedNumber = 0, askedItem = 0;
+
 // The gain that an element is about, or null if it is not one.
 int *gainOf(const snd_ctl_elem_value_t *value)
 {
@@ -164,8 +182,49 @@ int snd_ctl_read(snd_ctl_t *, snd_ctl_event_t *)
     ++driver.eventsTaken;
     return 1;
 }
+// The library's structure cannot be filled from here, so what reads it is ours as well.
+void snd_ctl_elem_info_set_item(snd_ctl_elem_info_t *, unsigned int item)
+{
+    askedItem = item;
+}
+int snd_ctl_elem_info(snd_ctl_t *, snd_ctl_elem_info_t *info)
+{
+    const std::string name = snd_ctl_elem_info_get_name(info);
+    for (size_t i = 0; i < driver.elements.size(); ++i) {
+        const Element &element = driver.elements[i];
+        if (element.name == name && element.index == snd_ctl_elem_info_get_index(info)
+            && element.interface == snd_ctl_elem_info_get_interface(info)) {
+            askedNumber = unsigned(i + 1);
+            return 0;
+        }
+    }
+    return -ENOENT;
+}
+unsigned int snd_ctl_elem_info_get_numid(const snd_ctl_elem_info_t *)
+{
+    return askedNumber;
+}
+snd_ctl_elem_type_t snd_ctl_elem_info_get_type(const snd_ctl_elem_info_t *)
+{
+    return elementOf(askedNumber)->items.empty() ? SND_CTL_ELEM_TYPE_BOOLEAN : SND_CTL_ELEM_TYPE_ENUMERATED;
+}
+unsigned int snd_ctl_elem_info_get_items(const snd_ctl_elem_info_t *)
+{
+    return unsigned(elementOf(askedNumber)->items.size());
+}
+const char *snd_ctl_elem_info_get_item_name(const snd_ctl_elem_info_t *)
+{
+    return elementOf(askedNumber)->items.at(askedItem).c_str();
+}
 int snd_ctl_elem_read(snd_ctl_t *, snd_ctl_elem_value_t *value)
 {
+    if (const Element *element = elementOf(snd_ctl_elem_value_get_numid(value))) {
+        if (element->items.empty())
+            snd_ctl_elem_value_set_integer(value, 0, element->value);
+        else
+            snd_ctl_elem_value_set_enumerated(value, 0, unsigned(element->value));
+        return 0;
+    }
     const char *name = snd_ctl_elem_value_get_name(value);
     if (std::strcmp(name, "System Sample Rate") == 0) {
         ++driver.rateReads;
@@ -182,6 +241,13 @@ int snd_ctl_elem_read(snd_ctl_t *, snd_ctl_elem_value_t *value)
 }
 int snd_ctl_elem_write(snd_ctl_t *, snd_ctl_elem_value_t *value)
 {
+    if (Element *element = elementOf(snd_ctl_elem_value_get_numid(value))) {
+        if (driver.writeError)
+            return driver.writeError;
+        element->value = element->items.empty() ? int(snd_ctl_elem_value_get_integer(value, 0))
+                                                : int(snd_ctl_elem_value_get_enumerated(value, 0));
+        return 1;
+    }
     int *gain = gainOf(value);
     if (!gain)
         return driver.mistake(QStringLiteral("write of ")
@@ -511,6 +577,54 @@ private slots:
             QVERIFY(std::abs(written->second - wanted->second) <= 1);
         }
         QCOMPARE(driver.mistakes, QStringList());
+    }
+
+    void ownSettings()
+    {
+        plugIn(originalFor("9652 single"));
+        driver.elements = {
+            { SND_CTL_ELEM_IFACE_MIXER, "Sample Clock Source", 0, { "AutoSync", "Internal 48.0 kHz" }, 1 },
+            { SND_CTL_ELEM_IFACE_HWDEP, "IEC958 Professional Bit", 0, {}, 0 }, // as in old drivers
+            { SND_CTL_ELEM_IFACE_MIXER, "ADAT Lock Status", 1, { "No Lock", "Lock", "Sync" }, 2 },
+            { SND_CTL_ELEM_IFACE_MIXER, "ADAT Lock Status", 3, { "No Lock", "Lock", "Sync" }, 0 },
+            { SND_CTL_ELEM_IFACE_MIXER, "Line Out", 0, {}, 1 },
+        };
+        const auto card = open();
+        QVERIFY(card);
+        const std::vector<CardControl> expected{
+            { "Sample Clock Source", 0, true, { "AutoSync", "Internal 48.0 kHz" }, 1 },
+            { "IEC958 Professional Bit", 0, true, {}, 0 },
+            { "ADAT Lock Status", 1, false, { "No Lock", "Lock", "Sync" }, 2 },
+            { "ADAT Lock Status", 3, false, { "No Lock", "Lock", "Sync" }, 0 },
+        };
+        QVERIFY(card->controls() == expected);
+
+        QString error;
+        QVERIFY(card->setControl("Sample Clock Source", 0, &error));
+        QCOMPARE(driver.elements[0].value, 0);
+        QVERIFY(card->setControl("IEC958 Professional Bit", 1, &error));
+        QCOMPARE(driver.elements[1].value, 1);
+        QVERIFY(!card->setControl("Sample Clock Source", 2, &error));
+        QVERIFY(!card->setControl("ADAT Lock Status", 1, &error));
+        QVERIFY(!card->setControl("Line Out", 0, &error)); // none of ours
+        QCOMPARE(driver.elements[4].value, 1);
+        QVERIFY(error.isEmpty());
+        driver.writeError = -EBUSY;
+        QVERIFY(!card->setControl("Sample Clock Source", 1, &error));
+        QCOMPARE(error, QString("Other programs are using the card."));
+        QCOMPARE(driver.elements[0].value, 0);
+        QCOMPARE(driver.mistakes, QStringList());
+    }
+    // Some of its controls have the same names and mean something else.
+    void noSettingsOfAnHdspe()
+    {
+        for (const Original &original : originals()) {
+            plugIn(original);
+            driver.elements = { { SND_CTL_ELEM_IFACE_MIXER, "Sample Clock Source", 0, { "AutoSync" }, 0 } };
+            const auto card = open();
+            QVERIFY(card);
+            QCOMPARE(card->controls().size(), size_t(driver.hdspe ? 0 : 1));
+        }
     }
 
     // The module's name decides, and only that of snd-hdspe.

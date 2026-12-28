@@ -23,13 +23,19 @@ Turn monitors and headphones down before you start.
 
 3. Check that the name of your card is at the bottom left of the window.
 
-   ![The bottom of the window, with the name of the card and its sample rates](../../../assets/pictures/status-bar.png)
+   ![The bottom of the window, with the name of the card, its sample rate and its clock](../../../assets/pictures/status-bar.png)
 
 4. If the window asks to start the mixer service at login, click **Start at login**. Without it, the card is [silent after a reboot](/hdspmixer-ng/troubleshooting/silent-after-reboot/) until you open the mixer.
 
 </Steps>
 
 The first start keeps the levels that the card has. Nothing changes until you move a control.
+
+## Check the clock
+
+The bottom left of the window shows the sample rate and the clock. If another device is to be the
+clock, click **Card** and select **External** under **Source**. See
+[Card settings](/hdspmixer-ng/reference/card/). `hdspconf` is not needed.
 
 ## Set the main output
 

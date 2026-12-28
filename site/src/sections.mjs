@@ -8,7 +8,7 @@ export const sections = [
 	{ label: 'Remote control', dir: 'remote-control', colour: 'pink', pages: ['midi', 'osc'] },
 	{ label: 'Themes', dir: 'themes', colour: 'green', pages: [''] },
 	{ label: 'Troubleshooting', dir: 'troubleshooting', colour: 'amber', pages: ['no-sound', 'fader-does-nothing', 'silent-after-reboot', 'old-hdspmixer', 'known-limits'] },
-	{ label: 'Reference', dir: 'reference', colour: 'steel', pages: ['settings', 'shortcuts', 'osc-addresses', 'files', 'service', 'hdspe-drivers', 'build'] },
+	{ label: 'Reference', dir: 'reference', colour: 'steel', pages: ['settings', 'card', 'shortcuts', 'osc-addresses', 'files', 'service', 'hdspe-drivers', 'build'] },
 ];
 
 export const sidebar = sections.map(({ label, dir, pages }) =>

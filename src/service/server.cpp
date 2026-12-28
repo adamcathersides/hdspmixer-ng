@@ -3,6 +3,7 @@
 
 #include "core/gain.h"
 #include "ipc/frame.h"
+#include "service/card_settings.h"
 #include "service/midi_clients.h"
 #include "service/osc_service.h"
 
@@ -196,6 +197,20 @@ void Server::setOsc(OscService &osc)
     connect(osc_, &OscService::changed, this, [this] { broadcast(osc_->event()); });
 }
 
+void Server::setCardSettings(CardSettings &settings)
+{
+    cardSettings_ = &settings;
+    connect(cardSettings_, &CardSettings::changed, this, [this] { broadcast(Event{ cardSettings_->event() }); });
+    updateWatch();
+}
+
+void Server::updateWatch()
+{
+    if (cardSettings_)
+        cardSettings_->watch(std::any_of(clients_.begin(), clients_.end(),
+                                         [](const auto &entry) { return entry.second->listens(); }));
+}
+
 bool Server::listen(const QString &path, QString *error)
 {
     if (server_.listen(path))
@@ -258,6 +273,7 @@ void Server::process(int id)
         client.socket->deleteLater();
         clients_.erase(it);
         updateMeterTimer();
+        updateWatch();
     }
 }
 
@@ -308,6 +324,7 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
             return;
         }
         client.greeted = true;
+        updateWatch(); // first, so that the state is of now
         send(client, state());
         return;
     }
@@ -333,6 +350,16 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
     }
     if (!engine_) {
         send(client, Error{ noCardReason_ });
+        return;
+    }
+    if (const SetCardControl *control = std::get_if<SetCardControl>(&request)) {
+        if (QString error; !cardSettings_ || !cardSettings_->set(control->name, control->value, &error))
+            send(client, Error{ error });
+        return;
+    }
+    if (std::holds_alternative<ForgetCardSettings>(request)) {
+        if (cardSettings_)
+            cardSettings_->forget();
         return;
     }
     const SetParam *const param = std::get_if<SetParam>(&request);
@@ -648,6 +675,8 @@ State Server::state() const
                    engine_->cardPresent() },
                  layout, {}, engine_->mixer().all(), engine_->warnings(), g_,
                  engine_->mixer().roles(), engine_->groups(), snapshots(), history(), midi(), osc };
+    if (cardSettings_)
+        state.cardSettings = cardSettings_->event();
     state.card.outputRms = card_->hasOutputRms();
     const auto addNames = [&](Row row, const std::vector<Channel> &channels) {
         for (int ch = 0; ch < int(channels.size()); ++ch)
