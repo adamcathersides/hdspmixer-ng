@@ -80,12 +80,23 @@ On Arch, `makepkg -s` in `packaging/arch` does it without Docker. The `.deb` can
 built with `dpkg-buildpackage` alone, because `debian/changelog` is made by
 `container-build.sh`.
 
+With `HDSPMIXER_CCACHE=1`, what the compiler makes is kept in `build/ccache-TARGET/`, and
+the next build of the same target compiles only what has changed.
+
+## On GitHub
+
+The workflow `packages.yml` builds and checks all targets for each pull request and each
+push to `main`, with a compiler cache for each target. A new push to a pull request ends
+the run before it. If only documentation has changed, nothing is built, and the four checks
+pass at once: `.github/scripts/changes.sh` has the list.
+
 ## Release
 
 The version is in `CMakeLists.txt` and nowhere else. To release, raise it there,
 commit, and push a tag with the same number, such as `v0.2.0`. The workflow
-`packages.yml` builds all targets, and makes a GitHub release of them with
-`SHA256SUMS` if all succeed. A tag that is not the version fails.
+`packages.yml` makes a GitHub release with `SHA256SUMS` of the packages that were built on
+`main` for that commit. It waits for them if necessary. If there are none, or a build failed, it
+builds them. A tag that is not the version fails.
 
 The release is marked as the latest. The names of its files have no version, for the links
 in `README.md` and on the site, which always give the latest. The release begins with

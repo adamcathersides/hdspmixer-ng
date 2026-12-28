@@ -17,13 +17,30 @@ mkdir -p "$out/package" "$work"
 jobs=$(nproc)
 ((jobs <= 3)) || jobs=3
 
+# With a compiler cache from build.sh: out of the tree, which goes into the package's source.
+launcher=()
+if [[ -d $tree/ccache ]]; then
+    mv "$tree/ccache" "$work/ccache"
+    launcher=(CCACHE_DIR="$work/ccache" CCACHE_MAXSIZE=1G
+        CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
+
 # The tests want a user who is not root, UTF-8 and no display.
 as_builder() {
     install -d -m 700 -o builder /tmp/runtime
     runuser -u builder -- env HOME=/home/builder LANG=C.UTF-8 LC_ALL=C.UTF-8 \
         QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR=/tmp/runtime \
-        CMAKE_BUILD_PARALLEL_LEVEL="$jobs" CTEST_PARALLEL_LEVEL="$jobs" RPM_BUILD_NCPUS="$jobs" "$@"
+        CMAKE_BUILD_PARALLEL_LEVEL="$jobs" CTEST_PARALLEL_LEVEL="$jobs" RPM_BUILD_NCPUS="$jobs" "${launcher[@]}" "$@"
 }
+
+if ((${#launcher[@]})); then
+    case $target in
+    deb | appimage) apt-get update -q && apt-get install -qy --no-install-recommends ccache ;;
+    fedora) dnf -qy install ccache ;;
+    arch) pacman -Syu --noconfirm --needed ccache ;;
+    esac
+fi
+started=$SECONDS
 
 case $target in
 deb)
@@ -99,6 +116,14 @@ appimage)
         "$out/package/hdspmixer-ng-$version-x86_64.AppImage"
     ;;
 esac
+
+if ((${#launcher[@]})); then
+    as_builder ccache --show-stats
+    # Only what this build used, so that it does not grow.
+    as_builder ccache --evict-older-than "$((SECONDS - started + 60))s"
+    as_builder ccache --zero-stats
+    mv "$work/ccache" "$out/ccache"
+fi
 
 # For the check: takes the picture of the installed program's window.
 g++ -std=c++20 -shared -fPIC -o "$out/window_picture.so" "$tree/packaging/window_picture.cpp" \
