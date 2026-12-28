@@ -12,6 +12,8 @@
 # HDSPMIXER_DOCKER_RUN: the command that runs a container with the source tree on
 # its standard input, in place of "docker run --rm -i --init". For example with
 # limits: "docker run --rm -i --init --memory 4g --cpus 4".
+# HDSPMIXER_CCACHE: if set, what the compiler makes is kept in build/ccache-TARGET for
+# the next build.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -57,9 +59,18 @@ if [[ $stage != check ]]; then
     echo "== $target: build in $image"
     rm -rf "$built"
     mkdir -p "$built"
+    cache=()
+    if [[ -n ${HDSPMIXER_CCACHE:-} ]]; then
+        mkdir -p "$root/build/ccache-$target/ccache"
+        cache=(-C "$root/build/ccache-$target" ccache)
+    fi
     # Named one by one, so that nothing else that lies around gets into a package.
-    run "$image" build -C "$root" CMakeLists.txt COPYING README.md data debian packaging src tests tools |
+    run "$image" build -C "$root" CMakeLists.txt COPYING README.md data debian packaging src tests tools "${cache[@]}" |
         tar -x -C "$built"
+    if ((${#cache[@]})); then
+        rm -r "$root/build/ccache-$target/ccache"
+        mv "$built/ccache" "$root/build/ccache-$target/"
+    fi
 fi
 if [[ $stage != build ]]; then
     mkdir -p "$root/dist/pictures"
