@@ -22,7 +22,7 @@ the room need others. Presumed use: see all channels at once, and read them from
 
 - Keeping the mini window above others: Wayland leaves that to the desktop.
 - Different zooms for parts of the window.
-- A vectorscope. It needs the audio itself, and has a design of its own.
+- A vectorscope. It needs the audio itself, and so PipeWire, which is not to be a dependency.
 
 ## Anti-goals
 
