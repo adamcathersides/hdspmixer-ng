@@ -196,7 +196,7 @@ Item {
     MouseArea {
         id: guard
         objectName: "guard"
-        readonly property int reach: Application.styleHints.mouseDoubleClickDistance
+        readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / Theme.zoom)
         property real fromRight: 0 // the right edge stays where it is
         x: root.width - fromRight - reach
         width: 2 * reach + 1

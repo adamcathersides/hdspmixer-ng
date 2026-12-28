@@ -29,8 +29,8 @@ QtObject {
     }
     function wheel(event: WheelEvent) {
         const smooth = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0;
-        const right = smooth ? event.pixelDelta.x : event.angleDelta.x * 0.7;
-        const down = smooth ? event.pixelDelta.y : event.angleDelta.y * 0.7;
+        const right = smooth ? event.pixelDelta.x / Theme.zoom : event.angleDelta.x * 0.7;
+        const down = smooth ? event.pixelDelta.y / Theme.zoom : event.angleDelta.y * 0.7;
         // With nothing to scroll up or down, an ordinary wheel goes sideways.
         x = Math.max(0, Math.min(maxX, x - (maxY > 0 ? right : right + down)));
         y = Math.max(0, Math.min(maxY, y - down));

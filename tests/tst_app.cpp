@@ -562,6 +562,8 @@ private slots:
         QCOMPARE(look.viewButtons(), false);
         QCOMPARE(look.inputsPostFader(), false);
         QCOMPARE(look.playbacksPostFader(), false);
+        QCOMPARE(look.sizing(), "traditional");
+        QCOMPARE(look.zoom(), 100);
     }
 
     void lookSurvivesARestart()
@@ -574,6 +576,7 @@ private slots:
             { "overSamples", 15 },       { "overHold", "3" },       { "theme", "solarizedLight" },
             { "faderDoubleClick", false }, { "perStripOutputs", true }, { "viewButtons", true },
             { "inputsPostFader", true }, { "playbacksPostFader", true },
+            { "sizing", "scaled" },      { "zoom", 170 },
         };
         {
             WindowMemory memory(file);
@@ -592,7 +595,7 @@ private slots:
         look.resetMeters();
         QCOMPARE(changed.count(), 1);
         for (const auto &[name, value] : chosen.asKeyValueRange())
-            if (name != "theme" && name != "faderDoubleClick" && name != "perStripOutputs" && name != "viewButtons" && !name.endsWith("PostFader")) // are none of the meters' settings
+            if (name != "theme" && name != "faderDoubleClick" && name != "perStripOutputs" && name != "viewButtons" && name != "sizing" && name != "zoom" && !name.endsWith("PostFader")) // are none of the meters' settings
                 QCOMPARE(look.property(name.toLatin1()), Look({}).property(name.toLatin1()));
         QCOMPARE(look.theme(), "solarizedLight");
         QCOMPARE(look.faderDoubleClick(), false);
@@ -611,6 +614,7 @@ private slots:
                "meterRmsPlus3=perhaps", "meterSegments=2", "overSamples=0", "overSamples=16",
                "overSamples=99999999999", "overHold=5", "overHold=1, 2", "meterRange=@Size(1 2)",
                "theme=Dark", "theme=", "theme=1", "faderDoubleClick=", "faderDoubleClick=perhaps",
+               "sizing=", "sizing=huge", "zoom=0", "zoom=49", "zoom=301", "zoom=-100", "zoom=large",
                "meterHold=@Variant(\\0\\xff)" }) {
             const QByteArray bytes(line);
             QTest::newRow(line) << bytes << bytes.left(bytes.indexOf('='));

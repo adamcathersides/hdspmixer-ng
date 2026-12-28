@@ -28,6 +28,8 @@ class MeterItem : public QQuickItem {
     Q_PROPERTY(hdsp::MeterColors *colors READ colors WRITE setColors NOTIFY colorsChanged)
     // Whether there is one above the bar, or else a longer bar
     Q_PROPERTY(bool overLight READ overLight WRITE setOverLight NOTIFY overLightChanged)
+    // How much larger than its size it is drawn: see Theme.zoom
+    Q_PROPERTY(double zoom READ zoom WRITE setZoom NOTIFY zoomChanged)
 public:
     explicit MeterItem(QQuickItem *parent = nullptr);
     ~MeterItem() override;
@@ -45,6 +47,9 @@ public:
     bool overLight() const { return overLight_; }
     void setOverLight(bool);
 
+    double zoom() const { return zoom_; }
+    void setZoom(double);
+
     // For tests: what is drawn, in device pixels, and how often it was.
     struct Drawn {
         int bar = 0, hold = 0;
@@ -60,6 +65,7 @@ signals:
     void lookChanged();
     void colorsChanged();
     void overLightChanged();
+    void zoomChanged();
 
 protected:
     QSGNode *updatePaintNode(QSGNode *, UpdatePaintNodeData *) override;
@@ -93,6 +99,7 @@ private:
     QPointer<Look> look_;
     QPointer<MeterColors> colors_;
     bool overLight_ = true;
+    double zoom_ = 1.0;
     MeterStyle style_;
     MeterBallistics state_;
     Drawn drawn_;

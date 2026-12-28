@@ -137,6 +137,14 @@ void MeterItem::setOverLight(bool on)
     emit overLightChanged();
 }
 
+void MeterItem::setZoom(double zoom)
+{
+    if (zoom <= 0 || std::exchange(zoom_, zoom) == zoom)
+        return;
+    update();
+    emit zoomChanged();
+}
+
 void MeterItem::restyle()
 {
     const MeterStyle now = look_ ? look_->meterStyle() : MeterStyle{};
@@ -236,7 +244,7 @@ bool MeterItem::advance(double seconds)
 
 double MeterItem::pixelRatio() const
 {
-    return window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    return zoom_ * (window() ? window()->effectiveDevicePixelRatio() : 1.0);
 }
 
 MeterSegments MeterItem::segments() const

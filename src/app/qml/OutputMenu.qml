@@ -35,7 +35,7 @@ PopupMenu {
     readonly property int entriesHeight: Mixer.pairNames.length * 32 // see MenuEntry
     // A MADI card has more of them than fit.
     implicitHeight: entriesHeight + 2 * padding
-    height: Math.min(implicitHeight, (parent?.Window.height ?? 10000) - 2 * margins)
+    height: Math.min(implicitHeight, ((parent?.Window.height ?? 10000) - 2 * margins) / Theme.zoom)
     // The list only scrolls. With a current entry of its own, bound to the menu's, the two
     // would set each other: what scrolls to under the mouse becomes the menu's.
     onCurrentIndexChanged: Qt.callLater(reveal)

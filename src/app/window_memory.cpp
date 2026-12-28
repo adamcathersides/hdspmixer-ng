@@ -21,6 +21,7 @@ WindowMemory::WindowMemory(const QString &file)
     if (size_.isEmpty())
         size_ = {};
     maximized_ = settings_.value("maximized").toBool();
+    fullscreen_ = settings_.value("fullscreen").toBool();
     matrix_ = settings_.value("matrix").toBool();
     for (const QString &row : settings_.value("hiddenRows").toString().split(u' ', Qt::SkipEmptyParts)) {
         bool ok = false;
@@ -54,6 +55,7 @@ QVariantMap WindowMemory::values() const
     return {
         { "size", size_ },
         { "maximized", maximized_ },
+        { "fullscreen", fullscreen_ },
         { "matrix", matrix_ },
         { "hiddenRows", rows.join(u' ') },
         { "panel", panel_ },

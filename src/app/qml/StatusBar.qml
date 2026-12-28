@@ -11,6 +11,7 @@ Rectangle {
     property string notice // less than a warning, more than a hint
     property string readout // of the matrix
 
+    readonly property int roomiest: hint.urgent ? 48 : 30 // whatever the width
     implicitHeight: Math.max(30, Math.ceil(hint.implicitHeight) + 12)
     color: Theme.statusBar
 

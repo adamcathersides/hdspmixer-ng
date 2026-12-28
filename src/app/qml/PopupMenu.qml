@@ -31,6 +31,9 @@ T.Menu {
     modal: true
     dim: false
     margins: 4
+    // It is not in the window's stage, but above it.
+    scale: Theme.zoom
+    transformOrigin: T.Popup.TopLeft
     padding: 5
     contentWidth: 190
     implicitWidth: contentWidth + 2 * padding

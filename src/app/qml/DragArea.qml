@@ -56,11 +56,11 @@ MouseArea {
     }
     function along(x: real, y: real): real {
         const p = mapToItem(null, x, y);
-        return vertical ? -p.y : p.x;
+        return (vertical ? -p.y : p.x) / Theme.zoom;
     }
     function sideways(x: real, y: real): real {
         const p = mapToItem(null, x, y);
-        return vertical ? p.x : p.y;
+        return (vertical ? p.x : p.y) / Theme.zoom;
     }
     // How far a wheel was turned, up being more.
     function notches(event: WheelEvent): real {

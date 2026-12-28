@@ -21,6 +21,9 @@ void keepOneOf(T &value, std::initializer_list<U> allowed, const T &otherwise)
         value = otherwise;
 }
 
+constexpr std::initializer_list<const char *> kSizings{ "traditional", "scaled", "zoom" };
+constexpr int kLeastZoom = 50, kMostZoom = 300;
+
 } // namespace
 
 Look::Look(const QString &file)
@@ -183,6 +186,21 @@ void Look::setPlaybacksPostFader(bool post)
         emit changed();
 }
 
+void Look::setSizing(const QString &sizing)
+{
+    QString now = sizing;
+    keepOneOf(now, kSizings, QStringLiteral("traditional"));
+    if (std::exchange(sizing_, now) != now)
+        emit changed();
+}
+
+void Look::setZoom(int percent)
+{
+    const int now = percent < kLeastZoom || percent > kMostZoom ? 100 : percent;
+    if (std::exchange(zoom_, now) != now)
+        emit changed();
+}
+
 void Look::resetMeters()
 {
     set(defaults(theme_));
@@ -232,6 +250,11 @@ void Look::load()
     viewButtons_ = flag("viewButtons");
     inputsPostFader_ = flag("inputsPostFader");
     playbacksPostFader_ = flag("playbacksPostFader");
+    sizing_ = text("sizing");
+    keepOneOf(sizing_, kSizings, QStringLiteral("traditional"));
+    zoom_ = settings_->value("zoom").toInt();
+    if (zoom_ < kLeastZoom || zoom_ > kMostZoom)
+        zoom_ = 100;
     saved_ = values();
     if (byTheme && !m.segmentsByTheme) // then the file is not what these say
         saved_.removeIf([](const auto &value) { return value.key() == u"meterSegments" || value.key() == u"segmentsByTheme"; });
@@ -255,6 +278,8 @@ QVariantMap Look::values() const
         { "viewButtons", viewButtons_ },
         { "inputsPostFader", inputsPostFader_ },
         { "playbacksPostFader", playbacksPostFader_ },
+        { "sizing", sizing_ },
+        { "zoom", zoom_ },
     };
 }
 

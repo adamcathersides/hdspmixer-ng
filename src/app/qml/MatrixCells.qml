@@ -305,6 +305,7 @@ T.Control {
         mixer: Mixer
         hues: Theme.hues
         colors: Theme.matrix
+        zoom: Theme.zoom
         font: sample.font
         onLayoutChanged: {
             root.letGo();
@@ -454,7 +455,7 @@ T.Control {
         // double-click, in whose place this stays for a moment.
         MouseArea {
             id: guard
-            readonly property int reach: Application.styleHints.mouseDoubleClickDistance
+            readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / Theme.zoom)
             property point at
             function cover(where: point) {
                 at = where;

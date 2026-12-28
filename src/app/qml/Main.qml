@@ -8,10 +8,48 @@ Window {
     readonly property bool ready: Mixer.connected && Mixer.cardPresent && Mixer.outputs.count > 0
     property bool matrixShown: false
     property bool wasReady: false
-    readonly property bool tight: width < 800 // too narrow for all of the header
+    readonly property bool tight: stage.width < 800 // too narrow for all of the header
     property alias canDraw: matrix.canDraw
     property WindowMemory memory: null // must not go before this does
     property int panelFoldsBelow: 1100 // starts with the panel folded if it is narrower
+
+    // --- Size
+
+    readonly property real zoom: Look.sizing === "scaled" ? fittingZoom : Look.sizing === "zoom" ? Math.min(Look.zoom / 100, width / minimumWidth, height / minimumHeight) : 1
+    // All channels and rows fit into the window.
+    readonly property real fittingZoom: {
+        if (!ready)
+            return 1;
+        const fits = Math.min(width / (mixer.fitWidth + panel.width), height / (header.height + mixer.fitHeight + statusBar.roomiest));
+        return Math.max(0.5, Math.min(3, Math.floor(fits * 1000) / 1000));
+    }
+    Binding { target: Theme; property: "zoom"; value: root.zoom }
+    // What is dragged would jump.
+    onZoomChanged: endDrags()
+    // To the next ten percent, from where it is
+    function zoomBy(step: int) {
+        const tens = Math.round(zoom * 1000) / 100;
+        const next = step > 0 ? Math.floor(tens) + 1 : Math.ceil(tens) - 1;
+        Look.zoom = Math.max(5, Math.min(30, next)) * 10;
+        Look.sizing = "zoom";
+    }
+
+    // --- Fullscreen
+
+    readonly property bool fullscreen: visibility === Window.FullScreen
+    property bool maximizedBefore: false
+    function setFullscreen(on: bool) {
+        if (on === fullscreen)
+            return;
+        if (on) {
+            maximizedBefore = visibility === Window.Maximized;
+            showFullScreen();
+        } else if (maximizedBefore) {
+            showMaximized();
+        } else {
+            showNormal();
+        }
+    }
 
     // Whatever goes on in the other view ends, because that is hidden and disabled.
     function showMatrix(show: bool) {
@@ -43,9 +81,12 @@ Window {
                 mixer.rows[row].expanded = false;
             matrixShown = memory.matrix;
         }
-        panel.expanded = (memory?.panel ?? true) && (memory?.maximized ? Screen.width : width) >= panelFoldsBelow;
+        panel.expanded = (memory?.panel ?? true) && (Look.sizing === "scaled" || (memory?.maximized || memory?.fullscreen ? Screen.width : width) >= panelFoldsBelow);
         remembering = true;
-        if (memory?.maximized)
+        if (memory?.fullscreen) {
+            maximizedBefore = memory.maximized;
+            showFullScreen();
+        } else if (memory?.maximized)
             showMaximized();
         else
             visible = true;
@@ -71,6 +112,8 @@ Window {
             memory.size = Qt.size(width, height);
         if (visibility === Window.Windowed || visibility === Window.Maximized)
             memory.maximized = visibility === Window.Maximized;
+        if (visibility !== Window.Minimized)
+            memory.fullscreen = fullscreen;
     }
     // The size changes just before it is known to be that of a maximized window.
     onWidthChanged: Qt.callLater(rememberSize)
@@ -139,237 +182,264 @@ Window {
         autoRepeat: false
         onActivated: help.toggle()
     }
-
-    // First, so that Shift+Tab goes there from the top.
-    LoginQuestion {
-        id: loginQuestion
-        objectName: "loginQuestion"
-        z: 1
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: Math.max(implicitHeight, statusBar.height) // all of it
-        ready: root.ready
-        accent: mixer.accent
-        view: root.matrixShown ? matrix : mixer
+    Shortcut {
+        sequence: "Z"
+        autoRepeat: false
+        onActivated: Look.sizing = Look.sizing === "scaled" ? "traditional" : "scaled"
+    }
+    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: root.zoomBy(1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: root.zoomBy(-1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: Look.sizing = "traditional" }
+    Shortcut {
+        sequence: "F11"
+        autoRepeat: false
+        onActivated: root.setFullscreen(!root.fullscreen)
     }
 
-    LearnBar {
-        objectName: "learnBar"
-        z: 2
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: Math.max(implicitHeight, statusBar.height)
-        accent: mixer.accent
-        view: root.matrixShown ? matrix : mixer
-    }
+    // All that there is to see. It has the size that the window would have without a zoom.
+    Item {
+        id: stage
+        objectName: "stage"
+        width: root.width / root.zoom
+        height: root.height / root.zoom
+        scale: root.zoom
+        transformOrigin: Item.TopLeft
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
-        // If nothing that has the focus wants it.
-        Keys.onEscapePressed: event => {
-            event.accepted = settings.open || help.open || loginQuestion.visible;
-            if ((settings.open || help.open) && !event.isAutoRepeat)
-                (help.open ? help : settings).close();
-            else if (!event.isAutoRepeat)
-                loginQuestion.refuse();
+        // First, so that Shift+Tab goes there from the top.
+        LoginQuestion {
+            id: loginQuestion
+            objectName: "loginQuestion"
+            z: 1
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: Math.max(implicitHeight, statusBar.height) // all of it
+            ready: root.ready
+            accent: mixer.accent
+            view: root.matrixShown ? matrix : mixer
         }
 
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        LearnBar {
+            objectName: "learnBar"
+            z: 2
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: Math.max(implicitHeight, statusBar.height)
+            accent: mixer.accent
+            view: root.matrixShown ? matrix : mixer
+        }
 
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: 0
-                visible: root.ready
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+            // If nothing that has the focus wants it.
+            Keys.onEscapePressed: event => {
+                event.accepted = settings.open || help.open || loginQuestion.visible || root.fullscreen;
+                if ((settings.open || help.open) && !event.isAutoRepeat)
+                    (help.open ? help : settings).close();
+                else if (loginQuestion.visible && !event.isAutoRepeat)
+                    loginQuestion.refuse();
+                else if (!event.isAutoRepeat)
+                    root.setFullscreen(false);
+            }
 
-                RowLayout {
-                    id: header
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 50
-                    Layout.leftMargin: 16
-                    Layout.rightMargin: 16
-                    spacing: root.tight || Theme.bevel ? 8 : 20
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
 
-                    Light {
-                        z: 1 // above the box
-                        Layout.rightMargin: root.tight || Theme.bevel ? 0 : -11
-                        Layout.leftMargin: Theme.bevel ? 4 : 0
-                        size: Theme.bevel ? 14 : 12
-                        color: mixer.accent
-                    }
-                    Label {
-                        id: title
-                        objectName: "title"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+                    visible: root.ready
+
+                    RowLayout {
+                        id: header
                         Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        font.pixelSize: 19
-                        font.weight: Font.DemiBold
-                        text: root.matrixShown ? qsTr("Routing Matrix") : Mixer.perStrip ? qsTr("Per-strip outputs") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
+                        Layout.preferredHeight: 50
+                        Layout.leftMargin: 16
+                        Layout.rightMargin: 16
+                        spacing: root.tight || Theme.bevel ? 8 : 20
 
-                        Box {
-                            x: 8 - title.x - header.x
-                            y: Math.round((parent.height - height) / 2)
-                            width: Math.min(330, title.width - x)
-                            height: 38
+                        Light {
+                            z: 1 // above the box
+                            Layout.rightMargin: root.tight || Theme.bevel ? 0 : -11
+                            Layout.leftMargin: Theme.bevel ? 4 : 0
+                            size: Theme.bevel ? 14 : 12
+                            color: mixer.accent
+                        }
+                        Label {
+                            id: title
+                            objectName: "title"
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            font.pixelSize: 19
+                            font.weight: Font.DemiBold
+                            text: root.matrixShown ? qsTr("Routing Matrix") : Mixer.perStrip ? qsTr("Per-strip outputs") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
+
+                            Box {
+                                x: 8 - title.x - header.x
+                                y: Math.round((parent.height - height) / 2)
+                                width: Math.min(330, title.width - x)
+                                height: 38
+                            }
+                        }
+                        HeaderBox {
+                            title: root.tight ? "" : qsTr("Master")
+                            MasterSwitches { accent: mixer.accent; tight: root.tight }
+                        }
+                        HeaderBox {
+                            visible: !root.tight // the keys still work
+                            HistoryButtons {
+                                accent: mixer.accent
+                                usable: root.ready
+                                onUndoRequested: {
+                                    root.endDrags();
+                                    Mixer.undo();
+                                }
+                                onRedoRequested: {
+                                    root.endDrags();
+                                    Mixer.redo();
+                                }
+                            }
+                        }
+                        HeaderBox {
+                            title: root.tight ? "" : qsTr("View")
+                            ViewSwitch {
+                                accent: mixer.accent
+                                matrix: root.matrixShown
+                                onChosen: matrix => root.showMatrix(matrix)
+                            }
+                        }
+                        HelpButton {
+                            id: helpButton
+                            objectName: "help"
+                            accent: mixer.accent
+                            on: help.open
+                            onActivated: help.toggle()
+                        }
+                        SettingsButton {
+                            id: settingsButton
+                            objectName: "settings"
+                            accent: mixer.accent
+                            on: settings.open
+                            onActivated: settings.toggle()
                         }
                     }
-                    HeaderBox {
-                        title: root.tight ? "" : qsTr("Master")
-                        MasterSwitches { accent: mixer.accent; tight: root.tight }
-                    }
-                    HeaderBox {
-                        visible: !root.tight // the keys still work
-                        HistoryButtons {
+
+                    // Both always have their size, so that each keeps its scroll position.
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+
+                        MixerView {
+                            id: mixer
+                            objectName: "mixer"
+                            anchors.fill: parent
+                            anchors.rightMargin: panel.width
+                            focus: true
+                            visible: !root.matrixShown
+                            covered: Math.max(settings.overlap(mixer), help.overlap(mixer))
+                            enabled: root.ready && visible
+                        }
+                        MatrixView {
+                            id: matrix
+                            objectName: "matrix"
+                            anchors.fill: parent
+                            anchors.rightMargin: panel.width
+                            visible: root.matrixShown
+                            covered: Math.max(settings.overlap(matrix), help.overlap(matrix))
+                            enabled: root.ready && visible
+                        }
+                        // Beside the panel, so that it hides none of it, and Talk can be reached.
+                        SettingsPage {
+                            id: settings
+                            objectName: "settingsPage"
+                            anchors.right: panel.left
+                            height: parent.height
                             accent: mixer.accent
                             usable: root.ready
-                            onUndoRequested: {
-                                root.endDrags();
-                                Mixer.undo();
-                            }
-                            onRedoRequested: {
-                                root.endDrags();
-                                Mixer.redo();
-                            }
+                            opener: settingsButton
+                            fullscreen: root.fullscreen
+                            onFullscreenWanted: on => root.setFullscreen(on)
+                            onOpenChanged: if (open) help.close()
+                            view: root.matrixShown ? matrix : mixer
                         }
-                    }
-                    HeaderBox {
-                        title: root.tight ? "" : qsTr("View")
-                        ViewSwitch {
+                        ControlPanel {
+                            id: panel
+                            objectName: "panel"
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: implicitWidth
+                            enabled: root.ready
                             accent: mixer.accent
-                            matrix: root.matrixShown
-                            onChosen: matrix => root.showMatrix(matrix)
+                            mixer: mixer
+                            mixerShown: !root.matrixShown
+                            onRecalling: root.endDrags()
+                            // In a narrow window it is no choice for wide ones.
+                            onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
                         }
                     }
-                    HelpButton {
-                        id: helpButton
-                        objectName: "help"
-                        accent: mixer.accent
-                        on: help.open
-                        onActivated: help.toggle()
-                    }
-                    SettingsButton {
-                        id: settingsButton
-                        objectName: "settings"
-                        accent: mixer.accent
-                        on: settings.open
-                        onActivated: settings.toggle()
-                    }
                 }
 
-                // Both always have their size, so that each keeps its scroll position.
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    MixerView {
-                        id: mixer
-                        objectName: "mixer"
-                        anchors.fill: parent
-                        anchors.rightMargin: panel.width
-                        focus: true
-                        visible: !root.matrixShown
-                        covered: Math.max(settings.overlap(mixer), help.overlap(mixer))
-                        enabled: root.ready && visible
-                    }
-                    MatrixView {
-                        id: matrix
-                        objectName: "matrix"
-                        anchors.fill: parent
-                        anchors.rightMargin: panel.width
-                        visible: root.matrixShown
-                        covered: Math.max(settings.overlap(matrix), help.overlap(matrix))
-                        enabled: root.ready && visible
-                    }
-                    // Beside the panel, so that it hides none of it, and Talk can be reached.
-                    SettingsPage {
-                        id: settings
-                        objectName: "settingsPage"
-                        anchors.right: panel.left
-                        height: parent.height
-                        accent: mixer.accent
-                        usable: root.ready
-                        opener: settingsButton
-                        onOpenChanged: if (open) help.close()
-                        view: root.matrixShown ? matrix : mixer
-                    }
-                    ControlPanel {
-                        id: panel
-                        objectName: "panel"
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: implicitWidth
-                        enabled: root.ready
-                        accent: mixer.accent
-                        mixer: mixer
-                        mixerShown: !root.matrixShown
-                        onRecalling: root.endDrags()
-                        // In a narrow window it is no choice for wide ones.
-                        onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
-                    }
+                MessageView {
+                    objectName: "message"
+                    anchors.fill: parent
+                    visible: !root.ready
+                    readonly property string calm: qsTr("The current card settings remain active.")
+                    readonly property list<string> texts: Mixer.connected
+                            ? [qsTr("No sound card"), Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Searching for a card."), ""]
+                        : Mixer.lastError !== "" ? [qsTr("Mixer service unavailable"), Mixer.lastError, ""]
+                        : Launcher.starting ? [qsTr("Starting the mixer service"), calm, ""]
+                        : Launcher.problem !== "" ? [qsTr("Unable to start the mixer service"), Launcher.problem, qsTr("Retry")]
+                        : root.wasReady ? [qsTr("The mixer service has stopped"), calm, qsTr("Restart service")]
+                        : [qsTr("Waiting for the mixer service"), calm + " " + qsTr("The mixer is displayed when hdspmixerd is running."), qsTr("Start service")]
+                    title: texts[0]
+                    reason: texts[1]
+                    action: Launcher.canStart ? texts[2] : ""
+                    onActed: Launcher.start()
+                }
+                // In the place of the settings, but also there without a mixer.
+                HelpPage {
+                    id: help
+                    objectName: "helpPage"
+                    anchors.right: parent.right
+                    anchors.rightMargin: root.ready ? panel.width : 0
+                    anchors.top: parent.top
+                    anchors.topMargin: root.ready ? header.height : 0
+                    anchors.bottom: parent.bottom
+                    accent: mixer.accent
+                    opener: helpButton
+                    view: root.matrixShown ? matrix : mixer
+                    onOpenChanged: if (open) settings.close()
                 }
             }
 
-            MessageView {
-                objectName: "message"
-                anchors.fill: parent
-                visible: !root.ready
-                readonly property string calm: qsTr("The current card settings remain active.")
-                readonly property list<string> texts: Mixer.connected
-                        ? [qsTr("No sound card"), Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Searching for a card."), ""]
-                    : Mixer.lastError !== "" ? [qsTr("Mixer service unavailable"), Mixer.lastError, ""]
-                    : Launcher.starting ? [qsTr("Starting the mixer service"), calm, ""]
-                    : Launcher.problem !== "" ? [qsTr("Unable to start the mixer service"), Launcher.problem, qsTr("Retry")]
-                    : root.wasReady ? [qsTr("The mixer service has stopped"), calm, qsTr("Restart service")]
-                    : [qsTr("Waiting for the mixer service"), calm + " " + qsTr("The mixer is displayed when hdspmixerd is running."), qsTr("Start service")]
-                title: texts[0]
-                reason: texts[1]
-                action: Launcher.canStart ? texts[2] : ""
-                onActed: Launcher.start()
-            }
-            // In the place of the settings, but also there without a mixer.
-            HelpPage {
-                id: help
-                objectName: "helpPage"
-                anchors.right: parent.right
-                anchors.rightMargin: root.ready ? panel.width : 0
-                anchors.top: parent.top
-                anchors.topMargin: root.ready ? header.height : 0
-                anchors.bottom: parent.bottom
-                accent: mixer.accent
-                opener: helpButton
-                view: root.matrixShown ? matrix : mixer
-                onOpenChanged: if (open) settings.close()
+            StatusBar {
+                id: statusBar
+                objectName: "statusBar"
+                Layout.fillWidth: true
+                ready: root.ready
+                readout: root.matrixShown ? matrix.readout : ""
+                notice: matrix.canDraw ? "" : qsTr("Meters and matrix unavailable: an OpenGL or Vulkan graphics driver is required.")
+                hints: root.matrixShown ? [
+                    qsTr("Click a cell to toggle 0 dB / off"),
+                    qsTr("Drag, scroll or type to set the level"),
+                    qsTr("Shift: fine adjustment"),
+                    qsTr("X: mixer")
+                ] : [
+                    Mixer.perStrip ? qsTr("Click the output below a strip to select another") : qsTr("Click an output to edit its mix"),
+                    Look.faderDoubleClick ? qsTr("Double-click a fader to set 0 dB, or a name to rename it") : qsTr("Double-click a name to rename it"),
+                    qsTr("Shift: fine adjustment"),
+                    qsTr("1, 2, 3: show or hide a row"),
+                    qsTr("X: matrix")
+                ]
             }
         }
 
-        StatusBar {
-            id: statusBar
-            objectName: "statusBar"
-            Layout.fillWidth: true
-            ready: root.ready
-            readout: root.matrixShown ? matrix.readout : ""
-            notice: matrix.canDraw ? "" : qsTr("Meters and matrix unavailable: an OpenGL or Vulkan graphics driver is required.")
-            hints: root.matrixShown ? [
-                qsTr("Click a cell to toggle 0 dB / off"),
-                qsTr("Drag, scroll or type to set the level"),
-                qsTr("Shift: fine adjustment"),
-                qsTr("X: mixer")
-            ] : [
-                Mixer.perStrip ? qsTr("Click the output below a strip to select another") : qsTr("Click an output to edit its mix"),
-                Look.faderDoubleClick ? qsTr("Double-click a fader to set 0 dB, or a name to rename it") : qsTr("Double-click a name to rename it"),
-                qsTr("Shift: fine adjustment"),
-                qsTr("1, 2, 3: show or hide a row"),
-                qsTr("X: matrix")
-            ]
+        Tip {
+            anchors.fill: parent
         }
-    }
-
-    Tip {
-        anchors.fill: parent
     }
 }

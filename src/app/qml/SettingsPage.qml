@@ -11,6 +11,9 @@ SidePage {
     closeName: "closeSettings"
     first: themes.current
 
+    property bool fullscreen: false // the window
+    signal fullscreenWanted(bool on)
+
     // --- Parts
 
     component Choice: ChoiceRow {
@@ -89,6 +92,28 @@ SidePage {
                     onActivated: Look.theme = theme.name
                 }
             }
+        }
+    }
+
+    PagePart {
+        title: qsTr("View")
+
+        Choice {
+            title: qsTr("Size")
+            setting: "sizing"
+            options: [
+                { value: "traditional", text: qsTr("Traditional"), tip: qsTr("Fixed size (Ctrl+0)") },
+                { value: "scaled", text: qsTr("Scaled"), tip: qsTr("All channels fit into the window (Z)") },
+                { value: "zoom", text: qsTr("Zoom %1 %").arg(Look.zoom), tip: qsTr("Ctrl++ and Ctrl+\u2212 change it") }
+            ]
+        }
+        SettingSwitch {
+            objectName: "fullscreen"
+            accent: root.accent
+            on: root.fullscreen
+            text: qsTr("Fullscreen")
+            tip: qsTr("No window border (F11)")
+            onActivated: root.fullscreenWanted(!on)
         }
     }
 
