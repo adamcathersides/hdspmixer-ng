@@ -40,6 +40,10 @@ class Look : public QObject {
     // Whether the meters of these rows show the level after the fader
     Q_PROPERTY(bool inputsPostFader READ inputsPostFader WRITE setInputsPostFader NOTIFY changed)
     Q_PROPERTY(bool playbacksPostFader READ playbacksPostFader WRITE setPlaybacksPostFader NOTIFY changed)
+    // How large everything is: "traditional"; "scaled", so that all channels fit into the
+    // window; or "zoom", by the number of percent
+    Q_PROPERTY(QString sizing READ sizing WRITE setSizing NOTIFY changed)
+    Q_PROPERTY(int zoom READ zoom WRITE setZoom NOTIFY changed) // 50..300
     Q_PROPERTY(bool metersAreDefault READ metersAreDefault NOTIFY changed)
 public:
     // Without a file nothing is kept.
@@ -65,6 +69,8 @@ public:
     bool viewButtons() const { return viewButtons_; }
     bool inputsPostFader() const { return inputsPostFader_; }
     bool playbacksPostFader() const { return playbacksPostFader_; }
+    QString sizing() const { return sizing_; }
+    int zoom() const { return zoom_; }
     bool metersAreDefault() const { return meters_ == defaults(theme_); }
 
     // The classic theme has segments as long as the user has not chosen otherwise.
@@ -82,6 +88,8 @@ public:
     void setViewButtons(bool);
     void setInputsPostFader(bool);
     void setPlaybacksPostFader(bool);
+    void setSizing(const QString &);
+    void setZoom(int);
     Q_INVOKABLE void resetMeters();
 
     MeterStyle meterStyle() const;
@@ -117,6 +125,8 @@ private:
     bool perStripOutputs_ = false;
     bool viewButtons_ = false;
     bool inputsPostFader_ = false, playbacksPostFader_ = false;
+    QString sizing_ = QStringLiteral("traditional");
+    int zoom_ = 100;
 };
 
 } // namespace hdsp

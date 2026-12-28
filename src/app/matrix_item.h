@@ -32,6 +32,8 @@ class MatrixItem : public QQuickItem {
     // The colours of the output pairs, used over and over.
     Q_PROPERTY(QList<QColor> hues READ hues WRITE setHues NOTIFY huesChanged)
     Q_PROPERTY(hdsp::MatrixColors *colors READ colors WRITE setColors NOTIFY colorsChanged)
+    // How much larger than its size it is drawn: see Theme.zoom
+    Q_PROPERTY(double zoom READ zoom WRITE setZoom NOTIFY zoomChanged)
     Q_PROPERTY(int rows READ rows NOTIFY layoutChanged)
     Q_PROPERTY(int inputRows READ inputRows NOTIFY layoutChanged)
     Q_PROPERTY(int columns READ columns NOTIFY layoutChanged)
@@ -55,6 +57,8 @@ public:
     void setHues(const QList<QColor> &);
     MatrixColors *colors() const { return colors_; }
     void setColors(MatrixColors *); // it has to have some before it is drawn
+    double zoom() const { return zoom_; }
+    void setZoom(double);
     int rows() const { return inputs_ + playbacks_; }
     int inputRows() const { return inputs_; }
     int columns() const { return columns_; }
@@ -87,6 +91,7 @@ signals:
     void fontChanged();
     void huesChanged();
     void colorsChanged();
+    void zoomChanged();
     void hoverChanged();
     // Rows and columns may be other channels now, even if there are as many.
     void layoutChanged();
@@ -124,6 +129,7 @@ private:
     QFont font_;
     QList<QColor> hues_;
     QPointer<MatrixColors> colors_;
+    double zoom_ = 1.0;
     int inputs_ = 0, playbacks_ = 0, columns_ = 0;
     int hoverRow_ = -1, hoverColumn_ = -1;
 

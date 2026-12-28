@@ -270,6 +270,7 @@ Item {
             source: Mixer.meters
             look: Look
             colors: Theme.meter
+            zoom: Theme.zoom
             index: root.strip.meterIndex
         }
         MeterItem {
@@ -282,6 +283,7 @@ Item {
             source: Mixer.meters
             look: Look
             colors: Theme.meter
+            zoom: Theme.zoom
             index: root.partner.meterIndex
             visible: root.stereo
         }

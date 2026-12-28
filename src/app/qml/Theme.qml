@@ -26,6 +26,10 @@ QtObject {
     onWantedChanged: change()
     Component.onCompleted: change()
 
+    // How much larger than its size everything is drawn: Main sets it. For what has to
+    // know of the window's or the screen's pixels.
+    property real zoom: 1
+
     readonly property color ground: now.ground
     readonly property color well: now.well
     readonly property color strip: now.strip

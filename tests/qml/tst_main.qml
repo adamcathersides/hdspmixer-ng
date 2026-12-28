@@ -284,6 +284,34 @@ Item {
             memory.maximized = false;
         }
 
+        // So does whether it was maximized before.
+        function test_fullscreenIsRemembered() {
+            let memory = Rig.newMemory();
+            memory.size = Qt.size(650, 450);
+            let window = createTemporaryObject(mainComponent, null, { memory: memory });
+            window.showMaximized();
+            tryCompare(memory, "maximized", true);
+            window.setFullscreen(true);
+            tryCompare(memory, "fullscreen", true);
+            wait(50);
+            verify(memory.maximized);
+            compare(memory.size, Qt.size(650, 450));
+            window.close();
+            window.destroy();
+            wait(0);
+
+            memory = Rig.newMemory();
+            window = createTemporaryObject(mainComponent, null, { memory: memory });
+            tryCompare(window, "visibility", Window.FullScreen);
+            window.setFullscreen(false);
+            tryCompare(window, "visibility", Window.Maximized);
+            tryCompare(memory, "fullscreen", false);
+            window.showNormal();
+            tryCompare(memory, "maximized", false);
+            window.close();
+            wait(0);
+        }
+
         function test_anotherScreen_data() {
             return [{ size: Qt.size(9000, 9000) }, { size: Qt.size(20, 20) }, { size: Qt.size(9000, 450) }];
         }

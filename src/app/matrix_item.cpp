@@ -433,6 +433,15 @@ void MatrixItem::refresh()
         polish(); // once for all changes before the next frame
 }
 
+void MatrixItem::setZoom(double zoom)
+{
+    if (zoom <= 0 || std::exchange(zoom_, zoom) == zoom)
+        return;
+    atlasStale_ = true;
+    redrawAll();
+    emit zoomChanged();
+}
+
 void MatrixItem::redrawAll()
 {
     allDirty_ = true;
@@ -444,7 +453,7 @@ void MatrixItem::updatePolish()
     if (!mixer_)
         return;
     if (atlasStale_ && window() && colors_) {
-        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, window()->effectiveDevicePixelRatio(), *colors_);
+        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, zoom_ * window()->effectiveDevicePixelRatio(), *colors_);
         atlasStale_ = false;
         allDirty_ = true;
     }
@@ -490,7 +499,7 @@ QSGNode *MatrixItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         node = new MatrixNode(int(cells_.size()));
     if (!atlas_ && !node->texts->hasAtlas())
         // The renderer has lost it, or it belonged to a node of another size.
-        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, window()->effectiveDevicePixelRatio(), *colors_);
+        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, zoom_ * window()->effectiveDevicePixelRatio(), *colors_);
     if (atlas_) {
         std::unique_ptr<QSGTexture> texture(window()->createTextureFromImage(atlas_->image));
         node->texts->setAtlas(std::move(atlas_), std::move(texture));

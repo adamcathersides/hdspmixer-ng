@@ -56,7 +56,10 @@ FocusScope {
 
     readonly property int gap: 8
     readonly property int foldedHeight: 28
-    readonly property bool narrow: width < Theme.labelWidth + 14 + gaps + pairs * (2 * Theme.minStripWidth + 1)
+    readonly property bool narrow: width < fitWidth
+    // The least size that shows all of it without scrolling
+    readonly property int fitWidth: Theme.labelWidth + 14 + gaps + pairs * (2 * Theme.minStripWidth + 1)
+    readonly property int fitHeight: contentHeight + 6
     readonly property int viewHeight: height - (narrow ? 14 : 6)
     // For the outputs' roles, if any has one
     readonly property int badgeRoom: Mixer.mainPair >= 0 || Mixer.speakerBPair >= 0 || Mixer.phonesPairs.some(pair => pair >= 0) ? Theme.badgeHeight + 4 : 0
@@ -214,7 +217,7 @@ FocusScope {
     // where a second click makes a double-click.
     MouseArea {
         id: guard
-        readonly property int reach: Application.styleHints.mouseDoubleClickDistance
+        readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / Theme.zoom)
         width: 2 * reach + 1
         height: width
         visible: guarding.running
