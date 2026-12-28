@@ -45,6 +45,7 @@ add_library(card STATIC
     src/card/alsa_card.cpp
     src/card/backend.h
     src/card/gain_writer.cpp
+    src/card/controls.cpp
     src/card/sim_card.cpp
 )
 target_link_libraries(card PUBLIC core Qt6::Core PRIVATE ALSA::ALSA)
@@ -84,6 +85,7 @@ target_link_libraries(ipc PUBLIC core midi Qt6::Core Qt6::Network)
 
 # The background service's state and logic.
 add_library(service STATIC
+    src/service/card_settings.cpp
     src/service/channel_groups.cpp
     src/service/control_key.cpp
     src/service/engine.cpp
@@ -108,6 +110,7 @@ target_link_libraries(service PUBLIC core card midi osc ipc Qt6::Core Qt6::Netwo
 
 # What the user interface binds to. Needs no display.
 add_library(client STATIC
+    src/client/card_model.cpp
     src/client/control_names.cpp
     src/client/meter_store.cpp
     src/client/midi_model.cpp
@@ -121,7 +124,7 @@ target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)
 qt_extract_metatypes(client) # for the QML names given to its types in ui
 
 # The user interface: the QML module Hdspmixer and the C++ types it uses.
-set(ui_singletons ShownGroup Theme Tips)
+set(ui_singletons CardTexts ShownGroup Theme Tips)
 set(ui_components
     GroupEntry GroupGrid GroupMark HistoryButtons MenuEntry PopupMenu SnapshotList SnapshotMenu SnapshotRow
     ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
@@ -129,6 +132,7 @@ set(ui_components
     MixerRow MixerView MonitorLights MonitorSection NameField OutputButton OutputMenu PairStrip PanControl PanelLevel PanelSection
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewButtons ViewSwitch
+    CardPage ChoiceGrid
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
     LoginQuestion LoginSetting NoticeAction NoticeBar OscSetting SettingSwitch
     LearnArea LearnBar LearnEntries LearnMenu
@@ -245,6 +249,7 @@ set_tests_properties(tst_compat PROPERTIES FIXTURES_REQUIRED alsa_stand_in)
 hdsp_add_test(tst_engine service)
 hdsp_add_test(tst_osc_remote service)
 hdsp_add_test(tst_osc_service service)
+hdsp_add_test(tst_card_settings service)
 hdsp_add_test(tst_osc_socket service)
 hdsp_add_test(tst_control_key service)
 hdsp_add_test(tst_json_file service)

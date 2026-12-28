@@ -145,6 +145,10 @@ MixerClient::MixerClient(const QString &socketPath, QObject *parent)
         if (std::holds_alternative<SetOsc>(request))
             oscNumber_ = n;
     });
+    connect(&cardModel_, &CardModel::wanted, this, [this](const Request &request) {
+        if (connected_)
+            enqueue(request);
+    });
     reconnectTimer_.start();
     tryToConnect();
 }
@@ -248,6 +252,8 @@ bool MixerClient::handle(const Frame &frame)
             else if constexpr (std::is_same_v<T, MidiEvent> || std::is_same_v<T, MidiLearnEvent>
                                || std::is_same_v<T, MidiWaitEvent>)
                 midi_.set(message);
+            else if constexpr (std::is_same_v<T, CardSettingsEvent>)
+                cardModel_.set(message);
             else if constexpr (std::is_same_v<T, OscEvent>)
                 apply(message, ack);
             else
@@ -349,6 +355,7 @@ void MixerClient::apply(const State &state, qint64 ack)
     midi_.set(state.midi);
     midi_.positionsChanged();
     apply(state.osc, ack);
+    cardModel_.set(state.cardSettings);
     apply(state.history);
     emit cellsChanged();
 

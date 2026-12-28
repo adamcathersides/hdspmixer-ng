@@ -181,6 +181,8 @@ int AlsaCard::open(int index)
             expansion_ = { aeb.aebi != 0, aeb.aebo != 0 };
     }
 
+    findControls();
+
     pollfd descriptor{};
     if (snd_ctl_poll_descriptors(ctl_, &descriptor, 1) == 1) {
         events_ = std::make_unique<QSocketNotifier>(descriptor.fd, QSocketNotifier::Read);
@@ -192,6 +194,7 @@ int AlsaCard::open(int index)
 
 void AlsaCard::close()
 {
+    found_.clear();
     events_.reset();
     if (hwdep_)
         snd_hwdep_close(hwdep_);
@@ -342,6 +345,88 @@ bool AlsaCard::writeGain(int src, int dst, int value)
     snd_ctl_elem_value_set_integer(element, 2, value);
     const int err = snd_ctl_elem_write(ctl_, element);
     checkGone(err);
+    return err >= 0;
+}
+
+void AlsaCard::findControls()
+{
+    found_.clear();
+    if (isHdspe(type_)) // some have the same names, but other values
+        return;
+    snd_ctl_elem_info_t *info;
+    snd_ctl_elem_info_alloca(&info);
+    for (const KnownControl &known : knownControls()) {
+        for (int index = 0; index <= known.lastIndex; ++index) {
+            // Where it is differs between versions of the driver; hdspconf looks as well.
+            for (const auto interface : { SND_CTL_ELEM_IFACE_MIXER, SND_CTL_ELEM_IFACE_HWDEP, SND_CTL_ELEM_IFACE_PCM }) {
+                snd_ctl_elem_info_clear(info);
+                snd_ctl_elem_info_set_interface(info, interface);
+                snd_ctl_elem_info_set_name(info, known.name);
+                snd_ctl_elem_info_set_index(info, unsigned(index));
+                if (snd_ctl_elem_info(ctl_, info) < 0)
+                    continue;
+                Found found{ { QString::fromLatin1(known.name), index, known.setting, {}, 0 },
+                             snd_ctl_elem_info_get_numid(info) };
+                if (snd_ctl_elem_info_get_type(info) == SND_CTL_ELEM_TYPE_ENUMERATED) {
+                    const unsigned int items = snd_ctl_elem_info_get_items(info);
+                    for (unsigned int item = 0; item < items; ++item) {
+                        snd_ctl_elem_info_set_item(info, item);
+                        if (snd_ctl_elem_info(ctl_, info) >= 0)
+                            found.control.items.append(QString::fromUtf8(snd_ctl_elem_info_get_item_name(info)));
+                    }
+                    if (found.control.items.size() != qsizetype(items) || items == 0)
+                        break;
+                }
+                found_.push_back(std::move(found));
+                break;
+            }
+        }
+    }
+}
+
+std::vector<CardControl> AlsaCard::controls()
+{
+    std::vector<CardControl> controls;
+    snd_ctl_elem_value_t *value;
+    snd_ctl_elem_value_alloca(&value);
+    for (const Found &found : found_) {
+        snd_ctl_elem_value_clear(value);
+        snd_ctl_elem_value_set_numid(value, found.id);
+        const int err = ctl_ ? snd_ctl_elem_read(ctl_, value) : -ENODEV;
+        checkGone(err);
+        if (err < 0)
+            continue;
+        CardControl control = found.control;
+        const bool choice = !control.items.isEmpty();
+        control.value = choice ? int(snd_ctl_elem_value_get_enumerated(value, 0))
+                               : int(snd_ctl_elem_value_get_integer(value, 0));
+        if (choice && control.value >= control.items.size())
+            continue;
+        controls.push_back(std::move(control));
+    }
+    return controls;
+}
+
+bool AlsaCard::setControl(const QString &name, int value, QString *error)
+{
+    const auto it = std::ranges::find_if(found_, [&](const Found &found) { return found.control.name == name; });
+    if (access_ != Access::ReadWrite || !ctl_ || it == found_.end() || !it->control.writable)
+        return false;
+    const bool choice = !it->control.items.isEmpty();
+    if (value < 0 || value >= (choice ? it->control.items.size() : 2))
+        return false;
+    snd_ctl_elem_value_t *element;
+    snd_ctl_elem_value_alloca(&element);
+    snd_ctl_elem_value_set_numid(element, it->id);
+    if (choice)
+        snd_ctl_elem_value_set_enumerated(element, 0, unsigned(value));
+    else
+        snd_ctl_elem_value_set_integer(element, 0, value);
+    const int err = snd_ctl_elem_write(ctl_, element);
+    checkGone(err);
+    if (err < 0 && error)
+        *error = err == -EBUSY ? QStringLiteral("Other programs are using the card.")
+                               : QString::fromUtf8(snd_strerror(err));
     return err >= 0;
 }
 

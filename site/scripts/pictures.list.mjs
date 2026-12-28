@@ -27,6 +27,7 @@ export const pictures = {
 	'midi-settings': { args: ['--settings', '--midi', 'learned'], crop: [760, 484, 320, 446] },
 	'osc-settings': { args: ['--settings', '--osc', 'ask'], crop: [760, 640, 320, 290] },
 	'osc-allow': { args: ['--settings', '--osc', 'on'], crop: [760, 556, 320, 374] },
+	card: { size: [1300, 1000], args: ['--card', 'yes'], crop: [760, 50, 320, 820] },
 	settings: { args: ['--settings'], crop: [760, 50, 320, 842] },
 	meter: { args: ['--roles'], crop: [149, 343, 113, 290], radius: 9, marks: [[184, 540], [184, 454]] },
 	'meter-settings': { size: [1300, 1446], args: ['--settings'], crop: [760, 666, 320, 505] },

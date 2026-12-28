@@ -19,6 +19,7 @@ FocusScope {
     property Item opener: null // the button
     property Item view: null // what has the focus when there is no page
     property bool byButton: false
+    signal opened
 
     function toggle() {
         open ? close() : show();
@@ -26,6 +27,7 @@ FocusScope {
     function show() {
         byButton = opener !== null && opener.activeFocus;
         open = true;
+        opened();
         first?.forceActiveFocus(Qt.ShortcutFocusReason);
     }
     function close() {

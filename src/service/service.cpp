@@ -45,6 +45,9 @@ void Service::openCard()
         }
         return;
     }
+    cardSettings_ = std::make_unique<CardSettings>(*card_, pathBesideMix("card"));
+    cardSettings_->restore();
+    server_.setCardSettings(*cardSettings_);
     engine_ = std::make_unique<Engine>(*card_, store_, otherMixerRunning_);
     engine_->start();
     server_.setEngine(*engine_, *card_);
@@ -54,12 +57,16 @@ void Service::openCard()
     emit cardOpened(card_->displayName());
 }
 
+// "<card>.<what>.json"
+QString Service::pathBesideMix(const char *what) const
+{
+    QString path = store_.path(card_->identity());
+    return path.replace(path.lastIndexOf(QLatin1Char('.')), 1, QStringLiteral(".%1.").arg(QLatin1String(what)));
+}
+
 void Service::startMidi()
 {
-    // Beside the mix: "<card>.midi.json"
-    QString path = store_.path(card_->identity());
-    path.replace(path.lastIndexOf(QLatin1Char('.')), 1, QStringLiteral(".midi."));
-    mappings_.emplace(path);
+    mappings_.emplace(pathBesideMix("midi"));
     QString warning;
     const MidiSetup setup = mappings_->load(&warning);
     midi_ = std::make_unique<MidiControl>(

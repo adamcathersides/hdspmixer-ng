@@ -183,6 +183,12 @@ Window {
         onActivated: help.toggle()
     }
     Shortcut {
+        sequence: "K"
+        autoRepeat: false
+        enabled: root.ready
+        onActivated: card.toggle()
+    }
+    Shortcut {
         sequence: "Z"
         autoRepeat: false
         onActivated: Look.sizing = Look.sizing === "scaled" ? "traditional" : "scaled"
@@ -235,9 +241,9 @@ Window {
             spacing: 0
             // If nothing that has the focus wants it.
             Keys.onEscapePressed: event => {
-                event.accepted = settings.open || help.open || loginQuestion.visible || root.fullscreen;
-                if ((settings.open || help.open) && !event.isAutoRepeat)
-                    (help.open ? help : settings).close();
+                event.accepted = settings.open || card.open || help.open || loginQuestion.visible || root.fullscreen;
+                if ((settings.open || card.open || help.open) && !event.isAutoRepeat)
+                    (help.open ? help : card.open ? card : settings).close();
                 else if (loginQuestion.visible && !event.isAutoRepeat)
                     loginQuestion.refuse();
                 else if (!event.isAutoRepeat)
@@ -311,6 +317,17 @@ Window {
                                 onChosen: matrix => root.showMatrix(matrix)
                             }
                         }
+                        ToggleButton {
+                            id: cardButton
+                            objectName: "card"
+                            visible: !root.tight // the status bar still opens it
+                            implicitHeight: 28
+                            accent: mixer.accent
+                            on: card.open
+                            text: qsTr("Card")
+                            tip: qsTr("Clock, SPDIF and levels of the card (K)")
+                            onActivated: card.toggle()
+                        }
                         HelpButton {
                             id: helpButton
                             objectName: "help"
@@ -339,7 +356,7 @@ Window {
                             anchors.rightMargin: panel.width
                             focus: true
                             visible: !root.matrixShown
-                            covered: Math.max(settings.overlap(mixer), help.overlap(mixer))
+                            covered: Math.max(settings.overlap(mixer), card.overlap(mixer), help.overlap(mixer))
                             enabled: root.ready && visible
                         }
                         MatrixView {
@@ -348,7 +365,7 @@ Window {
                             anchors.fill: parent
                             anchors.rightMargin: panel.width
                             visible: root.matrixShown
-                            covered: Math.max(settings.overlap(matrix), help.overlap(matrix))
+                            covered: Math.max(settings.overlap(matrix), card.overlap(matrix), help.overlap(matrix))
                             enabled: root.ready && visible
                         }
                         // Beside the panel, so that it hides none of it, and Talk can be reached.
@@ -362,7 +379,24 @@ Window {
                             opener: settingsButton
                             fullscreen: root.fullscreen
                             onFullscreenWanted: on => root.setFullscreen(on)
-                            onOpenChanged: if (open) help.close()
+                            onOpened: {
+                                card.close();
+                                help.close();
+                            }
+                            view: root.matrixShown ? matrix : mixer
+                        }
+                        CardPage {
+                            id: card
+                            objectName: "cardPage"
+                            anchors.right: panel.left
+                            height: parent.height
+                            accent: mixer.accent
+                            usable: root.ready
+                            opener: cardButton
+                            onOpened: {
+                                settings.close();
+                                help.close();
+                            }
                             view: root.matrixShown ? matrix : mixer
                         }
                         ControlPanel {
@@ -412,7 +446,10 @@ Window {
                     accent: mixer.accent
                     opener: helpButton
                     view: root.matrixShown ? matrix : mixer
-                    onOpenChanged: if (open) settings.close()
+                    onOpened: {
+                        settings.close();
+                        card.close();
+                    }
                 }
             }
 
@@ -421,6 +458,7 @@ Window {
                 objectName: "statusBar"
                 Layout.fillWidth: true
                 ready: root.ready
+                onCardRequested: card.toggle()
                 readout: root.matrixShown ? matrix.readout : ""
                 notice: matrix.canDraw ? "" : qsTr("Meters and matrix unavailable: an OpenGL or Vulkan graphics driver is required.")
                 hints: root.matrixShown ? [

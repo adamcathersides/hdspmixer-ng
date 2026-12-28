@@ -1,0 +1,60 @@
+---
+title: Card settings
+description: Set the clock, SPDIF and analog levels of an HDSP card
+---
+
+The **Card** page sets up the card itself. `hdspconf` is no longer needed.
+
+Click **Card** at the top of the window, or the name of the card at the bottom left, or press
+<kbd>K</kbd>.
+
+<div style="max-width: 20rem">
+
+![The card page, with Clock, Sync check and SPDIF](../../../assets/pictures/card.png)
+
+</div>
+
+The page shows the settings that your card has. It does not support HDSPe cards yet.
+
+## Clock
+
+| Setting | Effect |
+|---|---|
+| **Source** | **External** follows a digital input. The others are the card's own clock, at that rate. |
+| **Preferred external source** | The input to follow, if it has a signal. Otherwise the card selects another. |
+
+A new clock interrupts audio, so the page asks first.
+
+**Sync check** shows each digital input: **In sync**, **Lock, not in sync** for a signal with another
+clock, or **No lock** without a signal.
+
+The bottom of the window always shows the sample rate and the clock. It warns if the card is set to an
+external clock and is not in sync with it.
+
+## SPDIF
+
+| Setting | Effect |
+|---|---|
+| **Input** | The connector: **Optical**, **Coaxial** or **Internal**; on some cards also AES |
+| **Output also on ADAT1** | The optical output of ADAT1 carries SPDIF |
+| **Professional**, **Emphasis**, **Non-audio** | What the output tells the receiver about the signal |
+
+## Analog
+
+| Setting | Cards |
+|---|---|
+| **Input level**, **Output level**, **Headphones level** | HDSP 9632 |
+| **XLR breakout cable** | HDSP 9632 |
+| **Analog extension board** | HDSP 9652 and 9632 |
+
+A louder output or headphones level asks first.
+
+## At startup
+
+The card forgets its settings when the computer is off. Those that you change on this page are set again
+when the [mixer service](/hdspmixer-ng/reference/service/) starts. **Do not restore** ends that.
+
+Changes from another program, such as `alsamixer`, are shown but not restored.
+
+These settings are not part of snapshots or undo. Reading them has been tried on an HDSP 9652.
+Changing them has only been tried with a simulated card.

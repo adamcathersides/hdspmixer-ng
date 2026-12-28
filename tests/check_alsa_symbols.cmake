@@ -8,7 +8,7 @@ if(NOT symbols)
     message(FATAL_ERROR "No ALSA functions found, so this check does not work any more.")
 endif()
 # These only handle memory.
-list(FILTER symbols EXCLUDE REGEX "^(snd_ctl_elem_value_[gs]et_[a-z_]+|snd_[a-z_]+_sizeof|snd_strerror)$")
+list(FILTER symbols EXCLUDE REGEX "^(snd_ctl_elem_(value|info)_([gs]et_[a-z_]+|clear)|snd_[a-z_]+_sizeof|snd_strerror)$")
 if(symbols)
     message(FATAL_ERROR "From the real ALSA library, add them to the stand-in: ${symbols}")
 endif()

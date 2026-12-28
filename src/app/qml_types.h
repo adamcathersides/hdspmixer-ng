@@ -42,6 +42,13 @@ struct OscModelForeign {
     QML_UNCREATABLE("Belongs to Mixer.")
 };
 
+struct CardModelForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::CardModel)
+    QML_NAMED_ELEMENT(CardModel)
+    QML_UNCREATABLE("Belongs to Mixer.")
+};
+
 // The singleton Mixer. Set instance before loading any QML, and keep it for as
 // long as the engine lives.
 struct MixerForeign {

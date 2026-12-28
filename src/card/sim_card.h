@@ -27,7 +27,13 @@ public:
     bool writeGain(int src, int dst, int value) override;
     bool readMeters(const Layout &, Meters &) override;
 
+    std::vector<CardControl> controls() override;
+    bool setControl(const QString &name, int value, QString *error) override;
+
     // Test hooks.
+    void putControl(const QString &name, int value, int index = 0); // as another program, or the world outside
+    void refuseControls(bool refuse) { refuseControls_ = refuse; }
+    void addAnalogControls(); // those of a 9632
     int writeCount() const { return writeCount_; } // successful writes
     void resetWriteCount() { writeCount_ = 0; }
     void setSpeed(Speed); // Quad is ignored: the 9652 has none
@@ -44,6 +50,8 @@ private:
     Speed speed_ = Speed::Single;
     bool present_ = true;
     bool failWrites_ = false;
+    bool refuseControls_ = false;
+    std::vector<CardControl> controls_;
     bool outputRms_ = true;
     int writeCount_ = 0;
     QElapsedTimer timer_;
