@@ -90,6 +90,9 @@ push to `main`, with a compiler cache for each target. A new push to a pull requ
 the run before it. If only documentation has changed, nothing is built, and the four checks
 pass at once: `.github/scripts/changes.sh` has the list.
 
+For a pull request, the programs for Fedora are linked without LTO (`HDSPMIXER_QUICK_LINK=1`),
+which saves some minutes. `main` and the releases have it.
+
 ## Release
 
 The version is in `CMakeLists.txt` and nowhere else. To release, raise it there,
