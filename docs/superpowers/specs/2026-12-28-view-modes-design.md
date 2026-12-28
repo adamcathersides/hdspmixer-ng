@@ -78,5 +78,5 @@ ends first. It is not remembered; the window starts in full. **(call)**
 
 ## Order
 
-Each is a pull request of its own: size, zoom and fullscreen; hidden channels; meter bridge;
-mini window.
+Each is a pull request of its own: size, zoom and fullscreen; the card page, which has its
+own design; hidden channels; meter bridge; mini window.
