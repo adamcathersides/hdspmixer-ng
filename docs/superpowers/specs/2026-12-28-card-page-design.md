@@ -67,3 +67,12 @@ Names are those of ALSA's controls, which the driver `snd-hdsp` has.
 
 The simulated card has these controls, with faults: refused values, lost sync, a card that
 goes away. The real card is only read, until Adam agrees to a change with the speakers off.
+
+## Documentation
+
+Part of the same pull request, so that nothing is promised before it is there:
+
+- `README.md` says at the top that the card is set up in this program, and that `hdspconf` is
+  no longer needed for the HDSP cards. It says as clearly that HDSPe cards are not included.
+- The site gets a page on the card's settings, and *Coming from hdspmixer* says which function
+  of `hdspconf` is where. *Clock status* leaves *Known limits*.
