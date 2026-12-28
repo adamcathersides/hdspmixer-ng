@@ -91,13 +91,8 @@ The release is marked as the latest. The names of its files have no version, for
 in `README.md` and on the site, which always give the latest. The release begins with
 `release-notes.md`: bring that up to date first.
 
-The pictures in `docs/images/` come from a simulated card. To take one again, if the
-window has changed:
-
-    build/screenshot --size 1600x960 --link --roles --snapshots --still docs/images/mixer.png
-
-`matrix.png` has `--matrix` in place of `--snapshots`, `midi-settings.png` has
-`--settings --midi none`, and `light.png` has `--look theme=light` in addition.
+The pictures in `README.md` are those of the site. `site/WRITING.md` says how to take them
+again, if the window has changed.
 
 For a new release of Fedora, Ubuntu or Debian, change the image in `build.sh` and
 the table above.
