@@ -6,17 +6,20 @@ hdspmixer-ng is a mixer for RME HDSP and HDSPe sound cards on Linux. It replaces
 - **Remote control:** MIDI controllers, OSC, a browser, and the window on another computer through a socket over SSH.
 - **Themes**, a mini window and a system tray icon. A small service keeps the mix while the window is closed.
 
-## New in 1.1.0
+## New in 1.2.0
 
-The [web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/) now looks and works like the window:
+The [web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/) now does what the window does:
 
-- **Inputs, playback and outputs on one screen.** Each row folds away, and so does the control room panel.
-- **Meters view** with large meters of all channels, and the highest peak above each meter.
-- **Segmented meters**, if you switch them on.
-- **The theme of the window**, also when you change it.
-- **Linked channels** are one stereo strip, muted channels are dimmed, and the Mutes and Solos switches are there.
+- **Strip menu:** rename, hide and link channels, assign groups, set Main, Speaker B, phones and the talkback mic.
+- **Groups, dim and talk level, post-fader meters and per-strip outputs.**
+- **MIDI Learn** for every control, and all MIDI settings.
+- **Settings for the card, OSC and the web interface,** with the same warnings as in the window.
+- **Themes, sizes and all meter options,** for each browser. The theme of the window stays the default.
+- **The keys, the mouse wheel and typed levels** of the window.
 
-Mixes, snapshots, settings and allowed browsers of 1.0.0 are kept. What was new in each older version is in the [list of releases](https://github.com/adamcathersides/hdspmixer-ng/releases).
+**Security:** a browser that you have allowed can now change all settings, and allow other browsers. Under Settings, Web interface, remove those that should not.
+
+Mixes, snapshots, settings and allowed browsers of 1.1.0 are kept. What was new in each older version is in the [list of releases](https://github.com/adamcathersides/hdspmixer-ng/releases).
 
 **To update,** install the new package, run `hdspmixerd --stop`, and open the window again. The window and the service must be the same version, also on another computer. For the AppImage, see [Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/). If you come from 0.1.1 or older, all mute groups are off after the update.
 
