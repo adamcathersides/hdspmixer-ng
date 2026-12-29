@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMetaMethod>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -4287,5 +4288,29 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestEngine)
+// "--part 2/4" runs every fourth function from the second on. They mostly wait, so that
+// ctest can run the parts at the same time.
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    TestEngine test;
+    QStringList arguments = app.arguments();
+    const qsizetype at = arguments.indexOf(QStringLiteral("--part"));
+    if (at < 0)
+        return QTest::qExec(&test, arguments);
+    const QStringList part = arguments.value(at + 1).split(QLatin1Char('/'));
+    const int first = part.value(0).toInt(), parts = part.value(1).toInt();
+    if (first < 1 || first > parts)
+        qFatal("--part wants a number such as 2/4");
+    arguments.remove(at, 2);
+    int count = 0;
+    const QMetaObject *functions = test.metaObject();
+    for (int i = functions->methodOffset(); i < functions->methodCount(); ++i) {
+        const QByteArray name = functions->method(i).name();
+        if (functions->method(i).methodType() == QMetaMethod::Slot && !name.endsWith("_data") && count++ % parts == first - 1)
+            arguments.append(QString::fromLatin1(name));
+    }
+    return QTest::qExec(&test, arguments);
+}
+
 #include "tst_engine.moc"

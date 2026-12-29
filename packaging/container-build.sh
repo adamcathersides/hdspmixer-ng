@@ -3,7 +3,7 @@
 # Runs in a container, as root. See build.sh.
 # Leaves the package in out/package, and what the check needs in out.
 set -euo pipefail
-target=$1 version=$2 quick_link=${4:-}
+target=$1 version=$2 jobs=${4:-3} test_jobs=${5:-3}
 tree=/hdspmixer
 work=/tmp/build
 out=$tree/out
@@ -12,10 +12,7 @@ maintainer='hdspmixer-ng developers <noreply@github.com>'
 useradd -m builder
 mkdir -p "$out/package" "$work"
 
-# No more than 3 at a time: each compiler takes up to 1 GB, and nproc does not know
-# what docker allows.
-jobs=$(nproc)
-((jobs <= 3)) || jobs=3
+((jobs <= $(nproc))) || jobs=$(nproc)
 
 # With a compiler cache from build.sh: out of the tree, which goes into the package's source.
 launcher=()
@@ -30,7 +27,7 @@ as_builder() {
     install -d -m 700 -o builder /tmp/runtime
     runuser -u builder -- env HOME=/home/builder LANG=C.UTF-8 LC_ALL=C.UTF-8 \
         QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR=/tmp/runtime \
-        CMAKE_BUILD_PARALLEL_LEVEL="$jobs" CTEST_PARALLEL_LEVEL="$jobs" RPM_BUILD_NCPUS="$jobs" "${launcher[@]}" "$@"
+        CMAKE_BUILD_PARALLEL_LEVEL="$jobs" CTEST_PARALLEL_LEVEL="$test_jobs" RPM_BUILD_NCPUS="$jobs" "${launcher[@]}" "$@"
 }
 
 if ((${#launcher[@]})); then
@@ -45,7 +42,7 @@ started=$SECONDS
 case $target in
 deb)
     export DEBIAN_FRONTEND=noninteractive
-    source=$work/hdspmixer-ng-$version
+    source=$work/source # without the version, for the compiler cache
     cp -r "$tree" "$source"
     rm -r "$source/out"
     cat >"$source/debian/changelog" <<EOF
@@ -69,10 +66,9 @@ fedora)
     tar -czf "$work/hdspmixer-ng-$version.tar.gz" -C "$tree" --exclude=./out \
         --transform "s,^\.,hdspmixer-ng-$version," .
     chown -R builder "$work"
-    # Only for the linker: the compiler does the same either way, so both can use one cache.
-    link=()
-    [[ -z $quick_link ]] || link=(-D "_pkg_extra_ldflags -fno-lto")
-    as_builder rpmbuild -bb -D "_topdir $work" -D "_sourcedir $work" -D "app_version $version" "${link[@]}" "$spec"
+    # rpmbuild's folder has the version in its name. The compiler cache is to ignore that.
+    as_builder env CCACHE_BASEDIR="$work" CCACHE_NOHASHDIR=1 \
+        rpmbuild -bb -D "_topdir $work" -D "_sourcedir $work" -D "app_version $version" "$spec"
     find "$work/RPMS" -name 'hdspmixer-ng-[0-9]*.rpm' -exec cp {} "$out/package/" \;
     ;;
 arch)
