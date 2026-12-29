@@ -124,6 +124,7 @@ WindowCase {
     function test_fullscreen() {
         main.setFullscreen(true);
         tryCompare(main, "fullscreen", true);
+        wait(300);
         mini();
         tryCompare(main, "fullscreen", false);
         tryCompare(main, "width", Theme.panelWidth + 20);
@@ -133,6 +134,23 @@ WindowCase {
         keyClick(Qt.Key_F11);
         verify(!main.mini);
         tryCompare(main, "fullscreen", true);
+    }
+    function test_maximized() {
+        main.showMaximized();
+        tryCompare(main, "visibility", Window.Maximized);
+        wait(300); // for the desktop, if there is one
+        mini();
+        tryCompare(main, "visibility", Window.Windowed);
+        tryCompare(main, "width", Theme.panelWidth + 20);
+        wait(300);
+        compare(main.width, Theme.panelWidth + 20);
+        main.setMini(false);
+        tryCompare(main, "visibility", Window.Maximized);
+        wait(300);
+        main.showNormal();
+        tryVerify(() => !main.sizeLost && main.width === 1300 && main.height === 800);
+        wait(300);
+        compare(main.width, 1300);
     }
     function test_zoom() {
         Look.zoom = 120;

@@ -60,11 +60,12 @@ Window {
 
     property bool mini: false
     property real miniZoom: 1
-    property size windowedSize: Qt.size(width, height) // what it goes back to
+    property size windowedSize // what it goes back to
+    property bool sizeLost: false // the desktop only knows that of the mini window
     property bool maximizedBeforeMini: false
     property bool panelBeforeMini: true
     readonly property int miniHeight: Math.ceil((panel.fitHeight + statusBar.implicitHeight) * miniZoom)
-    onMiniHeightChanged: if (mini) fitMini()
+    onMiniHeightChanged: if (mini) Qt.callLater(fitMini) // it depends on the window's height for a moment
     function fitMini() {
         if (!mini || visibility !== Window.Windowed)
             return;
@@ -95,9 +96,21 @@ Window {
             width = windowedSize.width;
             height = windowedSize.height;
             mini = false;
+            sizeLost = maximizedBeforeMini;
             if (maximizedBeforeMini)
                 showMaximized();
             view.forceActiveFocus(Qt.OtherFocusReason);
+        }
+    }
+    // No longer maximized, it would be as small as the mini window was.
+    Timer {
+        interval: 100 // until it has the size from the desktop
+        running: root.sizeLost && !root.mini && root.visible && root.visibility === Window.Windowed
+        onTriggered: {
+            root.width = root.windowedSize.width;
+            root.height = root.windowedSize.height;
+            root.sizeLost = false;
+            Qt.callLater(root.rememberSize);
         }
     }
     // For what has no room in the mini window
@@ -140,6 +153,7 @@ Window {
         const last = memory?.size ?? Qt.size(-1, -1);
         width = Math.max(minimumWidth, Math.min(last.width > 0 ? last.width : width, Screen.width, Screen.desktopAvailableWidth));
         height = Math.max(minimumHeight, Math.min(last.height > 0 ? last.height : height, Screen.height, Screen.desktopAvailableHeight));
+        windowedSize = Qt.size(width, height);
         if (memory) {
             for (const row of memory.hiddenRows)
                 mixer.rows[row].expanded = false;
@@ -172,7 +186,7 @@ Window {
         wasReady = true;
     }
     function rememberSize() {
-        if (mini)
+        if (mini || sizeLost && visibility === Window.Windowed)
             return;
         if (visible && visibility === Window.Windowed)
             windowedSize = Qt.size(width, height);
