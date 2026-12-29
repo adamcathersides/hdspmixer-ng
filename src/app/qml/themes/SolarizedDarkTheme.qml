@@ -85,7 +85,6 @@ ThemeValues {
     square: false
     meterWidth: 0
     meterGap: 2
-    peakBoxes: false
     bevel: null
     plate: null
     cap: null

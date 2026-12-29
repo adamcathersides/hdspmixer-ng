@@ -59,7 +59,7 @@ FocusScope {
     readonly property bool narrow: width < fitWidth
     // The least size that shows all of it without scrolling
     readonly property int fitWidth: Theme.labelWidth + 14 + gaps + pairs * (2 * Theme.minStripWidth + 1)
-    readonly property int fitHeight: contentHeight + 6
+    readonly property int fitHeight: contentHeight + 6 + (Look.peakReadout ? peakBoxRoom + 1 : 0)
     readonly property int viewHeight: height - (narrow ? 14 : 6)
     // For the outputs' roles, if any has one
     readonly property int badgeRoom: Mixer.mainPair >= 0 || Mixer.speakerBPair >= 0 || Mixer.phonesPairs.some(pair => pair >= 0) ? Theme.badgeHeight + 4 : 0
@@ -73,7 +73,8 @@ FocusScope {
     readonly property real spare: Math.max(0, viewHeight - contentHeight)
     readonly property int unfolded: inputs.expanded + playbacks.expanded + outputs.expanded
     // Where a fader keeps the 90 px without them
-    readonly property bool peakBoxes: Theme.peakBoxes && spare >= 20 * unfolded
+    readonly property bool peakBoxes: Look.peakReadout && spare >= peakBoxRoom
+    readonly property int peakBoxRoom: 20 * unfolded
     function heightOf(row: MixerRow): int {
         return lowest(row) + (row.expanded ? Math.floor(spare / unfolded) : 0);
     }

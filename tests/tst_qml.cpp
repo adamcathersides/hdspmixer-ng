@@ -9,11 +9,12 @@
 [[maybe_unused]] static const bool offscreen =
     qEnvironmentVariableIsSet("QT_QPA_PLATFORM") || qputenv("QT_QPA_PLATFORM", "offscreen");
 
-// The offscreen platform says this whenever a window changes its smallest size.
+// The offscreen platform says these whenever a window changes its smallest size or is raised.
 static QtMessageHandler testlib = nullptr;
 static void withoutSizeHints(QtMsgType type, const QMessageLogContext &context, const QString &text)
 {
-    if (testlib && !text.startsWith(QLatin1String("This plugin does not support propagateSizeHints")))
+    if (testlib && !text.startsWith(QLatin1String("This plugin does not support propagateSizeHints"))
+        && !text.startsWith(QLatin1String("This plugin does not support raise")))
         testlib(type, context, text);
 }
 

@@ -480,6 +480,8 @@ int main(int argc, char *argv[])
     }
     if (parser.isSet("card"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("cardPage")), "show");
+    // As on most desktops
+    findItem(window.contentItem(), QStringLiteral("settingsPage"))->setProperty("trayFound", true);
     if (parser.isSet("settings"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
     if (parser.isSet("info"))
@@ -597,18 +599,21 @@ int main(int argc, char *argv[])
         return 0;
     }
     const double scale = parser.value("scale").toDouble();
+    // The mini window is a window of its own.
+    QQuickWindow *const mini = parser.isSet("mini") ? window.property("miniWindow").value<QQuickWindow *>() : nullptr;
+    QQuickWindow &shown = mini ? *mini : window;
     for (const QString &file : parser.positionalArguments()) {
         QImage image;
         if (scale > 1) {
-            const auto grab = window.contentItem()->grabToImage((QSizeF(window.size()) * scale).toSize());
+            const auto grab = shown.contentItem()->grabToImage((QSizeF(shown.size()) * scale).toSize());
             QEventLoop loop;
             QObject::connect(grab.data(), &QQuickItemGrabResult::ready, &loop, &QEventLoop::quit);
             loop.exec();
-            image = QImage(window.size() * scale, QImage::Format_RGB32);
-            image.fill(window.color()); // which is not in the content
+            image = QImage(shown.size() * scale, QImage::Format_RGB32);
+            image.fill(shown.color()); // which is not in the content
             QPainter(&image).drawImage(0, 0, grab->image());
         } else {
-            image = window.grabWindow();
+            image = shown.grabWindow();
         }
         if (!image.save(file))
             return 1;

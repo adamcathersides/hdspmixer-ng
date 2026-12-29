@@ -13,7 +13,8 @@ Item {
     required property MixerView mixer
     property bool mixerShown: true // and not the matrix
     property alias scrollY: scroll.y
-    property bool mini: false // it is all of the window
+    property bool mini: false // in the mini window
+    property bool miniOpen: false
     signal miniWanted(bool on)
     readonly property int fitHeight: Math.ceil(header.height + scroll.contentHeight)
     signal recalling // a snapshot, right after this
@@ -65,18 +66,15 @@ Item {
         height: root.expanded ? 34 : root.height
         readonly property int shift: Theme.bevel && !root.expanded ? 2 : 0 // its middle, from that of the bar
         readonly property int face: Theme.bevel && root.expanded ? 28 : height // the height of what is drawn
+        enabled: !root.mini
         focusPolicy: Qt.StrongFocus
         onClicked: {
-            if (root.mini) {
-                root.miniWanted(false);
-                return;
-            }
             guard.cover(pressX, pressY);
             root.toggle();
         }
         Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
         Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
-        onHoveredChanged: hovered ? Tips.show(header, root.mini ? qsTr("Full window (N)") : root.expanded ? qsTr("Hide (C)") : qsTr("Show (C)")) : Tips.hide(header)
+        onHoveredChanged: hovered ? Tips.show(header, root.expanded ? qsTr("Hide (C)") : qsTr("Show (C)")) : Tips.hide(header)
         Accessible.name: title.text
         Accessible.checkable: true
         Accessible.checked: root.expanded
@@ -118,9 +116,9 @@ Item {
         x: header.width - width - (root.mini ? 10 : 28)
         y: Math.round((header.face - height) / 2)
         visible: root.expanded
-        mini: root.mini
+        open: root.mini || root.miniOpen
         accent: root.accent
-        onActivated: root.miniWanted(!root.mini)
+        onActivated: root.miniWanted(!open)
     }
     MonitorLights {
         objectName: "barLights"
@@ -224,7 +222,7 @@ Item {
     MouseArea {
         id: guard
         objectName: "guard"
-        readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / Theme.zoom)
+        readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / (root.Window.window?.zoom ?? Theme.zoom))
         property real fromRight: 0 // the right edge stays where it is
         x: root.width - fromRight - reach
         width: 2 * reach + 1

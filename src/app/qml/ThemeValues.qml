@@ -102,7 +102,6 @@ QtObject {
     required property bool square // no round corners on displays, lights and badges
     required property int meterWidth // or 0: what the strip has room for
     required property int meterGap // between the two of a stereo strip
-    required property bool peakBoxes // the highest peak in digits, above the meter
     // Each of these is null in a theme that has none.
     required property BevelValues bevel // raised edges of buttons and boxes
     required property PlateValues plate // names stand on plates

@@ -218,12 +218,14 @@ Item {
                 objectName: "peakBox"
                 width: root.stereo ? Math.floor((parent.width - 4) / 2) : parent.width
                 index: root.strip.meterIndex
+                offInk: level.offInk
             }
             PeakBox {
                 objectName: "partnerPeakBox"
                 x: parent.width - width
                 width: Math.floor((parent.width - 4) / 2)
                 index: root.partner.meterIndex
+                offInk: level.offInk
                 visible: root.stereo
             }
         }

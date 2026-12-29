@@ -32,6 +32,7 @@ class Look : public QObject {
     Q_PROPERTY(double meterHold READ meterHold WRITE setMeterHold NOTIFY changed)
     Q_PROPERTY(bool meterRmsPlus3 READ meterRmsPlus3 WRITE setMeterRmsPlus3 NOTIFY changed)
     Q_PROPERTY(bool meterSegments READ meterSegments WRITE setMeterSegments NOTIFY changed)
+    Q_PROPERTY(bool peakReadout READ peakReadout WRITE setPeakReadout NOTIFY changed) // the highest peak in dB, above a fader
     Q_PROPERTY(int overSamples READ overSamples WRITE setOverSamples NOTIFY changed) // 1..15
     Q_PROPERTY(QString overHold READ overHold WRITE setOverHold NOTIFY changed) // "click", or "3" seconds
     Q_PROPERTY(bool faderDoubleClick READ faderDoubleClick WRITE setFaderDoubleClick NOTIFY changed) // sets 0 dB
@@ -44,6 +45,7 @@ class Look : public QObject {
     // window; or "zoom", by the number of percent
     Q_PROPERTY(QString sizing READ sizing WRITE setSizing NOTIFY changed)
     Q_PROPERTY(int zoom READ zoom WRITE setZoom NOTIFY changed) // 50..300
+    Q_PROPERTY(bool trayIcon READ trayIcon WRITE setTrayIcon NOTIFY changed) // if the desktop has a tray
     Q_PROPERTY(bool metersAreDefault READ metersAreDefault NOTIFY changed)
 public:
     // Without a file nothing is kept.
@@ -62,6 +64,7 @@ public:
     double meterHold() const { return meters_.hold; }
     bool meterRmsPlus3() const { return meters_.rmsPlus3; }
     bool meterSegments() const { return meters_.segments; }
+    bool peakReadout() const { return meters_.peakReadout; }
     int overSamples() const { return meters_.overSamples; }
     QString overHold() const { return meters_.overHold; }
     bool faderDoubleClick() const { return faderDoubleClick_; }
@@ -71,6 +74,7 @@ public:
     bool playbacksPostFader() const { return playbacksPostFader_; }
     QString sizing() const { return sizing_; }
     int zoom() const { return zoom_; }
+    bool trayIcon() const { return trayIcon_; }
     bool metersAreDefault() const { return meters_ == defaults(theme_); }
 
     // The classic theme has segments as long as the user has not chosen otherwise.
@@ -81,6 +85,7 @@ public:
     void setMeterHold(double);
     void setMeterRmsPlus3(bool);
     void setMeterSegments(bool);
+    void setPeakReadout(bool);
     void setOverSamples(int);
     void setOverHold(const QString &);
     void setFaderDoubleClick(bool);
@@ -90,6 +95,7 @@ public:
     void setPlaybacksPostFader(bool);
     void setSizing(const QString &);
     void setZoom(int);
+    void setTrayIcon(bool);
     Q_INVOKABLE void resetMeters();
 
     MeterStyle meterStyle() const;
@@ -103,7 +109,7 @@ private:
         int range = 60;
         QString fall = QStringLiteral("fast");
         double hold = 1.5;
-        bool rmsPlus3 = false, segments = false;
+        bool rmsPlus3 = false, segments = false, peakReadout = true;
         int overSamples = 1;
         QString overHold = QStringLiteral("click");
         bool segmentsByTheme = false; // they are on because of the theme
@@ -127,6 +133,7 @@ private:
     bool inputsPostFader_ = false, playbacksPostFader_ = false;
     QString sizing_ = QStringLiteral("traditional");
     int zoom_ = 100;
+    bool trayIcon_ = false;
 };
 
 } // namespace hdsp

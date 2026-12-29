@@ -20,10 +20,10 @@ Window {
 
     readonly property int leastWidth: 640
     readonly property int leastHeight: 400
-    readonly property real zoom: mini ? miniZoom : Look.sizing === "scaled" ? fittingZoom : Look.sizing === "zoom" ? Math.min(Look.zoom / 100, width / leastWidth, height / leastHeight) : 1
+    readonly property real zoom: Look.sizing === "scaled" ? fittingZoom : Look.sizing === "zoom" ? Math.min(Look.zoom / 100, width / leastWidth, height / leastHeight) : 1
     // All channels and rows fit into the window.
     readonly property real fittingZoom: {
-        if (!ready || mini)
+        if (!ready)
             return 1;
         const fits = Math.min(width / (mixer.fitWidth + panel.width), height / (header.height + mixer.fitHeight + statusBar.roomiest));
         return Math.max(0.5, Math.min(3, Math.floor(fits * 1000) / 1000));
@@ -56,74 +56,117 @@ Window {
         }
     }
 
-    // --- Mini window: only the control room
+    // --- Mini window: only the control room, beside this one
 
-    property bool mini: false
-    property real miniZoom: 1
-    property size windowedSize // what it goes back to
-    property bool sizeLost: false // the desktop only knows that of the mini window
-    property bool maximizedBeforeMini: false
-    property bool panelBeforeMini: true
-    readonly property int miniHeight: Math.ceil((panel.fitHeight + statusBar.implicitHeight) * miniZoom)
-    onMiniHeightChanged: if (mini) Qt.callLater(fitMini) // it depends on the window's height for a moment
-    function fitMini() {
-        if (!mini || visibility !== Window.Windowed)
-            return;
-        width = Math.ceil((Theme.panelWidth + 20) * miniZoom);
-        height = Math.max(minimumHeight, Math.min(miniHeight, Screen.desktopAvailableHeight));
-    }
+    readonly property bool mini: miniLoader.active
+    readonly property alias miniWindow: miniLoader.item
     function setMini(on: bool) {
         if (on === mini || on && !ready)
             return;
-        endDrags();
         if (on) {
-            for (const page of [settings, card, help])
-                page.close();
-            maximizedBeforeMini = fullscreen ? maximizedBefore : visibility === Window.Maximized;
-            panelBeforeMini = panel.expanded;
-            miniZoom = Look.sizing === "scaled" ? Math.max(1, zoom) : zoom;
-            if (memory && remembering)
-                memory.fullscreen = false;
-            mini = true;
-            panel.expanded = true;
-            if (visibility !== Window.Windowed)
-                showNormal();
-            fitMini();
-            panel.takeFocus();
-        } else {
-            panel.expanded = panelBeforeMini;
-            // The size first, or everything would be tiny for a moment.
-            width = windowedSize.width;
-            height = windowedSize.height;
-            mini = false;
-            sizeLost = maximizedBeforeMini;
-            if (maximizedBeforeMini)
-                showMaximized();
-            view.forceActiveFocus(Qt.OtherFocusReason);
+            miniLoader.active = true;
+            return;
         }
+        if (!shown && !inTray)
+            wake(); // or the program would end
+        miniWindow.close();
     }
-    // No longer maximized, it would be as small as the mini window was.
-    Timer {
-        interval: 100 // until it has the size from the desktop
-        running: root.sizeLost && !root.mini && root.visible && root.visibility === Window.Windowed
-        onTriggered: {
-            root.width = root.windowedSize.width;
-            root.height = root.windowedSize.height;
-            root.sizeLost = false;
-            Qt.callLater(root.rememberSize);
+    Loader {
+        id: miniLoader
+        active: false
+        sourceComponent: MiniWindow {
+            main: root
+            mixerView: mixer
+            onClosing: Qt.callLater(() => miniLoader.active = false)
         }
-    }
-    // For what has no room in the mini window
-    function inFull(act: var) {
-        setMini(false);
-        act();
     }
     Connections {
         target: Mixer.midi
         function onLearnChanged() {
-            if (Mixer.midi.learnState !== "")
-                root.setMini(false); // its line has no room either
+            if (Mixer.midi.learnState !== "" && root.miniWindow?.active)
+                root.wake(); // what to do is only said here
         }
+    }
+
+    // --- System tray
+
+    property Background background: null // likewise
+    property QtObject tray: null // a Tray
+    readonly property bool trayFound: tray?.available ?? false
+    readonly property bool inTray: Look.trayIcon && trayFound
+    onInTrayChanged: if (!inTray && hidden) wake() // nothing else could bring it back
+    Binding { target: root.tray; when: root.tray !== null; property: "shown"; value: root.inTray }
+    Binding { target: root.tray; when: root.tray !== null; property: "title"; value: root.title }
+    Binding {
+        target: root.tray
+        when: root.tray !== null
+        property: "entries"
+        value: [
+            { name: "show", text: root.shown ? qsTr("Hide mixer") : qsTr("Show mixer") },
+            { name: "mini", text: qsTr("Mini window"), enabled: root.ready || root.mini, checked: root.mini },
+            { name: "settings", text: qsTr("Settings"), enabled: root.ready },
+            {},
+            { name: "quit", text: qsTr("Quit") }
+        ]
+    }
+    Connections {
+        target: root.tray
+        function onActivated() { root.toggleShown(); }
+        function onChosen(name: string) {
+            if (name === "show")
+                root.shown ? root.sleep() : root.wake();
+            else if (name === "mini")
+                root.setMini(!root.mini);
+            else if (name === "settings")
+                root.showPage("settings");
+            else if (name === "quit")
+                root.quit();
+        }
+    }
+    Binding { target: root.background; when: root.background !== null; property: "on"; value: root.inTray }
+    Connections {
+        target: root.background
+        function onCalled() { root.wake(); }
+    }
+
+    readonly property bool shown: visible && visibility !== Window.Minimized
+    property bool hidden: false // in the tray
+    property int shownAs: Window.Windowed
+    property bool quitting: false
+    function sleep() {
+        endDrags();
+        hidden = true;
+        visible = false;
+    }
+    function wake() {
+        hidden = false;
+        if (!shown) {
+            if (shownAs === Window.FullScreen)
+                showFullScreen();
+            else if (shownAs === Window.Maximized)
+                showMaximized();
+            else
+                showNormal();
+        }
+        raise();
+        requestActivate();
+    }
+    function toggleShown() { shown && active ? sleep() : wake(); }
+    function showPage(name: string) {
+        const page = name === "card" ? card : name === "help" ? help : settings;
+        wake();
+        if (!page.open)
+            page.show();
+    }
+    function quit() {
+        quitting = true;
+        Qt.quit();
+    }
+    onClosing: close => {
+        if (!inTray || quitting)
+            return;
+        close.accepted = false;
+        sleep();
     }
 
     // Whatever goes on in the other view ends, because that is hidden and disabled.
@@ -134,6 +177,14 @@ Window {
     }
     function showMatrix(show: bool) { showView(show ? "matrix" : "mixer"); }
 
+    function undo() {
+        endDrags();
+        Mixer.undo();
+    }
+    function redo() {
+        endDrags();
+        Mixer.redo();
+    }
     // Before undo, redo and the recall of a snapshot: what is being dragged is an edit
     // of its own, and the hand that is still there must not change what comes after it.
     function endDrags() {
@@ -145,15 +196,14 @@ Window {
     color: Theme.ground
     width: 1600
     height: 960
-    minimumWidth: mini ? Math.ceil(Theme.panelWidth * zoom) : leastWidth
-    minimumHeight: mini ? Math.ceil(200 * zoom) : leastHeight
+    minimumWidth: leastWidth
+    minimumHeight: leastHeight
     visible: false
     Component.onCompleted: {
         // The screen may be another than last time.
         const last = memory?.size ?? Qt.size(-1, -1);
         width = Math.max(minimumWidth, Math.min(last.width > 0 ? last.width : width, Screen.width, Screen.desktopAvailableWidth));
         height = Math.max(minimumHeight, Math.min(last.height > 0 ? last.height : height, Screen.height, Screen.desktopAvailableHeight));
-        windowedSize = Qt.size(width, height);
         if (memory) {
             for (const row of memory.hiddenRows)
                 mixer.rows[row].expanded = false;
@@ -172,6 +222,16 @@ Window {
             visible = true;
     }
 
+    // Without a mixer: what is the matter, more about it, and what to do
+    readonly property string calm: qsTr("The current card settings remain active.")
+    readonly property list<string> messageTexts: Mixer.connected
+            ? [qsTr("No sound card"), Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Searching for a card."), ""]
+        : Mixer.lastError !== "" ? [qsTr("Mixer service unavailable"), Mixer.lastError, ""]
+        : Launcher.starting ? [qsTr("Starting the mixer service"), calm, ""]
+        : Launcher.problem !== "" ? [qsTr("Unable to start the mixer service"), Launcher.problem, qsTr("Retry")]
+        : root.wasReady ? [qsTr("The mixer service has stopped"), calm, qsTr("Restart service")]
+        : [qsTr("Waiting for the mixer service"), calm + " " + qsTr("The mixer is displayed when hdspmixerd is running."), qsTr("Start service")]
+
     // --- For the next time
 
     property bool remembering: false // not before everything is as it was
@@ -186,10 +246,6 @@ Window {
         wasReady = true;
     }
     function rememberSize() {
-        if (mini || sizeLost && visibility === Window.Windowed)
-            return;
-        if (visible && visibility === Window.Windowed)
-            windowedSize = Qt.size(width, height);
         if (!memory || !remembering || !visible)
             return;
         if (visibility === Window.Windowed)
@@ -203,9 +259,9 @@ Window {
     onWidthChanged: Qt.callLater(rememberSize)
     onHeightChanged: Qt.callLater(rememberSize)
     onVisibilityChanged: {
+        if ([Window.Windowed, Window.Maximized, Window.FullScreen].includes(root.visibility))
+            shownAs = root.visibility;
         Qt.callLater(rememberSize);
-        if (mini) // it may only now have a size of its own
-            Qt.callLater(fitMini);
     }
     onMatrixShownChanged: {
         if (matrixShown)
@@ -240,7 +296,7 @@ Window {
     Binding {
         target: Mixer
         property: "metersWanted"
-        value: root.visible && root.visibility !== Window.Minimized && !root.matrixShown && !root.mini
+        value: root.visible && root.visibility !== Window.Minimized && !root.matrixShown
     }
 
     Binding { target: Mixer; property: "perStrip"; value: Look.perStripOutputs }
@@ -251,14 +307,13 @@ Window {
     Binding { target: Mixer.meters; property: "holdPeaks"; value: Look.meterHold < 0 }
 
     // In the matrix, digits are levels.
-    Shortcut { sequence: "1"; enabled: !root.matrixShown && !root.mini; onActivated: mixer.toggleRow(0) }
-    Shortcut { sequence: "2"; enabled: !root.matrixShown && !root.mini; onActivated: mixer.toggleRow(1) }
-    Shortcut { sequence: "3"; enabled: !root.matrixShown && !root.mini; onActivated: mixer.toggleRow(2) }
+    Shortcut { sequence: "1"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(0) }
+    Shortcut { sequence: "2"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(1) }
+    Shortcut { sequence: "3"; enabled: !root.matrixShown; onActivated: mixer.toggleRow(2) }
     Shortcut {
         sequence: "M"
         enabled: root.ready
         onActivated: {
-            root.setMini(false);
             root.showMatrix(false);
             mixer.focusFirst();
         }
@@ -267,17 +322,17 @@ Window {
         sequence: "X"
         enabled: root.ready
         autoRepeat: false
-        onActivated: root.inFull(() => root.showMatrix(!root.matrixShown))
+        onActivated: root.showMatrix(!root.matrixShown)
     }
     Shortcut {
         sequence: "V"
         enabled: root.ready
         autoRepeat: false
-        onActivated: root.inFull(() => root.showView(root.metersShown ? "mixer" : "meters"))
+        onActivated: root.showView(root.metersShown ? "mixer" : "meters")
     }
     Shortcut {
         sequence: "S" // as in the original hdspmixer
-        enabled: root.ready && root.view === mixer && !root.mini
+        enabled: root.ready && root.view === mixer
         autoRepeat: false
         onActivated: Look.perStripOutputs = !Look.perStripOutputs
     }
@@ -285,32 +340,31 @@ Window {
         sequence: "Ctrl+,"
         enabled: root.ready
         autoRepeat: false
-        onActivated: root.inFull(settings.toggle)
+        onActivated: settings.toggle()
     }
     Shortcut {
         sequence: "F1"
         autoRepeat: false
-        onActivated: root.inFull(help.toggle)
+        onActivated: help.toggle()
     }
     Shortcut {
         sequence: "K"
         autoRepeat: false
         enabled: root.ready
-        onActivated: root.inFull(card.toggle)
+        onActivated: card.toggle()
     }
     Shortcut {
         sequence: "Z"
         autoRepeat: false
-        enabled: !root.mini
         onActivated: Look.sizing = Look.sizing === "scaled" ? "traditional" : "scaled"
     }
-    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; enabled: !root.mini; onActivated: root.zoomBy(1) }
-    Shortcut { sequence: "Ctrl+-"; enabled: !root.mini; onActivated: root.zoomBy(-1) }
-    Shortcut { sequence: "Ctrl+0"; enabled: !root.mini; onActivated: Look.sizing = "traditional" }
+    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: root.zoomBy(1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: root.zoomBy(-1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: Look.sizing = "traditional" }
     Shortcut {
         sequence: "F11"
         autoRepeat: false
-        onActivated: root.inFull(() => root.setFullscreen(!root.fullscreen))
+        onActivated: root.setFullscreen(!root.fullscreen)
     }
 
     Shortcut {
@@ -338,7 +392,7 @@ Window {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: Math.max(implicitHeight, statusBar.height) // all of it
-            ready: root.ready && !root.mini
+            ready: root.ready
             accent: mixer.accent
             view: root.view
         }
@@ -379,7 +433,6 @@ Window {
 
                     RowLayout {
                         id: header
-                        visible: !root.mini
                         Layout.fillWidth: true
                         Layout.preferredHeight: 50
                         Layout.leftMargin: 16
@@ -418,14 +471,8 @@ Window {
                             HistoryButtons {
                                 accent: mixer.accent
                                 usable: root.ready
-                                onUndoRequested: {
-                                    root.endDrags();
-                                    Mixer.undo();
-                                }
-                                onRedoRequested: {
-                                    root.endDrags();
-                                    Mixer.redo();
-                                }
+                                onUndoRequested: root.undo()
+                                onRedoRequested: root.redo()
                             }
                         }
                         HeaderBox {
@@ -475,7 +522,7 @@ Window {
                             anchors.fill: parent
                             anchors.rightMargin: panel.width
                             focus: true
-                            visible: root.view === mixer && !root.mini
+                            visible: root.view === mixer
                             covered: Math.max(settings.overlap(mixer), card.overlap(mixer), help.overlap(mixer))
                             enabled: root.ready && visible
                         }
@@ -484,7 +531,7 @@ Window {
                             objectName: "matrix"
                             anchors.fill: parent
                             anchors.rightMargin: panel.width
-                            visible: root.matrixShown && !root.mini
+                            visible: root.matrixShown
                             covered: Math.max(settings.overlap(matrix), card.overlap(matrix), help.overlap(matrix))
                             enabled: root.ready && visible
                         }
@@ -495,7 +542,7 @@ Window {
                             anchors.rightMargin: panel.width
                             mixer: mixer
                             canDraw: root.canDraw
-                            visible: root.metersShown && !root.mini
+                            visible: root.metersShown
                             covered: Math.max(settings.overlap(meters), card.overlap(meters), help.overlap(meters))
                             enabled: root.ready && visible
                         }
@@ -509,6 +556,7 @@ Window {
                             usable: root.ready
                             opener: settingsButton
                             fullscreen: root.fullscreen
+                            trayFound: root.trayFound
                             onFullscreenWanted: on => root.setFullscreen(on)
                             onOpened: {
                                 card.close();
@@ -536,8 +584,8 @@ Window {
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
-                            width: root.mini ? parent.width : implicitWidth
-                            mini: root.mini
+                            width: implicitWidth
+                            miniOpen: root.mini
                             onMiniWanted: on => root.setMini(on)
                             enabled: root.ready
                             accent: mixer.accent
@@ -545,7 +593,7 @@ Window {
                             mixerShown: root.view === mixer
                             onRecalling: root.endDrags()
                             // In a narrow window it is no choice for wide ones.
-                            onExpandedChanged: if (root.memory && root.remembering && !root.mini && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
+                            onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
                         }
                     }
                 }
@@ -554,17 +602,9 @@ Window {
                     objectName: "message"
                     anchors.fill: parent
                     visible: !root.ready
-                    readonly property string calm: qsTr("The current card settings remain active.")
-                    readonly property list<string> texts: Mixer.connected
-                            ? [qsTr("No sound card"), Mixer.warnings.length > 0 ? Mixer.warnings.join("\n") : qsTr("Searching for a card."), ""]
-                        : Mixer.lastError !== "" ? [qsTr("Mixer service unavailable"), Mixer.lastError, ""]
-                        : Launcher.starting ? [qsTr("Starting the mixer service"), calm, ""]
-                        : Launcher.problem !== "" ? [qsTr("Unable to start the mixer service"), Launcher.problem, qsTr("Retry")]
-                        : root.wasReady ? [qsTr("The mixer service has stopped"), calm, qsTr("Restart service")]
-                        : [qsTr("Waiting for the mixer service"), calm + " " + qsTr("The mixer is displayed when hdspmixerd is running."), qsTr("Start service")]
-                    title: texts[0]
-                    reason: texts[1]
-                    action: Launcher.canStart ? texts[2] : ""
+                    title: root.messageTexts[0]
+                    reason: root.messageTexts[1]
+                    action: Launcher.canStart ? root.messageTexts[2] : ""
                     onActed: Launcher.start()
                 }
                 // In the place of the settings, but also there without a mixer.
@@ -591,11 +631,10 @@ Window {
                 objectName: "statusBar"
                 Layout.fillWidth: true
                 ready: root.ready
-                compact: root.mini
-                onCardRequested: root.inFull(card.toggle)
-                readout: root.matrixShown && !root.mini ? matrix.readout : ""
+                onCardRequested: card.toggle()
+                readout: root.matrixShown ? matrix.readout : ""
                 notice: matrix.canDraw ? "" : qsTr("Meters and matrix unavailable: an OpenGL or Vulkan graphics driver is required.")
-                hints: root.mini ? [] : root.matrixShown ? [
+                hints: root.matrixShown ? [
                     qsTr("Click a cell to toggle 0 dB / off"),
                     qsTr("Drag, scroll or type to set the level"),
                     qsTr("Shift: fine adjustment"),

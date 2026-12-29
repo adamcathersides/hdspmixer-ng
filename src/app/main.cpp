@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // hdspmixer-ng: the mixer window. The mixer itself runs in hdspmixerd, which this
 // starts if it does not run yet.
+#include "app/background.h"
 #include "app/login_start.h"
 #include "app/look.h"
 #include "app/qml_types.h"
 #include "app/service_launcher.h"
+#include "app/tray.h"
 #include "app/window_memory.h"
 #include "client/mixer_client.h"
 
@@ -20,6 +22,7 @@ using namespace hdsp;
 
 int main(int argc, char *argv[])
 {
+    const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN"); // before Qt uses it up
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("hdspmixer-ng"));
     QGuiApplication::setApplicationVersion(QStringLiteral(HDSPMIXER_VERSION));
@@ -51,7 +54,14 @@ int main(int argc, char *argv[])
     if (!socket.isEmpty())
         socket = QFileInfo(socket).absoluteFilePath(); // the service has another directory
 
-    MixerClient client(socket.isEmpty() ? places.socket : socket);
+    if (socket.isEmpty())
+        socket = places.socket;
+    // One in the system tray comes back instead of a second.
+    const QString windowSocket = socket + QLatin1String(".window");
+    if (Background::call(windowSocket, token))
+        return 0;
+
+    MixerClient client(socket);
     const QString appDir = QCoreApplication::applicationDirPath();
     const AppImage appImage =
         ownAppImage(appDir, qEnvironmentVariable("APPDIR"), qEnvironmentVariable("APPIMAGE"));
@@ -67,9 +77,13 @@ int main(int argc, char *argv[])
     MixerForeign::instance = &client;
     LauncherForeign::instance = &launcher;
     launcher.start();
+    Background background(windowSocket);
+    Tray tray(QDBusConnection::sessionBus());
 
     QQmlApplicationEngine engine; // after what it uses, so that it goes first
-    engine.setInitialProperties({ { QStringLiteral("memory"), QVariant::fromValue(&memory) } });
+    engine.setInitialProperties({ { QStringLiteral("memory"), QVariant::fromValue(&memory) },
+                                  { QStringLiteral("background"), QVariant::fromValue(&background) },
+                                  { QStringLiteral("tray"), QVariant::fromValue(&tray) } });
     engine.loadFromModule("Hdspmixer", "Main");
     return engine.rootObjects().isEmpty() ? 1 : app.exec();
 }

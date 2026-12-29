@@ -104,7 +104,6 @@ QtObject {
     readonly property bool square: now.square
     readonly property int meterWidth: now.meterWidth
     readonly property int meterGap: now.meterGap
-    readonly property bool peakBoxes: now.peakBoxes
     readonly property BevelValues bevel: now.bevel
     readonly property PlateValues plate: now.plate
     readonly property CapValues cap: now.cap

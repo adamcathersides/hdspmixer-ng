@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(hdspmixer-ng VERSION 0.5.0 LANGUAGES CXX)
+project(hdspmixer-ng VERSION 0.6.0 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, Debug or RelWithDebInfo" FORCE)
@@ -12,7 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 add_compile_options(-Wall -Wextra)
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Network Gui Qml Quick QuickControls2 Test QuickTest)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core DBus Network Gui Qml Quick QuickControls2 Test QuickTest)
 find_package(ALSA REQUIRED)
 include(GNUInstallDirs)
 
@@ -128,7 +128,7 @@ set(ui_singletons CardTexts ShownGroup Theme Tips)
 set(ui_components
     GroupEntry GroupGrid GroupMark HistoryButtons MenuEntry PopupMenu SnapshotList SnapshotMenu SnapshotRow
     ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
-    LevelSlider LinkRings Main MainLevel MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView MeterChannel MeterPoint MeterView MiniButton
+    LevelSlider LinkRings Main MainLevel MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView MeterChannel MeterPoint MeterView MiniButton MiniWindow
     MixerRow MixerView MonitorLights MonitorSection NameField OutputButton OutputMenu PairStrip PanControl PanelLevel PanelSection
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewButtons ViewSwitch
@@ -175,6 +175,7 @@ qt_add_qml_module(ui
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hdspmixer
     IMPORTS QtQuick QtQuick.Templates
     SOURCES
+        src/app/background.cpp src/app/background.h
         src/app/held_key.cpp src/app/held_key.h
         src/app/levels.cpp src/app/levels.h
         src/app/login_start.cpp src/app/login_start.h
@@ -187,13 +188,14 @@ qt_add_qml_module(ui
         src/app/service_launcher.cpp src/app/service_launcher.h
         src/app/theme_colors.h
         src/app/strip_data.cpp src/app/strip_data.h
+        src/app/tray.cpp src/app/tray.h src/app/tray_bus.h
         src/app/window_memory.cpp src/app/window_memory.h
     QML_FILES ${ui_qml}
     RESOURCES ${ui_fonts}
 )
 # The generated code includes the headers without a folder.
 target_include_directories(ui PRIVATE src/app src/client)
-target_link_libraries(ui PUBLIC core client Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(ui PUBLIC core client Qt6::DBus Qt6::Quick Qt6::QuickControls2)
 
 add_executable(hdspmixer-ng src/app/main.cpp)
 target_link_libraries(hdspmixer-ng PRIVATE ui uiplugin)
@@ -270,6 +272,7 @@ hdsp_add_test(tst_client client service)
 hdsp_add_test(tst_app ui service)
 target_compile_definitions(tst_app PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 hdsp_add_test(tst_login_start ui)
+hdsp_add_test(tst_tray ui)
 hdsp_add_test(tst_matrix_item ui service)
 target_sources(tst_matrix_item PRIVATE tests/ui_rig.h tests/madi_card.h)
 hdsp_add_test(tst_app_launch ui uiplugin service)
@@ -287,7 +290,7 @@ foreach(file IN LISTS qml_tests)
     add_test(NAME ${name} COMMAND tst_qml -input ${file})
     list(APPEND ui_tests ${name})
 endforeach()
-list(APPEND ui_tests tst_app tst_login_start tst_app_launch tst_matrix_item)
+list(APPEND ui_tests tst_app tst_login_start tst_tray tst_app_launch tst_matrix_item)
 # None of them may open windows on somebody's desktop.
 set_tests_properties(${ui_tests} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
