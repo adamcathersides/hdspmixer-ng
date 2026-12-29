@@ -599,6 +599,9 @@ Item {
             Mixer.setCell(1, 0, 0, 0.5);
             const fader = findChild(mixer().rows[1].list.itemAtIndex(0), "fader");
             const cells = matrix().cells;
+            const scrolls = [cells.scroll, Array.from(mixer().resources).find(it => it.wheeling !== undefined)];
+            const usual = cells.scroll.pause.interval;
+            scrolls.forEach(it => it.pause.interval = 60000); // longer than this takes on any computer
             for (let i = 0; i < 2; ++i) {
                 keyClick("x");
                 const level = Mixer.cell(1, 0, 0);
@@ -611,7 +614,8 @@ Item {
                 }
                 compare(Mixer.cell(1, 0, 0), level);
             }
-            wait(400);
+            scrolls.forEach(it => it.pause.interval = usual);
+            tryVerify(() => !scrolls.some(it => it.wheeling));
             mouseWheel(fader, 10, 50, 0, 120);
             verify(Mixer.cell(1, 0, 0) > 0.5);
         }
