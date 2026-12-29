@@ -26,6 +26,7 @@ class MidiClients;
 class MidiMappings;
 class CardSettings;
 class OscService;
+class WebService;
 
 // The right to be the only service on a socket path, for as long as this
 // exists. Take it before touching the card.
@@ -54,8 +55,9 @@ public:
     // outlive the server.
     void setMidi(MidiMappings &);
 
-    // Once. Works without an engine. It must outlive the server.
+    // Once each. They work without an engine, and must outlive the server.
     void setOsc(OscService &);
+    void setWeb(WebService &);
     // Before the engine, whose state has them.
     void setCardSettings(CardSettings &);
 
@@ -104,6 +106,7 @@ private:
     CardBackend *card_ = nullptr;
     std::unique_ptr<MidiClients> midi_;
     OscService *osc_ = nullptr;
+    WebService *web_ = nullptr;
     CardSettings *cardSettings_ = nullptr;
     QString noCardReason_;
     QLocalServer server_;

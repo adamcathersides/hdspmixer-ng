@@ -7,11 +7,13 @@ namespace hdsp {
 
 Service::Service(CardOpener opener, const QString &configDir,
                  std::function<bool()> otherMixerRunning, int retryMs,
-                 std::unique_ptr<MidiPorts> ports)
+                 std::unique_ptr<MidiPorts> ports, NetworkChoices choices, WebTimes webTimes)
     : opener_(std::move(opener)), otherMixerRunning_(std::move(otherMixerRunning)),
-      store_(configDir), ports_(std::move(ports)), osc_(configDir)
+      store_(configDir), ports_(std::move(ports)), osc_(configDir, choices),
+      web_(configDir, choices, webTimes)
 {
     server_.setOsc(osc_);
+    server_.setWeb(web_);
     retryTimer_.setSingleShot(true);
     retryTimer_.setInterval(retryMs);
     connect(&retryTimer_, &QTimer::timeout, this, &Service::openCard);
@@ -19,7 +21,10 @@ Service::Service(CardOpener opener, const QString &configDir,
 
 bool Service::listen(const QString &path, QString *error)
 {
-    return server_.listen(path, error);
+    if (!server_.listen(path, error))
+        return false;
+    web_.start(path);
+    return true;
 }
 
 void Service::start()

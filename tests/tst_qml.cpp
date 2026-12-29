@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Runs tests/qml/tst_*.qml. There, Rig is the UiRig.
+#include "own_address.h"
 #include "ui_rig.h"
 
 #include <QQmlEngine>
@@ -32,7 +33,7 @@ public:
 class Setup : public QObject {
     Q_OBJECT
 public slots:
-    void applicationAvailable() { rig_ = std::make_unique<hdsp::UiRig>(); }
+    void applicationAvailable() { rig_ = std::make_unique<hdsp::UiRig>(hdsp::ownAddress()); }
     void qmlEngineAvailable(QQmlEngine *)
     {
         qmlRegisterSingletonInstance("Rig", 1, 0, "Rig", rig_.get());

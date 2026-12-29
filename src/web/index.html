@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#202327">
+<title>hdspmixer-ng</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="mixer.css">
+<script src="mixer.js" defer></script>
+</head>
+<body>
+<noscript>The mixer needs JavaScript.</noscript>
+<div id="mixer" hidden>
+  <header>
+    <div id="mixes" role="radiogroup" aria-label="Mix"></div>
+    <select id="mix" aria-label="Mix"></select>
+    <div id="monitor">
+      <button data-switch="/master/dim">Dim</button>
+      <button data-switch="/master/mono">Mono</button>
+      <button data-switch="/master/speakerB" id="speakerB">Speaker B</button>
+    </div>
+    <button id="talk">Talk</button>
+  </header>
+  <nav role="tablist">
+    <button role="tab" data-tab="input">Inputs</button>
+    <button role="tab" data-tab="playback">Playback</button>
+    <button role="tab" data-tab="output">Outputs</button>
+    <button role="tab" data-tab="matrix">Matrix</button>
+  </nav>
+  <p id="warnings" role="status" hidden></p>
+  <main>
+    <div id="strips"></div>
+    <div id="matrix" hidden><table></table></div>
+  </main>
+  <footer>
+    <button id="showSnapshots">Snapshots</button>
+    <button id="undo">Undo</button>
+    <button id="redo">Redo</button>
+  </footer>
+</div>
+<dialog id="snapshots" aria-label="Snapshots">
+  <ol></ol>
+  <button class="close">Close</button>
+</dialog>
+<dialog id="level">
+  <h2></h2>
+  <output></output>
+  <div class="fader across"></div>
+  <p>
+    <button data-step="-1">−1 dB</button>
+    <button data-step="1">+1 dB</button>
+    <button data-step="off">Off</button>
+    <button class="close">Close</button>
+  </p>
+</dialog>
+<section id="message" role="status">
+  <h1>Connecting…</h1>
+  <strong></strong>
+  <p></p>
+</section>
+</body>
+</html>

@@ -139,6 +139,13 @@ MixerClient::MixerClient(const QString &socketPath, QObject *parent)
         if (std::holds_alternative<SetOsc>(request))
             oscNumber_ = n;
     });
+    connect(&web_, &WebModel::wanted, this, [this](const Request &request) {
+        if (!connected_)
+            return;
+        const qint64 n = enqueue(request);
+        if (std::holds_alternative<SetWeb>(request))
+            webNumber_ = n;
+    });
     connect(&cardModel_, &CardModel::wanted, this, [this](const Request &request) {
         if (connected_)
             enqueue(request);
@@ -186,7 +193,7 @@ void MixerClient::onDisconnected()
     reader_ = {};
     sendTimer_.stop();
     pending_.clear(); // must not be sent to the next service
-    lastNumber_ = oscNumber_ = 0;
+    lastNumber_ = oscNumber_ = webNumber_ = 0;
     edits_.clear();
     moved_.clear();
     interruptEdits();
@@ -239,7 +246,8 @@ bool MixerClient::handle(const Frame &frame)
         [&](const auto &message) {
             using T = std::decay_t<decltype(message)>;
             if constexpr (std::is_same_v<T, State> || std::is_same_v<T, Changed>
-                          || std::is_same_v<T, ChannelName> || std::is_same_v<T, OscEvent>)
+                          || std::is_same_v<T, ChannelName> || std::is_same_v<T, OscEvent>
+                          || std::is_same_v<T, WebEvent>)
                 apply(message, ack);
             else if constexpr (std::is_same_v<T, SnapshotsEvent>)
                 snapshots_.set(message);
@@ -348,6 +356,7 @@ void MixerClient::apply(const State &state, qint64 ack)
     midi_.set(state.midi);
     midi_.positionsChanged();
     apply(state.osc, ack);
+    apply(state.web, ack);
     cardModel_.set(state.cardSettings);
     apply(state.history);
     emit cellsChanged();
@@ -371,6 +380,12 @@ void MixerClient::apply(const OscEvent &osc, qint64 ack)
 {
     if (ack >= oscNumber_)
         osc_.set(osc);
+}
+
+void MixerClient::apply(const WebEvent &web, qint64 ack)
+{
+    if (ack >= webNumber_)
+        web_.set(web);
 }
 
 void MixerClient::apply(const Changed &changed, qint64 ack)

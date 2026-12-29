@@ -1,0 +1,146 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+   The window's dark theme, with larger controls for fingers. */
+@font-face { font-family: Barlow; src: url(font.ttf); }
+
+:root {
+  color-scheme: dark;
+  --ground: #202327; --well: #15171a; --strip: #2a2e33; --raised: #31363c; --hovered: #3a4047;
+  --line: #3b4148; --ink: #eceae4; --dim: #a3aab2; --dark: #15171a;
+  --mute: #ef5b45; --solo: #f5c84c; --hue: #7ab8ff;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+#strips, #matrix, dialog { scrollbar-width: thin; scrollbar-color: var(--hovered) transparent; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--ground); color: var(--ink);
+  font: 15px/1.25 Barlow, sans-serif; font-variant-numeric: tabular-nums;
+  overflow: hidden; -webkit-text-size-adjust: none; text-size-adjust: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button, select {
+  min-height: 40px; padding: 0 14px; border: 0; border-radius: 6px;
+  background: var(--raised); color: var(--dim); font: inherit; touch-action: manipulation;
+}
+@media (hover: hover) { button:hover:enabled { background: var(--hovered); } }
+button:disabled { opacity: .45; }
+button[aria-pressed=true], button[aria-checked=true] { background: var(--hue); color: var(--dark); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+#mixer {
+  height: 100%; display: flex; flex-direction: column; gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+           max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+header, #monitor, #mixes, nav, footer { display: flex; gap: 6px; }
+#mixes { flex: 1; overflow-x: auto; scrollbar-width: none; }
+#mixes button { flex: none; }
+#mix { display: none; flex: 1; min-width: 0; color: var(--ink); border-left: 4px solid var(--hue); }
+#monitor button[aria-pressed=true] { background: var(--solo); }
+#talk { min-width: 96px; color: var(--ink); touch-action: none; }
+#talk[aria-pressed=true] { background: var(--mute); color: var(--dark); }
+nav { border-bottom: 1px solid var(--line); }
+nav button { background: none; border-radius: 0; }
+nav button[aria-selected=true] { color: var(--ink); box-shadow: inset 0 -3px var(--hue); }
+#warnings { margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--well); color: var(--solo); }
+main { flex: 1; min-height: 0; }
+
+/* Strips */
+#strips { height: 100%; display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; }
+.strip {
+  flex: 0 0 76px; display: flex; flex-direction: column; gap: 8px; padding: 6px;
+  border-radius: 6px; background: var(--strip);
+}
+.strip h2 { margin: 0; height: 2.5em; overflow: hidden; font: inherit; text-align: center; overflow-wrap: anywhere; }
+.strip:nth-child(2n) { margin-right: 6px; }
+.travel { flex: 1; min-height: 90px; display: flex; gap: 6px; }
+.level { min-height: 28px; padding: 0; background: var(--well); color: var(--ink); }
+.switches { display: flex; gap: 4px; }
+.switches button { flex: 1; padding: 0; }
+.switches [data-kind=mute][aria-pressed=true] { background: var(--mute); }
+.switches [data-kind=solo][aria-pressed=true] { background: var(--solo); }
+
+/* --at is the position, from 0 to 1. */
+.fader { position: relative; flex: 1; touch-action: pan-x; cursor: grab; border-radius: 3px; }
+.fader > * { position: absolute; pointer-events: none; }
+.groove { left: calc(50% - 2px); width: 4px; top: 11px; bottom: 11px; border-radius: 2px;
+  background: linear-gradient(0deg, var(--hue) calc(var(--at) * 100%), var(--well) 0); }
+.ticks { left: 0; right: 0; top: 11px; bottom: 11px; }
+.ticks i { position: absolute; left: 0; right: 0; height: 1px; bottom: calc(var(--at) * 100%); background: #ffffff22; }
+.cap { left: 0; right: 0; height: 22px; bottom: calc(var(--at) * (100% - 22px)); border-radius: 3px;
+  border: 1px solid #15171a80;
+  background: linear-gradient(var(--hue), var(--hue)) 50% / calc(100% - 8px) 2px no-repeat,
+              linear-gradient(#59616a, #454c54 45%, #3a4047 55%, #4b525a); }
+.fader.across { height: 48px; touch-action: none; }
+.across .groove { top: calc(50% - 2px); bottom: auto; height: 4px; left: 16px; right: 16px; width: auto;
+  background: linear-gradient(90deg, var(--hue) calc(var(--at) * 100%), var(--well) 0); }
+.across .ticks { inset: 0 16px; }
+.across .ticks i { top: 0; bottom: 0; width: 1px; height: auto; right: auto; left: calc(var(--at) * 100%); }
+.across .cap { top: 6px; bottom: 6px; height: auto; width: 32px; right: auto; left: calc(var(--at) * (100% - 32px));
+  background: linear-gradient(var(--hue), var(--hue)) 50% / 2px calc(100% - 8px) no-repeat,
+              linear-gradient(90deg, #59616a, #454c54 45%, #3a4047 55%, #4b525a); }
+
+.pan { position: relative; height: 28px; border-radius: 3px; background: var(--well); touch-action: none; cursor: grab; }
+.pan i { position: absolute; top: 3px; bottom: 3px; width: 6px; left: calc(3px + var(--at) * (100% - 12px));
+  border-radius: 2px; background: var(--hue); pointer-events: none; }
+.pan::before { content: ""; position: absolute; left: 50%; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
+
+.meter { position: relative; width: 10px; overflow: hidden; border-radius: 2px;
+  background: linear-gradient(0deg, #2fa572, #4cc38a 70%, #e6c34a 85%, #ef5b45); }
+.meter b { position: absolute; inset: -1px 0; background: #22262a; transform-origin: top; }
+.meter i { position: absolute; left: 0; right: 0; top: 0; height: 100%; border-bottom: 2px solid var(--ink); }
+.meter.over::after { content: ""; position: absolute; inset: 0 0 auto; height: 8px; background: var(--mute); }
+
+/* Matrix */
+#matrix { height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--well); border-radius: 6px; }
+table { border-collapse: separate; border-spacing: 2px; }
+th { font-weight: normal; background: var(--strip); padding: 4px 8px; }
+thead th { position: sticky; top: 0; z-index: 1; min-width: 56px; max-width: 72px; height: 44px;
+  border-bottom: 3px solid var(--hue); overflow-wrap: anywhere; }
+tbody th { position: sticky; left: 0; text-align: left; min-width: 96px; max-width: 120px; overflow-wrap: anywhere; }
+thead td { position: sticky; top: 0; left: 0; z-index: 2; background: var(--well); }
+#matrix .part th { color: var(--dim); background: none; }
+#matrix td { padding: 0; }
+#matrix td button { display: block; width: 100%; min-height: 38px; padding: 0; border-radius: 3px; color: var(--ink);
+  background: color-mix(in srgb, var(--hue) calc(var(--at) * 75%), var(--raised)); touch-action: pan-x pan-y; }
+
+/* Over the mixer */
+dialog { width: min(420px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 14px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: inherit; }
+dialog::backdrop { background: #000a; }
+dialog h2 { margin: 0; font: inherit; }
+dialog output { display: block; margin: 6px 0; font-size: 24px; }
+dialog p { display: flex; gap: 6px; margin: 12px 0 0; }
+dialog p button { flex: 1; padding: 0; }
+dialog .close { color: var(--ink); }
+dialog ol + .close { width: 100%; }
+ol { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+li { display: flex; gap: 4px; }
+li button { padding: 0 9px; }
+li button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; color: var(--ink); }
+li button[aria-pressed=true]:first-child { color: var(--dark); }
+#message { position: fixed; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center;
+  padding: 24px; background: #202327e6; text-align: center; }
+#message h1 { margin: 0; font-size: 22px; font-weight: normal; }
+#message strong { font-size: 64px; letter-spacing: .1em; font-weight: normal; }
+#message p { max-width: 34em; margin: 8px 0; color: var(--dim); }
+
+@media (max-width: 700px) {
+  #mixes { display: none; }
+  #mix { display: block; }
+  header { flex-wrap: wrap; }
+  #talk { order: 1; }
+  #monitor { order: 2; flex: 1 0 100%; }
+  #monitor button, nav button, footer button { flex: 1; padding: 0; }
+}
+/* A phone on its side */
+@media (max-height: 480px) {
+  #mixer { gap: 4px; }
+  header { flex-wrap: nowrap; }
+  #monitor { order: 0; flex: none; }
+  #monitor button { padding: 0 10px; }
+  button, select { min-height: 34px; }
+  .strip { gap: 4px; padding: 4px; }
+  .strip h2 { height: 1.25em; white-space: nowrap; }
+}

@@ -62,7 +62,7 @@ Item {
             verify(child("oscOn").activeFocus);
             verify(child("oscState").text.includes("127.0.0.1"));
             verify(child("oscState").text.includes(Mixer.osc.port));
-            verify(child("oscSilence").visible && child("oscNobody").visible);
+            verify(child("oscHint").visible && child("oscNobody").visible);
             press("oscOn");
             tryVerify(() => !Rig.oscIsOn());
             verify(!child("oscState").visible);
@@ -86,7 +86,7 @@ Item {
             turnOn();
             Rig.sayOsc("127.0.0.9");
             tryVerify(() => child("oscAllow 127.0.0.9") !== null);
-            verify(!child("oscSilence").visible && !child("oscNobody").visible);
+            verify(!child("oscHint").visible && !child("oscNobody").visible);
             press("oscAllow 127.0.0.9");
             tryVerify(() => child("oscFeedback 127.0.0.9") !== null);
             compare(Mixer.osc.strangers.length, 0);

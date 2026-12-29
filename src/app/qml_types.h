@@ -35,6 +35,20 @@ struct MidiModelForeign {
     QML_ANONYMOUS
 };
 
+struct NetworkModelForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::NetworkModel)
+    QML_NAMED_ELEMENT(NetworkModel)
+    QML_UNCREATABLE("Belongs to Mixer.")
+};
+
+struct WebModelForeign {
+    Q_GADGET
+    QML_FOREIGN(hdsp::WebModel)
+    QML_NAMED_ELEMENT(WebModel)
+    QML_UNCREATABLE("Belongs to Mixer.")
+};
+
 struct OscModelForeign {
     Q_GADGET
     QML_FOREIGN(hdsp::OscModel)

@@ -22,6 +22,7 @@ BuildRequires:  pkgconfig(alsa)
 BuildRequires:  cmake(Qt6Quick) >= 6.6
 BuildRequires:  cmake(Qt6QuickControls2) >= 6.6
 BuildRequires:  cmake(Qt6QuickTest) >= 6.6
+BuildRequires:  cmake(Qt6WebSockets) >= 6.6
 Requires:       hicolor-icon-theme
 # The QML modules are loaded by name, so rpmbuild does not see them. All that are
 # used are in this package.

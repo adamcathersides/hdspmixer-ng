@@ -12,7 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 add_compile_options(-Wall -Wextra)
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core DBus Network Gui Qml Quick QuickControls2 Test QuickTest)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core DBus Network WebSockets Gui Qml Quick QuickControls2 Test QuickTest)
 find_package(ALSA REQUIRED)
 include(GNUInstallDirs)
 
@@ -79,6 +79,7 @@ target_link_libraries(midi_alsa PUBLIC midi PRIVATE ALSA::ALSA)
 add_library(ipc STATIC
     src/ipc/frame.cpp
     src/ipc/messages.cpp
+    src/ipc/network_settings.cpp
     src/ipc/osc_settings.cpp
 )
 target_link_libraries(ipc PUBLIC core midi Qt6::Core Qt6::Network)
@@ -91,6 +92,7 @@ add_library(service STATIC
     src/service/engine.cpp
     src/service/json_file.cpp
     src/service/log_file.cpp
+    src/service/network_socket.cpp
     src/service/osc_peer.cpp
     src/service/osc_remote.cpp
     src/service/osc_service.cpp
@@ -105,8 +107,15 @@ add_library(service STATIC
     src/service/snapshots.cpp
     src/service/stop.cpp
     src/service/store.cpp
+    src/service/web_server.cpp
+    src/service/web_service.cpp
 )
-target_link_libraries(service PUBLIC core card midi osc ipc Qt6::Core Qt6::Network)
+# What browsers get. The names are those in web_server.cpp.
+qt_add_resources(service web PREFIX /web FILES
+    src/web/index.html src/web/mixer.css src/web/mixer.js
+    data/hdspmixerng.svg src/app/fonts/BarlowSemiCondensed-Medium.ttf
+)
+target_link_libraries(service PUBLIC core card midi osc ipc Qt6::Core Qt6::Network Qt6::WebSockets)
 
 # What the user interface binds to. Needs no display.
 add_library(client STATIC
@@ -114,10 +123,12 @@ add_library(client STATIC
     src/client/control_names.cpp
     src/client/meter_store.cpp
     src/client/midi_model.cpp
+    src/client/network_model.cpp
     src/client/osc_model.cpp
     src/client/mixer_client.cpp
     src/client/snapshot_model.cpp
     src/client/strip_model.cpp
+    src/client/web_model.cpp
 )
 target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)
 
@@ -134,7 +145,8 @@ set(ui_components
     ToggleButton ViewButtons ViewSwitch
     CardPage ChoiceGrid ClickGuard
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
-    LoginQuestion LoginSetting NoticeAction NoticeBar OscSetting SettingSwitch
+    LoginQuestion LoginSetting NoticeAction NoticeBar NetworkSetting OscSetting WebSetting SettingSwitch
+    Heading Note PortField
     LearnArea LearnBar LearnEntries LearnMenu
     ChoiceRow MidiSettings
     Bevel Box ButtonGround HeaderBox Light PeakBox RibbedCap Ridge SectionTitle TickBox
@@ -255,6 +267,7 @@ foreach(part RANGE 1 4)
 endforeach()
 hdsp_add_test(tst_osc_remote service)
 hdsp_add_test(tst_osc_service service)
+hdsp_add_test(tst_web_service service)
 hdsp_add_test(tst_card_settings service)
 hdsp_add_test(tst_osc_socket service)
 hdsp_add_test(tst_control_key service)

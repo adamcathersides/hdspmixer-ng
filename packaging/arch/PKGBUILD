@@ -10,7 +10,8 @@ pkgdesc='Mixer for RME HDSP sound cards'
 arch=('x86_64')
 license=('GPL-2.0-or-later' 'OFL-1.1')
 # The QML modules are in qt6-declarative.
-depends=('alsa-lib' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'qt6-base' 'qt6-declarative')
+depends=('alsa-lib' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'qt6-base' 'qt6-declarative'
+         'qt6-websockets')
 makedepends=('cmake' 'ninja')
 optdepends=('qt6-svg: the icon of the window'
             'qt6-wayland: windows on Wayland')

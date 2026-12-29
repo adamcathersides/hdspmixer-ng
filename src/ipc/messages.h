@@ -27,7 +27,7 @@
 
 namespace hdsp {
 
-inline constexpr int kProtocolVersion = 6;
+inline constexpr int kProtocolVersion = 7;
 // Up to here every integer is exact in JSON.
 inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 
@@ -164,6 +164,19 @@ struct SetOsc {
 };
 // Answered with an OscEvent, whose choices are those of this moment: {"t":"getOsc"}
 struct GetOsc { };
+// The same for browsers, answered with a WebEvent:
+// {"t":"setWeb","on":true,"interface":"eth0","network":"192.0.2.0/24","port":8480}
+struct SetWeb {
+    WebSettings settings;
+};
+struct GetWeb { };
+// One that waits may come in, or one that was allowed no longer: {"t":"webAllow","id":3}
+struct WebAllow {
+    int id;
+};
+struct WebRemove {
+    int id;
+};
 // One of the card's own settings, by ALSA's name; see CardControl for the value. An Error if
 // the card refuses it: {"t":"setCard","name":"Sample Clock Source","value":3}
 struct SetCardControl {
@@ -176,7 +189,7 @@ struct ForgetCardSettings { };
 using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, Hold, ChannelName,
                              SubscribeMeters, SetRole, SetTalkInput, SetGroupMember,
                              SnapshotAction, Undo, Redo, MidiLearn, MidiCancel, MidiEdit,
-                             MidiRemove, MidiFeedbackSwitch, SetOsc, GetOsc,
+                             MidiRemove, MidiFeedbackSwitch, SetOsc, GetOsc, SetWeb, GetWeb, WebAllow, WebRemove,
                              SetCardControl, ForgetCardSettings>;
 
 // A client may number the requests about the mixer (all but hello and meters),
@@ -261,15 +274,28 @@ struct MidiEvent {
 // {"t":"osc",...,"state":"listening","at":"192.0.2.2:8000","problem":"","heard":true,
 //  "strangers":["192.0.2.9"],"choices":[{"interface":"eth0","network":"192.0.2.0/24",
 //  "address":"192.0.2.2","loopback":false}]}
-struct OscEvent {
-    enum State { Off, Listening, Waiting, Failed }; // waiting for the network, or for a card
+struct OscEvent : NetworkEvent {
     OscSettings settings;
-    State state = Off;
-    QString at;         // where it listens, else empty
-    QString problem;
     bool heard = false; // something has arrived there
     std::vector<QHostAddress> strangers; // want something and are not allowed
-    std::vector<NetworkChoice> choices;  // when this was sent
+};
+// Likewise, with the browsers that are allowed and those that want to be. Whoever wants to be
+// shows the same code:
+// {"t":"web",...,"browsers":[{"id":3,"name":"Firefox on Linux, 192.0.2.7","present":true}],
+//  "waiting":[{"id":4,"name":"Chrome on Android, 192.0.2.8","code":"4821"}]}
+struct WebEvent : NetworkEvent {
+    struct Browser {
+        int id = 0; // the ids are others after a restart
+        QString name;
+        bool present = false;
+    };
+    struct Waiting {
+        int id = 0;
+        QString name, code;
+    };
+    WebSettings settings;
+    std::vector<Browser> browsers;
+    std::vector<Waiting> waiting;
 };
 // The card's own settings and states, none if it has none that are known:
 // {"t":"cardSettings","controls":[{"name":"ADAT Lock Status","index":1,"writable":false,
@@ -297,6 +323,7 @@ struct State {
     HistoryEvent history = {};
     MidiEvent midi = {};
     OscEvent osc = {};
+    WebEvent web = {};
     CardSettingsEvent cardSettings = {};
 };
 // 0 for none: {"t":"roles","main":1,"speakerB":0,"phones":[13,0,0,0],"talkInput":26}
@@ -341,7 +368,7 @@ struct Error {
 
 using Event = std::variant<State, Changed, ChannelName, Status, Error, RolesEvent, GroupsEvent,
                            SnapshotsEvent, HistoryEvent, MidiEvent, MidiLearnEvent, MidiWaitEvent, OscEvent,
-                           CardSettingsEvent>;
+                           WebEvent, CardSettingsEvent>;
 
 QByteArray buildEvent(const Event &, qint64 ack = 0);
 // Fails also for a state whose channels are not those of our own layout.

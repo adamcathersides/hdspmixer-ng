@@ -24,6 +24,7 @@ export const pictures = {
 	'learn-bar': { args: [...studio, '--midi', 'learning'], crop: [0, 916, 760, 44] },
 	'midi-settings': { args: ['--settings', '--midi', 'learned'], crop: [760, 484, 320, 446] },
 	'osc-allow': { args: ['--settings', '--osc', 'on'], crop: [760, 556, 320, 374] },
+	'web-allow': { args: ['--settings', '--web'], crop: [760, 686, 320, 244] },
 	'hidden-channels': { args: ['--link', '--hide', 'input/3,input/4'], crop: [0, 50, 420, 300] },
 	'meters-view': { size: [1440, 800], args: ['--link', '--roles', '--meters', '--folded'] },
 	'mini-window': { args: [...studio, '--mini'], crop: [0, 0, 240, 575] },

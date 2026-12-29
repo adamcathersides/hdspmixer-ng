@@ -12,9 +12,7 @@
 #include <QString>
 #include <QTimer>
 
-#include <functional>
 #include <memory>
-#include <vector>
 
 namespace hdsp {
 
@@ -22,16 +20,14 @@ class OscService : public QObject {
     Q_OBJECT
 public:
     // Reads osc.json. choices is there for tests.
-    explicit OscService(const QString &configDir,
-                        std::function<std::vector<NetworkChoice>()> choices = networkChoices);
+    explicit OscService(const QString &configDir, NetworkChoices = networkChoices);
     ~OscService() override; // nobody holds talkback over OSC then
 
     // Once, with an engine that was started and outlives this. Listens only from then on.
     void setEngine(Engine &);
 
     const OscSettings &settings() const { return settings_; }
-    // False with a reason, and nothing has changed, if it is to be on in a network that is
-    // not here, unless that was chosen before.
+    // False with a reason, and nothing has changed, if NetworkSocket::canUse says so.
     bool set(const OscSettings &, QString *error);
     OscEvent event() const;
 
@@ -47,7 +43,6 @@ private:
     void forgetPeers();
     void onReceived(const QByteArray &, const QHostAddress &from, quint16 port);
 
-    const std::function<std::vector<NetworkChoice>()> choices_;
     JsonFile file_;
     QString fileProblem_;
     OscSettings settings_;

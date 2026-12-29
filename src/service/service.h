@@ -11,6 +11,7 @@
 #include "service/osc_service.h"
 #include "service/server.h"
 #include "service/store.h"
+#include "service/web_service.h"
 
 #include <QObject>
 #include <QString>
@@ -31,7 +32,8 @@ public:
     // Without ports MIDI is switched off.
     Service(CardOpener, const QString &configDir,
             std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); },
-            int retryMs = 2000, std::unique_ptr<MidiPorts> = nullptr);
+            int retryMs = 2000, std::unique_ptr<MidiPorts> = nullptr,
+            NetworkChoices = networkChoices, WebTimes = {});
 
     // See Server::listen. Works before a card is there.
     bool listen(const QString &path, QString *error);
@@ -62,6 +64,7 @@ private:
     std::optional<MappingFile> mappings_;
     std::unique_ptr<MidiControl> midi_;
     OscService osc_;
+    WebService web_;
     Server server_;
 };
 

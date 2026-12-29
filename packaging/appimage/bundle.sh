@@ -70,7 +70,7 @@ done
 for text in LGPL-3 GPL-3 LGPL-2.1; do
     install -m 644 "/usr/share/common-licenses/$text" "$licences/"
 done
-install -m 644 "$qt"/sbom/qt{base,declarative,svg,wayland}-"$qt_version".spdx "$licences/"
+install -m 644 "$qt"/sbom/qt{base,declarative,svg,wayland,websockets}-"$qt_version".spdx "$licences/"
 install -D -m 644 /usr/share/doc/libicu72/copyright "$licences/icu/copyright" # the licence of 73 is the same
 sed "s/@QT_VERSION@/$qt_version/g; s/@QT_SERIES@/${qt_version%.*}/g; s/@RUNTIME_VERSION@/$runtime_version/" \
     "$here/Qt.txt" >"$licences/Qt.txt"

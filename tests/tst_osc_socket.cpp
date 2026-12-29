@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "ipc/osc_settings.h"
 #include "osc/packet.h"
 #include "service/osc_socket.h"
 
@@ -103,7 +104,7 @@ private slots:
     void closedUntilChosen()
     {
         Rig rig;
-        rig.socket.use({});
+        rig.socket.use(OscSettings());
         QCOMPARE(rig.socket.state(), OscSocket::Off);
         OscSettings noInterface = settings();
         noInterface.interface.clear();
@@ -131,7 +132,7 @@ private slots:
         QVERIFY(rig.socket.send(kHere, rig.device.localPort(), answer));
         QTRY_VERIFY(rig.device.hasPendingDatagrams());
 
-        rig.socket.use({});
+        rig.socket.use(OscSettings());
         QCOMPARE(rig.socket.state(), OscSocket::Off);
         QUdpSocket next;
         QVERIFY(next.bind(kHere, port, QAbstractSocket::DontShareAddress));
@@ -212,7 +213,7 @@ private slots:
     {
         Rig rig;
         rig.socket.use(settings());
-        connect(&rig.socket, &OscSocket::received, &rig.socket, [&] { rig.socket.use({}); });
+        connect(&rig.socket, &OscSocket::received, &rig.socket, [&] { rig.socket.use(OscSettings()); });
         rig.send("1");
         rig.send("2");
         QTRY_COMPARE(rig.socket.state(), OscSocket::Off);

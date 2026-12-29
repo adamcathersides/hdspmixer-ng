@@ -10,12 +10,6 @@ namespace hdsp {
 namespace {
 
 constexpr const char *kPickups[] = { "untold", "always", "never" }; // by OscPickup
-constexpr const char *kStates[] = { "off", "listening", "waiting", "failed" };
-
-bool isPort(int port)
-{
-    return port >= 1024 && port <= 65535;
-}
 
 } // namespace
 
@@ -24,23 +18,10 @@ QString OscModel::pickup() const
     return QLatin1String(kPickups[size_t(event_.settings.pickup)]);
 }
 
-QString OscModel::state() const
-{
-    return QLatin1String(kStates[size_t(event_.state)]);
-}
-
 void OscModel::set(const OscEvent &event)
 {
     event_ = event;
-    QVariantList choices, devices;
-    for (const NetworkChoice &choice : event.choices)
-        choices.append(QVariantMap{ { QStringLiteral("address"), choice.address.toString() },
-                                    { QStringLiteral("interface"), choice.interface },
-                                    { QStringLiteral("network"), choice.network },
-                                    { QStringLiteral("loopback"), choice.loopback },
-                                    { QStringLiteral("chosen"),
-                                      event.settings.on && choice.interface == event.settings.interface
-                                          && choice.network == event.settings.network } });
+    QVariantList devices;
     for (const OscDevice &device : event.settings.devices)
         devices.append(QVariantMap{ { QStringLiteral("address"), device.address.toString() },
                                     { QStringLiteral("feedbackPort"), device.feedbackPort } });
@@ -49,13 +30,11 @@ void OscModel::set(const OscEvent &event)
         strangers.append(stranger.toString());
     // Each by itself: what shows a list makes its items anew when that changes, and
     // somebody may be typing in one.
-    if (std::exchange(choices_, choices) != choices)
-        emit choicesChanged();
     if (std::exchange(devices_, devices) != devices)
         emit devicesChanged();
     if (std::exchange(strangers_, strangers) != strangers)
         emit strangersChanged();
-    emit changed();
+    show();
 }
 
 void OscModel::change(const OscSettings &settings)
@@ -78,28 +57,10 @@ void OscModel::refresh()
     emit wanted(GetOsc{});
 }
 
-void OscModel::listenOn(const QString &interface, const QString &network)
+void OscModel::changeNetwork(const NetworkSettings &network)
 {
     OscSettings settings = event_.settings;
-    settings.on = true;
-    settings.interface = interface;
-    settings.network = network;
-    change(settings);
-}
-
-void OscModel::turnOff()
-{
-    OscSettings settings = event_.settings;
-    settings.on = false;
-    change(settings);
-}
-
-void OscModel::setPort(int port)
-{
-    if (!isPort(port))
-        return;
-    OscSettings settings = event_.settings;
-    settings.port = quint16(port);
+    static_cast<NetworkSettings &>(settings) = network;
     change(settings);
 }
 

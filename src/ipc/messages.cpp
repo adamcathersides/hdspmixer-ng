@@ -63,11 +63,11 @@ constexpr Named<MidiLearnEvent::How> kLearnStates[] = {
     { MidiLearnEvent::Cancelled, u"cancelled" }, { MidiLearnEvent::TimedOut, u"timedOut" },
     { MidiLearnEvent::Busy, u"busy" },
 };
-constexpr Named<OscEvent::State> kOscStates[] = {
-    { OscEvent::Off, u"off" },
-    { OscEvent::Listening, u"listening" },
-    { OscEvent::Waiting, u"waiting" },
-    { OscEvent::Failed, u"failed" },
+constexpr Named<NetworkEvent::State> kNetworkStates[] = {
+    { NetworkEvent::Off, u"off" },
+    { NetworkEvent::Listening, u"listening" },
+    { NetworkEvent::Waiting, u"waiting" },
+    { NetworkEvent::Failed, u"failed" },
 };
 
 // The "t" of each message. One that is missing here does not compile.
@@ -94,6 +94,10 @@ template<> constexpr QLatin1String kType<MidiRemove>{ "midiRemove" };
 template<> constexpr QLatin1String kType<MidiFeedbackSwitch>{ "midiFeedback" };
 template<> constexpr QLatin1String kType<SetOsc>{ "setOsc" };
 template<> constexpr QLatin1String kType<GetOsc>{ "getOsc" };
+template<> constexpr QLatin1String kType<SetWeb>{ "setWeb" };
+template<> constexpr QLatin1String kType<GetWeb>{ "getWeb" };
+template<> constexpr QLatin1String kType<WebAllow>{ "webAllow" };
+template<> constexpr QLatin1String kType<WebRemove>{ "webRemove" };
 template<> constexpr QLatin1String kType<SetCardControl>{ "setCard" };
 template<> constexpr QLatin1String kType<ForgetCardSettings>{ "forgetCard" };
 // From the service
@@ -109,6 +113,7 @@ template<> constexpr QLatin1String kType<MidiEvent>{ "midi" };
 template<> constexpr QLatin1String kType<MidiLearnEvent>{ "midiLearn" };
 template<> constexpr QLatin1String kType<MidiWaitEvent>{ "midiWait" };
 template<> constexpr QLatin1String kType<OscEvent>{ "osc" };
+template<> constexpr QLatin1String kType<WebEvent>{ "web" };
 template<> constexpr QLatin1String kType<CardSettingsEvent>{ "cardSettings" };
 
 template<typename... Messages> struct Kinds {
@@ -461,39 +466,83 @@ std::optional<CardSettingsEvent> toCardSettings(const QJsonValue &json)
     return settings;
 }
 
-// --- OSC
+// --- OSC and browsers
+
+// What both events have, with their settings
+QJsonObject toJson(const NetworkEvent &event, QJsonObject json)
+{
+    QJsonArray choices;
+    for (const NetworkChoice &choice : event.choices)
+        choices.append(QJsonObject{ { "interface", choice.interface }, { "network", choice.network },
+                                    { "address", choice.address.toString() }, { "loopback", choice.loopback } });
+    json["state"] = nameOf(kNetworkStates, event.state);
+    json["at"] = event.at;
+    json["problem"] = event.problem;
+    json["choices"] = choices;
+    return json;
+}
+
+bool read(const QJsonValue &json, NetworkEvent &event)
+{
+    const auto state = valueOf(kNetworkStates, json["state"].toString());
+    if (!state || !json["choices"].isArray())
+        return false;
+    event.state = *state;
+    event.at = json["at"].toString();
+    event.problem = json["problem"].toString();
+    for (const QJsonValue &choice : json["choices"].toArray())
+        event.choices.push_back({ choice["interface"].toString(), choice["network"].toString(),
+                                  QHostAddress(choice["address"].toString()), choice["loopback"].toBool() });
+    return true;
+}
 
 QJsonObject toJson(const OscEvent &osc)
 {
-    QJsonArray strangers, choices;
+    QJsonArray strangers;
     for (const QHostAddress &stranger : osc.strangers)
         strangers.append(stranger.toString());
-    for (const NetworkChoice &choice : osc.choices)
-        choices.append(QJsonObject{ { "interface", choice.interface }, { "network", choice.network },
-                                    { "address", choice.address.toString() }, { "loopback", choice.loopback } });
-    QJsonObject json = toJson(osc.settings);
-    json["state"] = nameOf(kOscStates, osc.state);
-    json["at"] = osc.at;
-    json["problem"] = osc.problem;
+    QJsonObject json = toJson(osc, toJson(osc.settings));
     json["heard"] = osc.heard;
     json["strangers"] = strangers;
-    json["choices"] = choices;
     return json;
 }
 
 std::optional<OscEvent> toOsc(const QJsonValue &json)
 {
-    const auto state = valueOf(kOscStates, json["state"].toString());
-    if (!state || !json["strangers"].isArray() || !json["choices"].isArray())
+    OscEvent osc;
+    if (!read(json, osc) || !json["strangers"].isArray())
         return std::nullopt;
-    OscEvent osc{ oscFromJson(json.toObject()), *state, json["at"].toString(), json["problem"].toString(),
-                  json["heard"].toBool(), {}, {} };
+    osc.settings = oscFromJson(json.toObject());
+    osc.heard = json["heard"].toBool();
     for (const QJsonValue &stranger : json["strangers"].toArray())
         osc.strangers.emplace_back(stranger.toString());
-    for (const QJsonValue &choice : json["choices"].toArray())
-        osc.choices.push_back({ choice["interface"].toString(), choice["network"].toString(),
-                                QHostAddress(choice["address"].toString()), choice["loopback"].toBool() });
     return osc;
+}
+
+QJsonObject toJson(const WebEvent &web)
+{
+    QJsonArray browsers, waiting;
+    for (const WebEvent::Browser &browser : web.browsers)
+        browsers.append(QJsonObject{ { "id", browser.id }, { "name", browser.name }, { "present", browser.present } });
+    for (const WebEvent::Waiting &browser : web.waiting)
+        waiting.append(QJsonObject{ { "id", browser.id }, { "name", browser.name }, { "code", browser.code } });
+    QJsonObject json = toJson(web, toJson(web.settings));
+    json["browsers"] = browsers;
+    json["waiting"] = waiting;
+    return json;
+}
+
+std::optional<WebEvent> toWeb(const QJsonValue &json)
+{
+    WebEvent web;
+    if (!read(json, web) || !json["browsers"].isArray() || !json["waiting"].isArray())
+        return std::nullopt;
+    web.settings = webFromJson(json.toObject());
+    for (const QJsonValue &browser : json["browsers"].toArray())
+        web.browsers.push_back({ browser["id"].toInt(), browser["name"].toString(), browser["present"].toBool() });
+    for (const QJsonValue &browser : json["waiting"].toArray())
+        web.waiting.push_back({ browser["id"].toInt(), browser["name"].toString(), browser["code"].toString() });
+    return web;
 }
 
 std::optional<MidiLearnEvent> toMidiLearn(const QJsonObject &json)
@@ -584,6 +633,7 @@ QJsonObject toJson(const State &state)
              { "history", toJson(state.history) },
              { "midi", toJson(state.midi) },
              { "osc", toJson(state.osc) },
+             { "web", toJson(state.web) },
              { "cardSettings", toJson(state.cardSettings) } };
 }
 
@@ -612,8 +662,9 @@ std::optional<State> toState(const QJsonObject &json)
     const auto history = toHistory(json["history"]);
     const auto midi = toMidi(json["midi"]);
     const auto osc = toOsc(json["osc"]);
+    const auto web = toWeb(json["web"]);
     const auto cardSettings = toCardSettings(json["cardSettings"]);
-    if (!roles || !groups || !snapshots || !history || !midi || !osc || !cardSettings)
+    if (!roles || !groups || !snapshots || !history || !midi || !osc || !web || !cardSettings)
         return std::nullopt;
 
     State state{};
@@ -628,6 +679,7 @@ std::optional<State> toState(const QJsonObject &json)
     state.history = *history;
     state.midi = *midi;
     state.osc = *osc;
+    state.web = *web;
     state.cardSettings = *cardSettings;
 
     if (!card["type"].isUndefined()) {
@@ -799,6 +851,10 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
             },
             [](const SetOsc &m) { return toJson(m.settings); },
             [](const GetOsc &) { return QJsonObject(); },
+            [](const SetWeb &m) { return toJson(m.settings); },
+            [](const GetWeb &) { return QJsonObject(); },
+            [](const WebAllow &m) { return QJsonObject{ { "id", m.id } }; },
+            [](const WebRemove &m) { return QJsonObject{ { "id", m.id } }; },
             [](const SetCardControl &m) {
                 return QJsonObject{ { "name", m.name }, { "value", m.value } };
             },
@@ -920,6 +976,19 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
             return SetOsc{ settings };
     } else if (type == kType<GetOsc>) {
         return GetOsc{};
+    } else if (type == kType<SetWeb>) {
+        bool good = json["on"].isBool();
+        const WebSettings settings = good ? webFromJson(json, &good) : WebSettings();
+        if (good)
+            return SetWeb{ settings };
+    } else if (type == kType<GetWeb>) {
+        return GetWeb{};
+    } else if (type == kType<WebAllow>) {
+        if (const auto id = toInt(json["id"]))
+            return WebAllow{ *id };
+    } else if (type == kType<WebRemove>) {
+        if (const auto id = toInt(json["id"]))
+            return WebRemove{ *id };
     } else if (type == kType<SetCardControl>) {
         const auto value = toInt(json["value"]);
         if (json["name"].isString() && value)
@@ -965,6 +1034,7 @@ QByteArray buildEvent(const Event &event, qint64 ack)
             [](const MidiEvent &m) { return toJson(m); },
             [](const MidiLearnEvent &m) { return toJson(m); },
             [](const OscEvent &m) { return toJson(m); },
+            [](const WebEvent &m) { return toJson(m); },
             [](const CardSettingsEvent &m) { return toJson(m); },
             [](const MidiWaitEvent &m) {
                 return QJsonObject{ { "p", pathOf(m.id) },
@@ -1006,6 +1076,8 @@ std::optional<Event> parseEvent(const QByteArray &data, qint64 *ack)
         return event(toMidi(json));
     if (type == kType<OscEvent>)
         return event(toOsc(json));
+    if (type == kType<WebEvent>)
+        return event(toWeb(json));
     if (type == kType<CardSettingsEvent>)
         return event(toCardSettings(json));
     if (type == kType<MidiLearnEvent>)

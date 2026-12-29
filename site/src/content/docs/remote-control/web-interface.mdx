@@ -1,0 +1,59 @@
+---
+title: Web interface
+description: Control the mixer from a browser on a phone, a tablet or another computer
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The mixer service can show the mixer in a browser. No app is needed. The web interface is off until
+you enable it.
+
+![The web interface on a tablet: buttons for the mixes, Dim, Mono, Speaker B and Talk, and below them the inputs with pan, faders, meters, mute and solo](../../../assets/pictures/web-interface.png)
+
+## Connect
+
+:::caution
+The connection is not encrypted, and an allowed browser can change any level. Use a network that you trust.
+:::
+
+<Steps>
+1. Connect the phone or tablet to the same network as the computer.
+2. Open the settings (<kbd>Ctrl</kbd>+<kbd>,</kbd>). Under **Web interface**, switch on **Enable the web interface**.
+3. Select the network. The settings now show an address, such as `http://192.168.1.20:8480`.
+4. Open this address in the browser. The page shows a code of four digits.
+5. If the settings show the same code, click **Allow**.
+</Steps>
+
+<div style="max-width: 22rem">
+
+![Web interface settings: the address, and a browser that requests access with its code and the Allow button](../../../assets/pictures/web-allow.png)
+
+</div>
+
+The browser stays allowed until you click **Remove**. If the page does not open, check the firewall of the
+computer.
+
+## Use
+
+- **Mix:** select the output whose mix the faders show, at the top.
+- **Inputs**, **Playback**, **Outputs:** drag a fader or a pan control. It moves from its present position and does not
+  jump to the finger. Swipe sideways for more channels.
+- **Level:** tap the number below a fader for a larger fader and steps of 1 dB.
+- **Matrix:** tap a cell to change its level.
+- **Meters:** a red mark at the top is an over. Tap a meter to clear all of them.
+- **Talk:** hold it. Talkback ends when you let go, leave the page, or the connection is lost.
+- **Snapshots:** tap a name to recall it.
+
+The window, other browsers, MIDI and OSC follow every change.
+
+## Only in the window
+
+Names, outputs for Main, Speaker B and phones, linked channels, groups, MIDI assignments, and the settings of the card and
+of remote control. The service refuses these from a browser.
+
+## If the connection is lost
+
+The page connects again by itself. If the browser is out of reach, the service ends its talkback after 6 seconds at
+most.
+
+The web interface has been tried in Chrome and Firefox with the simulated card, not with a real one yet.

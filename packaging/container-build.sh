@@ -102,7 +102,7 @@ appimage)
     "$work/venv/bin/pip" install -q --no-cache-dir --only-binary=:all: --require-hashes -r "$here/aqt.txt"
     # It checks what it downloads against the checksums on Qt's server.
     env -C "$work" venv/bin/aqt install-qt linux desktop "$qt_version" linux_gcc_64 -O "$work/qt" \
-        --archives icu qtbase qtdeclarative qtsvg qtwayland
+        -m qtwebsockets --archives icu qtbase qtdeclarative qtsvg qtwayland
     qt=$work/qt/$qt_version/gcc_64
     export PKG_CONFIG_PATH=$qt/lib/pkgconfig
     cp -r "$tree" "$work/source"
