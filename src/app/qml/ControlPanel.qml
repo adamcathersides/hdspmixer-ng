@@ -13,9 +13,13 @@ Item {
     required property MixerView mixer
     property bool mixerShown: true // and not the matrix
     property alias scrollY: scroll.y
+    property bool mini: false // it is all of the window
+    signal miniWanted(bool on)
+    readonly property int fitHeight: Math.ceil(header.height + scroll.contentHeight)
     signal recalling // a snapshot, right after this
     readonly property alias maxScroll: scroll.maxY
 
+    function takeFocus() { rest.forceActiveFocus(Qt.OtherFocusReason); }
     function toggle() {
         const inside = focusInside();
         const reason = (Window.activeFocusItem as T.Control)?.focusReason ?? Qt.OtherFocusReason;
@@ -34,7 +38,7 @@ Item {
 
     Shortcut {
         sequence: "C"
-        enabled: root.enabled
+        enabled: root.enabled && !root.mini
         autoRepeat: false
         onActivated: root.toggle()
     }
@@ -63,12 +67,16 @@ Item {
         readonly property int face: Theme.bevel && root.expanded ? 28 : height // the height of what is drawn
         focusPolicy: Qt.StrongFocus
         onClicked: {
+            if (root.mini) {
+                root.miniWanted(false);
+                return;
+            }
             guard.cover(pressX, pressY);
             root.toggle();
         }
         Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
         Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
-        onHoveredChanged: hovered ? Tips.show(header, root.expanded ? qsTr("Hide (C)") : qsTr("Show (C)")) : Tips.hide(header)
+        onHoveredChanged: hovered ? Tips.show(header, root.mini ? qsTr("Full window (N)") : root.expanded ? qsTr("Hide (C)") : qsTr("Show (C)")) : Tips.hide(header)
         Accessible.name: title.text
         Accessible.checkable: true
         Accessible.checked: root.expanded
@@ -98,12 +106,21 @@ Item {
             text: root.expanded ? "\u203a" : "\u2039"
             font.pixelSize: Theme.arrowFontSize
             color: header.hovered || header.visualFocus ? Theme.ink : Theme.dim
+            visible: !root.mini
         }
         FocusRing {
             anchors.margins: 1
             accent: root.accent
             visible: header.visualFocus
         }
+    }
+    MiniButton {
+        x: header.width - width - (root.mini ? 10 : 28)
+        y: Math.round((header.face - height) / 2)
+        visible: root.expanded
+        mini: root.mini
+        accent: root.accent
+        onActivated: root.miniWanted(!root.mini)
     }
     MonitorLights {
         objectName: "barLights"
@@ -144,6 +161,11 @@ Item {
                 accent: root.accent
                 talkback: talkback
             }
+            MainLevel {
+                objectName: "mainLevels"
+                visible: root.mini && Mixer.mainPair >= 0
+                accent: root.accent
+            }
             SnapshotList {
                 objectName: "snapshots"
                 accent: root.accent
@@ -157,11 +179,17 @@ Item {
                     root.reveal(row);
                 }
             }
-            GroupGrid { accent: root.accent }
-            MeterPoint { accent: root.accent }
+            GroupGrid {
+                visible: !root.mini
+                accent: root.accent
+            }
+            MeterPoint {
+                visible: !root.mini
+                accent: root.accent
+            }
             ViewButtons {
                 objectName: "view"
-                visible: Look.viewButtons
+                visible: Look.viewButtons && !root.mini
                 enabled: root.mixerShown
                 accent: root.accent
                 mixer: root.mixer

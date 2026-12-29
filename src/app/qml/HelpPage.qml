@@ -111,6 +111,7 @@ SidePage {
                 { keys: "X", does: qsTr("Switch between mixer and matrix") },
                 { keys: "V", does: qsTr("Switch between mixer and meters") },
                 { keys: "M", does: qsTr("Mixer") },
+                { keys: "N", does: qsTr("Mini window on or off") },
                 { keys: "1, 2, 3", does: qsTr("Show or hide a mixer row") },
                 { keys: "\u2190 \u2192, Tab", does: qsTr("Next strip, next control in it") },
                 { keys: "S", does: qsTr("Per-strip outputs on or off") },
