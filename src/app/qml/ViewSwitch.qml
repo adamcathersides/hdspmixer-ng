@@ -2,13 +2,14 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// Which of the two views the window shows.
+// Which of the views the window shows.
 Rectangle {
     id: root
 
-    property bool matrix: false
+    property string current: "mixer" // or "matrix" or "meters"
+    property bool tight: false
     property color accent: Theme.ink
-    signal chosen(bool matrix)
+    signal chosen(string view)
 
     implicitWidth: row.width + (Theme.bevel ? 0 : 6)
     implicitHeight: 34
@@ -16,14 +17,14 @@ Rectangle {
     color: Theme.bevel ? "transparent" : Theme.well
 
     component Choice: ToggleButton {
-        required property bool isMatrix
-        implicitWidth: Theme.bevel ? Math.ceil(contentItem.implicitWidth) : 62
+        required property string view
+        implicitWidth: Theme.bevel ? Math.ceil(contentItem.implicitWidth) : root.tight ? 48 : 62
         ticks: true
         implicitHeight: 28
         accent: root.accent
-        on: root.matrix === isMatrix
+        on: root.current === view
         plain: true
-        onActivated: root.chosen(isMatrix)
+        onActivated: root.chosen(view)
         Accessible.role: Accessible.RadioButton
     }
     Row {
@@ -33,13 +34,18 @@ Rectangle {
         spacing: Theme.bevel ? 12 : 0
         Choice {
             objectName: "showMixer"
-            isMatrix: false
+            view: "mixer"
             text: qsTr("Mixer")
         }
         Choice {
             objectName: "showMatrix"
-            isMatrix: true
+            view: "matrix"
             text: qsTr("Matrix")
+        }
+        Choice {
+            objectName: "showMeters"
+            view: "meters"
+            text: qsTr("Meters")
         }
     }
 }

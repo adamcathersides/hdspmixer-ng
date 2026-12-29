@@ -28,6 +28,7 @@ export const pictures = {
 	'osc-settings': { args: ['--settings', '--osc', 'ask'], crop: [760, 640, 320, 290] },
 	'osc-allow': { args: ['--settings', '--osc', 'on'], crop: [760, 556, 320, 374] },
 	'hidden-channels': { args: ['--link', '--hide', 'input/3,input/4'], crop: [0, 50, 420, 300] },
+	'meters-view': { size: [1440, 800], args: ['--link', '--roles', '--meters', '--folded'] },
 	card: { size: [1300, 1000], args: ['--card', 'yes'], crop: [760, 50, 320, 820] },
 	settings: { args: ['--settings'], crop: [760, 50, 320, 842] },
 	meter: { args: ['--roles'], crop: [149, 343, 113, 290], radius: 9, marks: [[184, 540], [184, 454]] },

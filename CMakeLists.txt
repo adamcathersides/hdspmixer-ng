@@ -128,7 +128,7 @@ set(ui_singletons CardTexts ShownGroup Theme Tips)
 set(ui_components
     GroupEntry GroupGrid GroupMark HistoryButtons MenuEntry PopupMenu SnapshotList SnapshotMenu SnapshotRow
     ControlPanel DragArea EditableText Fader FocusRing Label LevelField LinkButton
-    LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView MeterPoint
+    LinkRings Main MasterSwitch MasterSwitches MatrixCells MatrixColumnHeader MatrixRowHeader MatrixView MessageView MeterChannel MeterPoint MeterView
     MixerRow MixerView MonitorLights MonitorSection NameField OutputButton OutputMenu PairStrip PanControl PanelLevel PanelSection
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewButtons ViewSwitch

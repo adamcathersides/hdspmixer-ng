@@ -7,6 +7,9 @@ Window {
 
     readonly property bool ready: Mixer.connected && Mixer.cardPresent && Mixer.outputs.count > 0
     property bool matrixShown: false
+    property bool metersShown: false // never both
+    readonly property Item view: metersShown ? meters : matrixShown ? matrix : mixer
+
     property bool wasReady: false
     readonly property bool tight: stage.width < 800 // too narrow for all of the header
     property alias canDraw: matrix.canDraw
@@ -52,10 +55,12 @@ Window {
     }
 
     // Whatever goes on in the other view ends, because that is hidden and disabled.
-    function showMatrix(show: bool) {
-        matrixShown = show;
-        (show ? matrix : mixer).forceActiveFocus(Qt.OtherFocusReason);
+    function showView(name: string) {
+        matrixShown = name === "matrix";
+        metersShown = name === "meters";
+        view.forceActiveFocus(Qt.OtherFocusReason);
     }
+    function showMatrix(show: bool) { showView(show ? "matrix" : "mixer"); }
 
     // Before undo, redo and the recall of a snapshot: what is being dragged is an edit
     // of its own, and the hand that is still there must not change what comes after it.
@@ -80,6 +85,7 @@ Window {
             for (const row of memory.hiddenRows)
                 mixer.rows[row].expanded = false;
             matrixShown = memory.matrix;
+            metersShown = memory.meters;
             Mixer.hiddenStrips = memory.hiddenStrips;
         }
         panel.expanded = (memory?.panel ?? true) && (Look.sizing === "scaled" || (memory?.maximized || memory?.fullscreen ? Screen.width : width) >= panelFoldsBelow);
@@ -120,7 +126,18 @@ Window {
     onWidthChanged: Qt.callLater(rememberSize)
     onHeightChanged: Qt.callLater(rememberSize)
     onVisibilityChanged: Qt.callLater(rememberSize)
-    onMatrixShownChanged: if (memory && remembering) memory.matrix = matrixShown
+    onMatrixShownChanged: {
+        if (matrixShown)
+            metersShown = false;
+        if (memory && remembering)
+            memory.matrix = matrixShown;
+    }
+    onMetersShownChanged: {
+        if (metersShown)
+            matrixShown = false;
+        if (memory && remembering)
+            memory.meters = metersShown;
+    }
     Connections {
         target: Mixer
         function onChosenPairChanged() {
@@ -171,8 +188,14 @@ Window {
         onActivated: root.showMatrix(!root.matrixShown)
     }
     Shortcut {
+        sequence: "V"
+        enabled: root.ready
+        autoRepeat: false
+        onActivated: root.showView(root.metersShown ? "mixer" : "meters")
+    }
+    Shortcut {
         sequence: "S" // as in the original hdspmixer
-        enabled: root.ready && !root.matrixShown
+        enabled: root.ready && root.view === mixer
         autoRepeat: false
         onActivated: Look.perStripOutputs = !Look.perStripOutputs
     }
@@ -227,7 +250,7 @@ Window {
             height: Math.max(implicitHeight, statusBar.height) // all of it
             ready: root.ready
             accent: mixer.accent
-            view: root.matrixShown ? matrix : mixer
+            view: root.view
         }
 
         LearnBar {
@@ -238,7 +261,7 @@ Window {
             anchors.bottom: parent.bottom
             height: Math.max(implicitHeight, statusBar.height)
             accent: mixer.accent
-            view: root.matrixShown ? matrix : mixer
+            view: root.view
         }
 
         ColumnLayout {
@@ -286,7 +309,7 @@ Window {
                             elide: Text.ElideRight
                             font.pixelSize: 19
                             font.weight: Font.DemiBold
-                            text: root.matrixShown ? qsTr("Routing Matrix") : Mixer.perStrip ? qsTr("Per-strip outputs") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
+                            text: root.matrixShown ? qsTr("Routing Matrix") : root.metersShown ? qsTr("Meters") : Mixer.perStrip ? qsTr("Per-strip outputs") : qsTr("Mix to %1").arg(Mixer.pairNames[Mixer.selectedPair] ?? "")
 
                             Box {
                                 x: 8 - title.x - header.x
@@ -318,8 +341,9 @@ Window {
                             title: root.tight ? "" : qsTr("View")
                             ViewSwitch {
                                 accent: mixer.accent
-                                matrix: root.matrixShown
-                                onChosen: matrix => root.showMatrix(matrix)
+                                current: root.matrixShown ? "matrix" : root.metersShown ? "meters" : "mixer"
+                                tight: root.tight
+                                onChosen: view => root.showView(view)
                             }
                         }
                         ToggleButton {
@@ -349,7 +373,7 @@ Window {
                         }
                     }
 
-                    // Both always have their size, so that each keeps its scroll position.
+                    // They always have their size, so that each keeps its scroll position.
                     Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -360,7 +384,7 @@ Window {
                             anchors.fill: parent
                             anchors.rightMargin: panel.width
                             focus: true
-                            visible: !root.matrixShown
+                            visible: root.view === mixer
                             covered: Math.max(settings.overlap(mixer), card.overlap(mixer), help.overlap(mixer))
                             enabled: root.ready && visible
                         }
@@ -371,6 +395,17 @@ Window {
                             anchors.rightMargin: panel.width
                             visible: root.matrixShown
                             covered: Math.max(settings.overlap(matrix), card.overlap(matrix), help.overlap(matrix))
+                            enabled: root.ready && visible
+                        }
+                        MeterView {
+                            id: meters
+                            objectName: "meters"
+                            anchors.fill: parent
+                            anchors.rightMargin: panel.width
+                            mixer: mixer
+                            canDraw: root.canDraw
+                            visible: root.metersShown
+                            covered: Math.max(settings.overlap(meters), card.overlap(meters), help.overlap(meters))
                             enabled: root.ready && visible
                         }
                         // Beside the panel, so that it hides none of it, and Talk can be reached.
@@ -388,7 +423,7 @@ Window {
                                 card.close();
                                 help.close();
                             }
-                            view: root.matrixShown ? matrix : mixer
+                            view: root.view
                         }
                         CardPage {
                             id: card
@@ -402,7 +437,7 @@ Window {
                                 settings.close();
                                 help.close();
                             }
-                            view: root.matrixShown ? matrix : mixer
+                            view: root.view
                         }
                         ControlPanel {
                             id: panel
@@ -414,7 +449,7 @@ Window {
                             enabled: root.ready
                             accent: mixer.accent
                             mixer: mixer
-                            mixerShown: !root.matrixShown
+                            mixerShown: root.view === mixer
                             onRecalling: root.endDrags()
                             // In a narrow window it is no choice for wide ones.
                             onExpandedChanged: if (root.memory && root.remembering && root.width >= root.panelFoldsBelow) root.memory.panel = expanded
@@ -450,7 +485,7 @@ Window {
                     anchors.bottom: parent.bottom
                     accent: mixer.accent
                     opener: helpButton
-                    view: root.matrixShown ? matrix : mixer
+                    view: root.view
                     onOpened: {
                         settings.close();
                         card.close();
@@ -471,6 +506,10 @@ Window {
                     qsTr("Drag, scroll or type to set the level"),
                     qsTr("Shift: fine adjustment"),
                     qsTr("X: mixer")
+                ] : root.metersShown ? [
+                    qsTr("Click a meter to reset peaks and overs"),
+                    qsTr("1, 2, 3: show or hide a row"),
+                    qsTr("V: mixer")
                 ] : [
                     Mixer.perStrip ? qsTr("Click the output below a strip to select another") : qsTr("Click an output to edit its mix"),
                     Look.faderDoubleClick ? qsTr("Double-click a fader to set 0 dB, or a name to rename it") : qsTr("Double-click a name to rename it"),
