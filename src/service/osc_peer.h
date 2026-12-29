@@ -93,7 +93,8 @@ public:
     void round(const Mixer &, qint64 nowMs, bool now);
     bool busy() const { return !active_.empty(); }
 
-    void send(const osc::Message &); // at once; may get lost
+    void send(std::span<const osc::Message>); // at once; may get lost
+    void send(const osc::Message &message) { send(std::span(&message, 1)); }
 
 private:
     static constexpr qint64 kNever = -1'000'000'000;

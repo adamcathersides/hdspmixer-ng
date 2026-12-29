@@ -547,6 +547,77 @@ private slots:
         QCOMPARE(rig.value(kTalkback), 1.0);
     }
 
+    void meters()
+    {
+        Rig rig;
+        QSignalSpy wanted(rig.remote.get(), &OscRemote::metersWanted);
+        const Layout &layout = rig.engine.mixer().layout();
+        const size_t inputs = layout.inputs.size(), all = 2 * inputs + layout.outputs.size();
+        Meters meters;
+        meters.peak.assign(all, 0.0f);
+        const auto show = [&](int times = 1) {
+            rig.sent.clear();
+            for (int i = 0; i < times; ++i) {
+                rig.now += 50;
+                rig.remote->showMeters(meters);
+            }
+            return rig.sent[kA].size();
+        };
+        rig.say(kA, "/ping");
+        QVERIFY(!rig.remote->wantsMeters());
+        QCOMPARE(show(), size_t(0));
+        for (const Values &wrong : { Values{}, Values{ 2 }, Values{ std::string("on") } }) {
+            rig.sent.clear();
+            rig.say(kA, "/meters", wrong);
+            QCOMPARE(rig.got(kA, "/error").size(), size_t(1));
+        }
+        rig.say(kB, "/meters", { 1 }, QHostAddress(QStringLiteral("192.0.2.8"))); // not allowed
+        QVERIFY(!rig.remote->wantsMeters());
+
+        // All of them once, then only what changes
+        rig.say(kA, "/meters", { 1 });
+        QCOMPARE(wanted.count(), 1);
+        QVERIFY(rig.remote->wantsMeters());
+        QCOMPARE(show(), all);
+        QCOMPARE(show(), size_t(0));
+        meters.peak[0] = 1.0f;
+        meters.peak[inputs + 1] = float(dbToLevel(-30));
+        meters.peak[2 * inputs + 2] = float(dbToLevel(-61));
+        QCOMPARE(show(), size_t(2));
+        QCOMPARE(rig.last(kA, "/meter/input/1"), 1.0f);
+        QVERIFY(near(*rig.last(kA, "/meter/playback/2"), 0.5));
+        QCOMPARE(show(), size_t(0));
+
+        // Down slowly, and to the end; up at once, also between two rounds
+        meters.peak.assign(all, 0.0f);
+        show(20);
+        QVERIFY(near(*rig.last(kA, "/meter/input/1"), 0.5));
+        show(40);
+        QCOMPARE(rig.last(kA, "/meter/input/1"), 0.0f);
+        rig.sent.clear();
+        meters.peak[0] = 1.0f;
+        rig.now += 20;
+        rig.remote->showMeters(meters);
+        meters.peak[0] = 0.0f;
+        rig.now += 20;
+        rig.remote->showMeters(meters);
+        QVERIFY(rig.sent[kA].empty());
+        show();
+        QVERIFY(*rig.last(kA, "/meter/input/1") > 0.95f);
+
+        // As long as it says anything
+        rig.now += 20'000;
+        rig.say(kA, "/ping");
+        rig.now += 20'000;
+        QVERIFY(rig.remote->wantsMeters());
+        rig.now += 11'000;
+        QVERIFY(!rig.remote->wantsMeters());
+        rig.say(kA, "/meters", { 1 });
+        QVERIFY(rig.remote->wantsMeters());
+        rig.say(kA, "/meters", { 0 });
+        QVERIFY(!rig.remote->wantsMeters());
+        QCOMPARE(show(), size_t(0));
+    }
     void answersAreNotAnswered()
     {
         Rig rig;

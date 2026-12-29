@@ -2,6 +2,7 @@
 #include "service/osc_remote.h"
 
 #include "core/control_value.h"
+#include "core/gain.h"
 #include "core/origins.h"
 #include "osc/pattern.h"
 
@@ -20,6 +21,9 @@ constexpr qint64 kGestureMs = 1000;
 constexpr int kMaxPackets = 5000, kMaxErrors = 10; // a second
 constexpr int kMaxSearches = 200, kPatternCost = 10;   // likewise
 constexpr size_t kMaxStrangers = 8;
+constexpr qint64 kMeterMs = 50;
+constexpr double kMeterRange = 60.0, kMeterFall = 30.0; // dB, and dB a second
+constexpr float kMeterStep = 0.004f; // less is not worth a message
 constexpr double kStep = 0.01; // of a fader on a touch screen, about
 constexpr ParamId kTalkback{ Kind::Talkback };
 
@@ -248,6 +252,8 @@ void OscRemote::handle(Peer &peer, const osc::Message &message, qint64 nowMs)
         subscribe(peer, message, nowMs);
     } else if (address == "/unsubscribe") {
         peer.out->unsubscribe();
+    } else if (address == "/meters") {
+        askMeters(peer, message);
     } else if (address == "/state") {
         if (nowMs - peer.stateMs < 1000)
             return;
@@ -270,6 +276,71 @@ void OscRemote::error(Peer &peer, const std::string &text, const std::string &ad
 {
     if (++peer.errors <= kMaxErrors)
         peer.out->send({ "/error", { text, address } });
+}
+
+bool OscRemote::getsMeters(const Peer &peer, qint64 nowMs) const
+{
+    return peer.meters && nowMs - peer.heardMs < kPeerMs;
+}
+
+bool OscRemote::wantsMeters() const
+{
+    const qint64 now = clock_();
+    return std::any_of(peers_.begin(), peers_.end(), [&](const Peer &peer) { return getsMeters(peer, now); });
+}
+
+void OscRemote::askMeters(Peer &peer, const osc::Message &message)
+{
+    const auto value = message.arguments.size() == 1 ? osc::number(message.arguments.front()) : std::nullopt;
+    if (value != 0.0 && value != 1.0) {
+        error(peer, "The value has to be one number: 0 or 1.", message.address);
+        return;
+    }
+    peer.meters = value == 1.0;
+    peer.metersSent.clear(); // whoever asks again is told all again
+    if (peer.meters)
+        emit metersWanted();
+}
+
+void OscRemote::showMeters(const Meters &meters)
+{
+    const qint64 now = clock_();
+    const size_t total = meters.peak.size();
+    if (meters_.size() != total)
+        meters_.assign(total, 0.0f);
+    const float fall = float(double(std::clamp<qint64>(now - metersMs_, 0, 1000)) / 1000.0 * kMeterFall / kMeterRange);
+    metersMs_ = now;
+    for (size_t i = 0; i < total; ++i) {
+        const double position = 1.0 + levelToDb(meters.peak[i]) / kMeterRange;
+        meters_[i] = std::max(float(std::clamp(position, 0.0, 1.0)), meters_[i] - fall);
+    }
+    if (now - metersSentMs_ < kMeterMs)
+        return;
+    metersSentMs_ = now;
+
+    const Layout &layout = engine_.mixer().layout();
+    if (layout.inputs.size() + layout.playbacks.size() + layout.outputs.size() != total)
+        return;
+    for (Peer &peer : peers_) {
+        if (!getsMeters(peer, now))
+            continue;
+        const bool all = peer.metersSent.size() != total;
+        peer.metersSent.resize(total);
+        std::vector<osc::Message> messages;
+        size_t i = 0;
+        for (Row row : { Row::Input, Row::Playback, Row::Output }) {
+            const std::string address = "/meter/" + std::string(rowName(row)) + '/';
+            for (size_t ch = 0; ch < layout.channels(row).size(); ++ch, ++i) {
+                float &sent = peer.metersSent[i];
+                const bool changed = std::abs(meters_[i] - sent) >= kMeterStep || (meters_[i] == 0.0f && sent != 0.0f);
+                if (!all && !changed)
+                    continue;
+                sent = meters_[i];
+                messages.push_back({ address + std::to_string(ch + 1), { sent } });
+            }
+        }
+        peer.out->send(messages);
+    }
 }
 
 void OscRemote::subscribe(Peer &peer, const osc::Message &message, qint64 nowMs)

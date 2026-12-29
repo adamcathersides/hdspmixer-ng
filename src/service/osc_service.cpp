@@ -56,6 +56,7 @@ void OscService::setEngine(Engine &engine)
         },
         steadyMs);
     connect(remote_.get(), &OscRemote::wake, &tickTimer_, qOverload<>(&QTimer::start));
+    connect(remote_.get(), &OscRemote::metersWanted, this, &OscService::metersWanted);
     connect(remote_.get(), &OscRemote::strangersChanged, this, [this] {
         if (!strangersTimer_.isActive())
             strangersTimer_.start();

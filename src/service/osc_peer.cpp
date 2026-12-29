@@ -318,9 +318,9 @@ void OscPeer::round(const Mixer &mixer, qint64 nowMs, bool now)
     finish();
 }
 
-void OscPeer::send(const osc::Message &message)
+void OscPeer::send(std::span<const osc::Message> messages)
 {
-    for (const std::vector<std::byte> &packet : osc::encode(std::span(&message, 1)))
+    for (const std::vector<std::byte> &packet : osc::encode(messages))
         send_(address_, port_, packet);
 }
 

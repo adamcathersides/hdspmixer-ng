@@ -193,6 +193,7 @@ void Server::setOsc(OscService &osc)
 {
     osc_ = &osc;
     connect(osc_, &OscService::changed, this, [this] { broadcast(osc_->event()); });
+    connect(osc_, &OscService::metersWanted, this, &Server::updateMeterTimer);
 }
 
 void Server::setCardSettings(CardSettings &settings)
@@ -594,9 +595,10 @@ void Server::updateMeterTimer()
 {
     const bool wanted = engine_ && engine_->cardPresent()
         && !engine_->mixer().layout().pairs.empty()
-        && std::any_of(clients_.begin(), clients_.end(), [](const auto &entry) {
-               return entry.second->meters && entry.second->listens();
-           });
+        && ((osc_ && osc_->wantsMeters())
+            || std::any_of(clients_.begin(), clients_.end(), [](const auto &entry) {
+                   return entry.second->meters && entry.second->listens();
+               }));
     if (!wanted)
         meterTimer_.stop();
     else if (!meterTimer_.isActive())
@@ -613,6 +615,10 @@ void Server::sendMeters()
         if (client->meters && client->listens()
             && client->socket->bytesToWrite() <= kMaxQueuedForMeters)
             client->socket->write(frame);
+    if (osc_ && osc_->wantsMeters())
+        osc_->showMeters(meters_);
+    else
+        updateMeterTimer(); // a program may have become silent
 }
 
 void Server::send(Client &client, const Event &event)
