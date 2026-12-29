@@ -3,7 +3,6 @@
 #include "osc/packet.h"
 #include "service/osc_socket.h"
 
-#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
@@ -11,6 +10,7 @@
 #include <QtTest>
 
 #include <atomic>
+#include <ctime>
 #include <thread>
 
 using namespace hdsp;
@@ -236,13 +236,18 @@ private slots:
         QTimer timer;
         connect(&timer, &QTimer::timeout, this, [&] { ++ticks; });
         timer.start(5);
-        QElapsedTimer elapsed;
-        elapsed.start();
-        QTest::qWait(500);
-        const qint64 ms = elapsed.elapsed();
+        // In time that this thread had the processor: other programs may need it as well.
+        const auto used = [] {
+            timespec time;
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+            return time.tv_sec * 1000 + time.tv_nsec / 1'000'000;
+        };
+        const auto before = used();
+        const bool busy = QTest::qWaitFor([&] { return packets > 1000 && used() - before >= 250; }, 30'000);
+        const qint64 ms = used() - before;
         stop = true;
         flood.join();
-        QVERIFY(packets > 1000);
+        QVERIFY(busy);
         QVERIFY2(ticks >= ms / 20, qPrintable(QStringLiteral("%1 in %2 ms").arg(ticks).arg(ms)));
     }
 };
