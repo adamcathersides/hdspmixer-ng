@@ -536,7 +536,7 @@ int main(int argc, char *argv[])
         };
         QQuickItem *const row = findRow(window.contentItem());
         const std::function<QQuickItem *(QQuickItem *)> find = [&](QQuickItem *in) -> QQuickItem * {
-            if (in->property("joined").isValid() && in->property("index") == channel / 2)
+            if (in->property("joined").isValid() && in->property("number") == channel / 2)
                 return in;
             for (QQuickItem *child : in->childItems())
                 if (QQuickItem *found = find(child))
