@@ -3,18 +3,20 @@ hdspmixer-ng is a mixer for RME HDSP and HDSPe sound cards on Linux. It replaces
 - **Mixing:** mixer, matrix and meter views, a separate mix for each output, linked channels, groups, 8 snapshots, undo and redo.
 - **Control room:** Main and Speaker B, dim, mono, talkback, and up to four headphone mixes.
 - **Card settings:** clock source, sync, SPDIF and analog levels of HDSP cards.
-- **Remote control:** MIDI controllers, OSC, a browser, and the window on another computer.
+- **Remote control:** MIDI controllers, OSC, a browser, and the window on another computer through a socket over SSH.
 - **Themes**, a mini window and a system tray icon. A small service keeps the mix while the window is closed.
 
-## New in 1.0.0
+## New in 1.1.0
 
-- **Web interface:** the mixer in a browser on a phone, a tablet or another computer, with nothing to install there: levels, pan, meters, matrix, snapshots, monitor controls and talkback. Off by default, and each browser has to be allowed once. See [Web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/).
-- **Meters over OSC**, for apps that ask for them. See [OSC addresses](https://adamcathersides.github.io/hdspmixer-ng/reference/osc-addresses/).
-- **Open Stage Control:** an example page with faders and meters, to use or to make your own interface from. See [Open Stage Control](https://adamcathersides.github.io/hdspmixer-ng/remote-control/open-stage-control/).
-- **Another computer:** how to open the mixer window on a laptop, through SSH. See [Another computer](https://adamcathersides.github.io/hdspmixer-ng/another-computer/).
-- **Fixes:** the keyboard starts on the fader and finds its way back to a link button, and MIDI learning says when to turn a control in the opposite direction.
+The [web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/) now looks and works like the window:
 
-Mixes, snapshots and settings of 0.6.0 are kept. What was new in each older version is in the [list of releases](https://github.com/adamcathersides/hdspmixer-ng/releases).
+- **Inputs, playback and outputs on one screen.** Each row folds away, and so does the control room panel.
+- **Meters view** with large meters of all channels, and the highest peak above each meter.
+- **Segmented meters**, if you switch them on.
+- **The theme of the window**, also when you change it.
+- **Linked channels** are one stereo strip, muted channels are dimmed, and the Mutes and Solos switches are there.
+
+Mixes, snapshots, settings and allowed browsers of 1.0.0 are kept. What was new in each older version is in the [list of releases](https://github.com/adamcathersides/hdspmixer-ng/releases).
 
 **To update,** install the new package, run `hdspmixerd --stop`, and open the window again. The window and the service must be the same version, also on another computer. For the AppImage, see [Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/). If you come from 0.1.1 or older, all mute groups are off after the update.
 
