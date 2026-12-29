@@ -35,8 +35,12 @@ public:
     bool set(const OscSettings &, QString *error);
     OscEvent event() const;
 
+    bool wantsMeters() const { return remote_ && remote_->wantsMeters(); }
+    void showMeters(const Meters &meters) { remote_->showMeters(meters); }
+
 signals:
     void changed(); // the event, but for its choices
+    void metersWanted();
 
 private:
     void onSocketChanged();

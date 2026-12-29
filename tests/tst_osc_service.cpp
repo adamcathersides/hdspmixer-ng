@@ -145,6 +145,8 @@ private slots:
         const auto told = other.hear(kFader);
         QVERIFY(told && std::abs(*osc::number(told->arguments[0]) - 0.785) < 0.001);
         QTRY_VERIFY(*rig.card->readGain(0, 0) > 0);
+        other.say("/meters", { 1 }); // and no window wants them
+        QVERIFY(other.hear("/meter/input/1"));
 
         rig.start();
         Window again(rig.path);

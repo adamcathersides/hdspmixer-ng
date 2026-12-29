@@ -3,7 +3,7 @@ title: OSC addresses
 description: Addresses and values for the controls in a remote app
 ---
 
-To connect an app, see [Phone or tablet](/hdspmixer-ng/remote-control/osc/).
+To connect an app, see [OSC](/hdspmixer-ng/remote-control/osc/).
 
 - `<n>` is the number of the channel or group, from 1.
 - `<pair>` is the number of the output pair: 1 for outputs 1 and 2, 2 for outputs 3 and 4. `main`
@@ -71,5 +71,18 @@ An allowed device with a **feedback** port receives every change. Other apps can
 | `/state` | All subscribed values again |
 | `/ping` | `/pong` |
 
-A subscription ends when the app is silent for 30 seconds. Send `/ping` to keep it. Errors are sent
-to `/error`.
+## Meters
+
+| Message | Answer |
+|---|---|
+| `/meters` with 1 | The peak level of every channel, then each change, up to 20 times a second |
+| `/meters` with 0 | Ends this |
+
+The levels arrive at `/meter/input/<n>`, `/meter/playback/<n>` and `/meter/output/<n>`: 0 is −60 dBFS or less,
+1 is 0 dBFS.
+
+## Silence
+
+Subscriptions and meters end when the app is silent for 30 seconds. Send `/ping` to keep them.
+
+Errors are sent to `/error`.

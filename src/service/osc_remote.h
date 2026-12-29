@@ -3,6 +3,7 @@
 // circles or stays on by accident. Has no socket and no clock of its own.
 #pragma once
 
+#include "card/backend.h"
 #include "core/layout.h"
 #include "core/takeover.h"
 #include "osc/packet.h"
@@ -43,11 +44,17 @@ public:
     void tick(); // call it every kTickMs while busy
     bool busy() const;
 
+    // Those who have sent "/meters 1" get the peaks of all channels, but only those that
+    // have changed, until they are silent for a while.
+    bool wantsMeters() const;
+    void showMeters(const Meters &); // as often as they are read
+
     std::vector<QHostAddress> strangers() const { return strangers_; } // the last 8 that are not allowed
 
 signals:
     void strangersChanged();
     void wake(); // busy has become true
+    void metersWanted();
 
 private:
     // A control that a peer moves, by the address that it uses
@@ -68,6 +75,8 @@ private:
         qint64 secondMs = 0;
         int packets = 0, searches = 0, errors = 0;
         qint64 stateMs = -1'000'000'000;
+        bool meters = false;
+        std::vector<float> metersSent; // empty: none yet
         std::map<std::string, osc::Message> late; // of too many: the last for each address
     };
 
@@ -79,6 +88,8 @@ private:
     bool makeRoom(); // for one more
 
     void handle(Peer &, const osc::Message &, qint64 nowMs);
+    bool getsMeters(const Peer &, qint64 nowMs) const;
+    void askMeters(Peer &, const osc::Message &);
     void subscribe(Peer &, const osc::Message &, qint64 nowMs);
     void handlePattern(Peer &, const osc::Message &, qint64 nowMs);
     void handleControl(Peer &, const osc::Message &, qint64 nowMs);
@@ -107,6 +118,8 @@ private:
     Roles roles_;                       // likewise
     std::vector<Peer> peers_;
     std::vector<QHostAddress> strangers_;
+    std::vector<float> meters_; // by channel, as they are sent
+    qint64 metersMs_ = 0, metersSentMs_ = 0;
     qint64 edits_ = 0;
     bool awake_ = false;
 };
