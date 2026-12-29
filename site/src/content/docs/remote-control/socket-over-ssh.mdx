@@ -1,6 +1,6 @@
 ---
-title: Another computer
-description: Open the mixer window on a laptop, for the card in the studio computer
+title: Socket over SSH
+description: Open the complete mixer window on another computer, such as a laptop
 ---
 
 import { Steps } from '@astrojs/starlight/components';
@@ -8,7 +8,8 @@ import { Steps } from '@astrojs/starlight/components';
 The window can run on another Linux computer than the one with the card. It has everything that the
 window on the studio computer has, with meters, and both can be open at the same time.
 
-The two computers connect through SSH, which encrypts the connection and asks for your login.
+The window and the [mixer service](/hdspmixer-ng/reference/service/) talk through a socket, which is a file on the studio
+computer. SSH makes this socket available on the other computer. It encrypts the connection and asks for your login.
 
 :::caution
 This is the real mixer. A fader that you move on the laptop changes the level in the studio.
