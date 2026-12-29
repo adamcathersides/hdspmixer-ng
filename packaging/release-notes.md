@@ -1,14 +1,12 @@
 hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer, matrix and meter views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.5.0
+## New in 0.6.0
 
-- **Card settings:** the **Card** page sets the clock source, SPDIF and analog levels of HDSP cards, and shows the sync of each input. **`hdspconf` is no longer needed.** HDSPe cards are not supported there yet. See [Card settings](https://adamcathersides.github.io/hdspmixer-ng/reference/card/).
-- **Size of the window:** scale the mixer to the window (`Z`), zoom (`Ctrl` `+` and `-`), and fullscreen (`F11`). The fixed size stays the default.
-- **Hide channels** that you do not use: right-click a strip and click **Hide**. They still play.
-- **Meters:** a view with large meters and names only (`V`).
-- **Mini window:** only the control room, the level of Main and the snapshots (`N`).
+- **System tray icon:** click it to show or hide the mixer. Closing the window then only hides it. Off by default: switch it on in the settings. GNOME needs an extension for tray icons. See [System tray](https://adamcathersides.github.io/hdspmixer-ng/mixing/window/#system-tray).
+- **Mini window:** now a window of its own (`N`), beside the mixer or without it.
+- **Peak readout:** the highest peak in dB above each fader, in all themes. To hide it, switch off **Peak readout** in the settings.
 
-How to use the last four: [The window](https://adamcathersides.github.io/hdspmixer-ng/mixing/window/) and [Meters](https://adamcathersides.github.io/hdspmixer-ng/mixing/meters/#large-meters).
+New in 0.5.0: [card settings, window sizes, hidden channels and large meters](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.5.0). **`hdspconf` is no longer needed** for HDSP cards. See [Card settings](https://adamcathersides.github.io/hdspmixer-ng/reference/card/).
 
 New in 0.4.0: [the card test](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.4.0). `hdspmixerd --test-card` checks a real card by itself, without cables. **Turn off your speakers and amplifiers first.** See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
 
@@ -32,6 +30,7 @@ To update, install the new package, run `hdspmixerd --stop`, and open the window
 
 - **Tried on two cards only:** an HDSP 9652 at 48 kHz, and an HDSP 9632, which a user reports to work. The card test has passed on the HDSP 9652 at 48 kHz, and has not been tried at other sample rates. All other cards are untested; see the [list of cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/).
 - **Card settings:** tried on an HDSP 9652 only: clock source, clock at 44.1 and 48 kHz, and SPDIF input. The analog levels of other cards have not been tried on a card yet.
+- **System tray:** tested with a stand-in for the desktop's tray only.
 - **Not tested on a card yet:** the new views and window sizes, other sample rates, sleep and resume, and most of the control room, snapshots, groups and undo. They are tested with a simulated card.
 - **The AppImage is new.** It has been tried in containers with a simulated card, but not on a real card or on Linux Mint itself. It has no **Start at login** switch; see [how to keep the service running](https://adamcathersides.github.io/hdspmixer-ng/reference/service/#keep-it-running).
 - **MIDI is experimental.** It has been tried with one controller.

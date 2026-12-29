@@ -480,6 +480,8 @@ int main(int argc, char *argv[])
     }
     if (parser.isSet("card"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("cardPage")), "show");
+    // As on most desktops
+    findItem(window.contentItem(), QStringLiteral("settingsPage"))->setProperty("trayFound", true);
     if (parser.isSet("settings"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
     if (parser.isSet("info"))
