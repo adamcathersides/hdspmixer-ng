@@ -639,8 +639,12 @@ private slots:
         client.learn("nonsense");
         client.learn(kLevel1);
         QTRY_COMPARE(model.learnState(), QString("learning"));
+        QVERIFY(!model.learnOneWay());
+        emit midi.turnedOneWay(midi.learning->second, midi.learning->first);
+        QTRY_VERIFY(model.learnOneWay());
         QCOMPARE(model.learnPath(), kLevel1);
         QCOMPARE(model.learnTarget(), QString("Vox, mix to Main"));
+        QVERIFY(!model.learnOneWay());
         QCOMPARE(model.learnShape(), QString("level"));
         midi.move({ "Box", SourceType::Cc, 0, 7 });
         QTRY_COMPARE(model.learnState(), QString("learned"));

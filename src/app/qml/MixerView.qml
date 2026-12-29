@@ -375,7 +375,7 @@ FocusScope {
                 if (strip.controls.includes(i))
                     return { row: strip.row, channel: strip.strip.channel, control: strip.controls.indexOf(i) };
         const pair = item instanceof LinkButton ? item.parent as PairStrip : null;
-        return pair ? { row: pair.row, channel: 2 * pair.number, control: 4 } : null;
+        return pair ? { row: pair.row, channel: 2 * pair.number, control: Strip.Level } : null;
     }
 
     // The strip that shows a channel, or null if it is not in view.
@@ -475,7 +475,7 @@ FocusScope {
         if (lastFocus && focusControl(lastFocus.row, lastFocus.channel, lastFocus.control))
             return;
         for (let row = 0; row < rows.length; ++row)
-            if (focusControl(row, 0, 3)) // the fader
+            if (focusControl(row, 0, Strip.Fader))
                 return;
     }
 }

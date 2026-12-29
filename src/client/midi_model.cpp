@@ -296,6 +296,7 @@ bool MidiModel::learnedWaits() const
 void MidiModel::set(const MidiLearnEvent &event)
 {
     learn_ = event.target;
+    learnOneWay_ = event.oneWay;
     learnedId_ = event.how == MidiLearnEvent::Learned ? event.mapping : 0;
     learnPosition_ = positionOf(event.target);
     learnedMoved_ = false;
