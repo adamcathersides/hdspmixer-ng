@@ -14,8 +14,8 @@ room, snapshots, groups, undo and themes.
 |---|---|
 | A **MIDI controller** | Assign MIDI CC to multiple parameters to control them in realtime. [MIDI](https://adamcathersides.github.io/hdspmixer-ng/remote-control/midi/) |
 | **OSC** (Open Sound Control) | Any app that sends/receives OSC, such as TouchOSC or Open Stage Control. There is an Open Stage Control example in this repo: [open-stage-control.json](data/open-stage-control.json). [OSC](https://adamcathersides.github.io/hdspmixer-ng/remote-control/osc/) |
-| **Web interface** | The mixer in any browser, with nothing to install: levels, pan, meters, matrix, snapshots, monitor controls and talkback. [Web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/) |
-| **Another Linux computer** | The complete mixer window on a laptop, encrypted through SSH. [Another computer](https://adamcathersides.github.io/hdspmixer-ng/another-computer/) |
+| **Web interface** | The mixer in any browser, with nothing to install: mixer, matrix and meter views, snapshots, monitor controls and talkback, in the theme of the window. [Web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/) |
+| **Socket over SSH** | The complete mixer window on another Linux computer, such as a laptop, encrypted. [Socket over SSH](https://adamcathersides.github.io/hdspmixer-ng/remote-control/socket-over-ssh/) |
 
 They can all be used at the same time. OSC and the web interface are off until you
 enable them, and ask before they let a device in.
