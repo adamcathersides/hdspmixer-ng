@@ -159,9 +159,11 @@ public:
     Q_INVOKABLE bool oscIsOn() const { return osc_->settings().on; }
     Q_INVOKABLE bool webIsOn() const { return web_->settings().on; }
     Q_INVOKABLE QVariantMap webColors() const { return toJson(web_->colors()).toVariantMap(); }
-    Q_INVOKABLE QString webStyle() const
+    Q_INVOKABLE QString webStyle() const { return webFile(QStringLiteral("mixer.css")); }
+    Q_INVOKABLE QString webThemes() const { return webFile(QStringLiteral("themes.js")); }
+    static QString webFile(const QString &name)
     {
-        QFile file(QStringLiteral(":/web/src/web/mixer.css"));
+        QFile file(QStringLiteral(":/web/src/web/") + name);
         return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
     }
     // A browser with this key opens the page.

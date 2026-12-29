@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Remote control from browsers as a whole: keeps the settings and the browsers that are
-// allowed. For the Server each of those is one more window. What browsers must not do or
-// see is stopped here.
+// allowed. For the Server each of those is one more window, and can do the same.
 #pragma once
 
 #include "ipc/messages.h"

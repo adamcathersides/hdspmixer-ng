@@ -112,7 +112,8 @@ add_library(service STATIC
 )
 # What browsers get. The names are those in web_server.cpp.
 qt_add_resources(service web PREFIX /web FILES
-    src/web/index.html src/web/mixer.css src/web/mixer.js
+    src/web/index.html src/web/mixer.css src/web/themes.js src/web/mixer.js
+    src/web/menus.js src/web/pages.js
     data/hdspmixerng.svg src/app/fonts/BarlowSemiCondensed-Medium.ttf
 )
 target_link_libraries(service PUBLIC core card midi osc ipc Qt6::Core Qt6::Network Qt6::WebSockets)

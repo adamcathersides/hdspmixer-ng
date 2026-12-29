@@ -67,6 +67,12 @@ Item {
             compare(Object.keys(own).sort(), Object.keys(wanted).sort());
             if (data.tag === "dark")
                 compare(own, wanted);
+            // The page has all themes to choose from.
+            const there = Rig.webThemes().match(new RegExp(data.tag + ": \\{ title: '([^']*)', colors: \\{([^}]*)\\}"));
+            compare(there[1], Theme.now.title);
+            const colors = {};
+            there[2].replace(/(\w+): '(#[0-9a-f]+)'/g, (all, name, color) => { colors[name] = color; });
+            compare(colors, wanted);
             Look.theme = "dark";
         }
 
