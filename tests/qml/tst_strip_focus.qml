@@ -62,6 +62,7 @@ StripScene {
                 wait(50);
                 Rig.setDoubleSpeed(false);
                 tryCompare(Mixer.inputs, "count", 26);
+                awaitStrips(26);
                 mixer.scrollX = 0;
                 wait(100);
             }
