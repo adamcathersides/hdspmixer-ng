@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The window as small as the control room.
+// The small window with only the control room.
 import QtQuick
 import QtTest
 import Hdspmixer
@@ -9,93 +9,114 @@ WindowCase {
     id: root
     name: "Mini"
 
-    function panel() { return child("panel"); }
-    function level(name) { return findChild(panel(), name); }
-    function mini() {
+    readonly property Window small: main?.miniWindow ?? null
+    function panel() { return findChild(small.contentItem, "miniPanel"); }
+    function inPanel(name) { return findChild(panel(), name); }
+    function open() {
         main.setMini(true);
-        verify(main.mini);
-        waitForRendering(main.contentItem, 100);
+        verify(main.mini && small.visible);
+        tryCompare(small, "active", true);
+        waitForRendering(small.contentItem, 200);
     }
     function setMain() {
         Mixer.setRole(0, "main");
         tryCompare(Mixer, "mainPair", 0);
     }
 
-    function test_thereAndBack() {
-        panel().expanded = false;
+    function test_beside() {
         keyClick("n");
-        verify(main.mini && panel().expanded && panel().visible);
-        tryCompare(main, "width", Theme.panelWidth + 20);
-        compare(panel().width, main.width);
-        tryVerify(() => main.height === main.miniHeight || main.height === Screen.desktopAvailableHeight);
-        verify(!mixer().visible && !child("title").visible && !Mixer.metersWanted);
-        keyClick("n");
-        verify(!main.mini && !panel().expanded && mixer().visible && Mixer.metersWanted);
+        verify(main.mini && main.visible && Mixer.metersWanted);
         compare(main.width, 1300);
-        compare(main.height, 800);
-        verify(mixer().activeFocus);
+        tryCompare(small, "width", Theme.panelWidth + 20);
+        verify(child("miniButton").open);
+        tryCompare(small, "active", true);
+        keyClick("n");
+        tryCompare(main, "mini", false);
+        verify(main.visible && !small);
 
-        panel().expanded = true;
-        waitForRendering(main.contentItem, 100);
+        main.requestActivate();
+        tryCompare(main, "active", true);
         mouseClick(child("miniButton"));
         tryCompare(main, "mini", true);
-        waitForRendering(main.contentItem, 100);
+        waitForRendering(small.contentItem, 200);
         wait(400); // no double-click
-        mouseClick(child("miniButton"));
+        mouseClick(inPanel("miniButton"));
         tryCompare(main, "mini", false);
-        compare(main.width, 1300);
     }
     // All of it is seen, with Main and without
     function test_height() {
-        mini();
-        tryCompare(main, "height", main.miniHeight);
+        open();
+        tryCompare(small, "height", small.fitHeight);
         compare(panel().maxScroll, 0);
         setMain();
-        tryVerify(() => main.height === main.miniHeight && panel().maxScroll === 0);
+        tryVerify(() => small.height === small.fitHeight && panel().maxScroll === 0);
     }
-    function test_views() {
-        main.showView("matrix");
-        mini();
-        verify(!child("matrix").visible);
-        main.setMini(false);
-        verify(child("matrix").visible && main.matrixShown);
-        mini();
+    function test_withoutTheOther() {
+        setMain();
+        open();
+        main.close();
+        verify(!main.visible && small.visible && !Mixer.metersWanted);
+        mouseClick(inPanel("dim"));
+        tryVerify(() => Rig.value("/master/dim") === 1);
+        main.setMini(false); // or nothing would be left
+        verify(main.visible);
+        tryCompare(main, "mini", false);
+        compare(main.width, 1300);
+        compare(main.height, 800);
+    }
+    function test_closedByTheDesktop() {
+        open();
+        small.close();
+        tryCompare(main, "mini", false);
+        verify(main.visible);
+        open(); // and again
+    }
+    function test_keysForTheOther() {
+        open();
+        main.close();
         keyClick("v");
-        verify(!main.mini && main.metersShown);
-        mini();
+        verify(main.visible && main.metersShown && main.mini);
+        small.requestActivate();
+        tryCompare(small, "active", true);
+        keyClick("x");
+        verify(main.matrixShown);
+        small.requestActivate();
+        tryCompare(small, "active", true);
         keyClick("k");
-        verify(!main.mini && child("cardPage").open);
-        mini(); // closes the page
-        verify(!child("cardPage").open);
-    }
-    // Keys whose effect nobody would see
-    function test_keys() {
-        mini();
-        const sizing = Look.sizing;
-        for (const key of ["1", "2", "s", "z", "c"])
-            keyClick(key);
-        keyClick("+", Qt.ControlModifier);
-        verify(main.mini && panel().expanded && mixer().rows[0].expanded && mixer().rows[1].expanded);
-        verify(!Look.perStripOutputs);
-        compare(Look.sizing, sizing);
+        verify(child("cardPage").open);
     }
     function test_monitor() {
         setMain();
-        mini();
-        mouseClick(findChild(panel(), "dim"));
+        open();
+        mouseClick(inPanel("dim"));
         tryVerify(() => Rig.value("/master/dim") === 1);
         keyClick("d");
         tryVerify(() => Rig.value("/master/dim") === 0);
     }
-    function test_mainLevel() {
-        verify(!level("mainLevels").visible);
+    // It ends with the window in which it is held.
+    function test_talk() {
         setMain();
-        verify(!level("mainLevels").visible); // in the full window
+        Mixer.setTalkInput(0);
+        tryCompare(Mixer, "talkInput", 0);
+        open();
+        keyPress("t");
+        tryVerify(() => Rig.value("/talkback/on") === 1);
+        keyRelease("t");
+        tryVerify(() => Rig.value("/talkback/on") === 0);
+        keyPress("t");
+        tryVerify(() => Rig.value("/talkback/on") === 1);
+        small.close();
+        tryVerify(() => Rig.value("/talkback/on") === 0);
+        tryCompare(main, "mini", false);
+    }
+    function test_mainLevel() {
+        setMain();
+        verify(!findChild(child("panel"), "mainLevels").visible); // the mixer has it
         Mixer.set("/output/1/level", 0.5);
         Mixer.set("/output/2/level", 0.5);
-        mini();
-        verify(level("mainLevels").visible && level("mainLevelRight").visible);
-        const slider = findChild(level("mainLevel"), "slider");
+        open();
+        verify(inPanel("mainLevels").visible && inPanel("mainLevelRight").visible);
+        const slider = findChild(inPanel("mainLevel"), "slider");
         tryVerify(() => Math.abs(Rig.value("/output/1/level") - 0.5) < 1e-3);
         // A press alone, or two, change nothing.
         mouseClick(slider, 5, 5);
@@ -115,90 +136,62 @@ WindowCase {
         const low = Rig.value("/output/1/level");
         keyClick(Qt.Key_Right);
         tryVerify(() => Rig.value("/output/1/level") > low);
+        keyClick("z", Qt.ControlModifier);
+        tryVerify(() => Math.abs(Rig.value("/output/1/level") - low) < 1e-3);
 
         Mixer.set("/output/1/link", 1);
-        tryCompare(level("mainLevelRight"), "visible", false);
+        tryCompare(inPanel("mainLevelRight"), "visible", false);
         mouseWheel(slider, slider.width / 2, 5, 0, -120);
         tryVerify(() => Rig.value("/output/2/level") < 0.49);
     }
-    function test_fullscreen() {
-        main.setFullscreen(true);
-        tryCompare(main, "fullscreen", true);
-        wait(300);
-        mini();
-        tryCompare(main, "fullscreen", false);
-        tryCompare(main, "width", Theme.panelWidth + 20);
-        main.setMini(false);
-        compare(main.width, 1300);
-        mini();
-        keyClick(Qt.Key_F11);
-        verify(!main.mini);
-        tryCompare(main, "fullscreen", true);
-    }
-    function test_maximized() {
-        main.showMaximized();
-        tryCompare(main, "visibility", Window.Maximized);
-        wait(300); // for the desktop, if there is one
-        mini();
-        tryCompare(main, "visibility", Window.Windowed);
-        tryCompare(main, "width", Theme.panelWidth + 20);
-        wait(300);
-        compare(main.width, Theme.panelWidth + 20);
-        main.setMini(false);
-        tryCompare(main, "visibility", Window.Maximized);
-        wait(300);
-        main.showNormal();
-        tryVerify(() => !main.sizeLost && main.width === 1300 && main.height === 800);
-        wait(300);
-        compare(main.width, 1300);
-    }
+    // A drag follows the pointer whatever size either window has.
     function test_zoom() {
+        setMain();
+        Mixer.set("/output/1/level", 0.5);
+        main.width = 700;
+        Look.sizing = "scaled";
+        tryVerify(() => Theme.zoom < 1);
+        open();
+        compare(small.zoom, 1);
+        const slider = findChild(inPanel("mainLevel"), "slider");
+        tryVerify(() => Math.abs(Rig.value("/output/1/level") - 0.5) < 1e-3);
+        const from = slider.shownPosition;
+        mousePress(slider, 100, 5);
+        mouseMove(slider, 60, 5);
+        near(slider.shownPosition, from - 40 / slider.travel);
+        mouseRelease(slider, 60, 5);
+        Look.sizing = "traditional";
+        tryCompare(small, "width", Theme.panelWidth + 20);
         Look.zoom = 120;
         Look.sizing = "zoom";
-        mini();
-        compare(Theme.zoom, 1.2);
-        tryCompare(main, "width", Math.ceil((Theme.panelWidth + 20) * 1.2));
-        main.setMini(false);
-        compare(main.width, 1300);
-        compare(Theme.zoom, 1.2);
-        Look.sizing = "scaled";
-        mini();
-        verify(Theme.zoom >= 1);
-        main.setMini(false);
+        main.width = 1300;
+        tryCompare(small, "width", Math.ceil((Theme.panelWidth + 20) * 1.2));
         Look.sizing = "traditional";
+    }
+    // Only in the window of what they are about
+    function test_tips() {
+        open();
+        const button = inPanel("miniButton");
+        Tips.showNow(button, "about it");
+        tryCompare(findChild(small.contentItem, "tip"), "opacity", 1);
+        verify(!child("tip").visible);
+        Tips.hideAny();
     }
     function test_learning() {
         setMain();
-        mini();
+        open();
+        main.close();
         Mixer.learn("/master/dim");
-        tryCompare(main, "mini", false);
+        tryCompare(main, "visible", true);
         Mixer.midi.dismiss();
     }
     function test_serviceGone() {
-        mini();
+        open();
         Rig.setPresent(false);
-        tryCompare(child("message"), "visible", true);
+        tryCompare(findChild(small.contentItem, "miniMessage"), "visible", true);
         verify(main.mini);
-        keyClick("n");
-        verify(!main.mini);
         Rig.setPresent(true);
         tryCompare(main, "ready", true);
-    }
-    // It starts in full, with the size from before.
-    function test_memory() {
-        let window = createTemporaryObject(mainComponent, null, { memory: Rig.newMemory() });
-        tryCompare(window, "wasReady", true);
-        window.width = 700;
-        window.height = 500;
-        wait(50);
-        window.setMini(true);
-        wait(50);
-        window.close();
-        window.destroy();
-        wait(0);
-        window = createTemporaryObject(mainComponent, null, { memory: Rig.newMemory() });
-        verify(!window.mini);
-        compare(window.width, 700);
-        compare(window.height, 500);
+        verify(panel().visible);
     }
 }

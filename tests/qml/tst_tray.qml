@@ -85,10 +85,11 @@ WindowCase {
         host.chosen("show");
         verify(!main.visible);
         compare(host.entry("show").text, qsTr("Show mixer"));
+        host.chosen("mini"); // by itself
+        verify(!main.visible && main.mini && host.entry("mini").checked);
         host.chosen("mini");
-        verify(main.visible && main.mini && host.entry("mini").checked);
-        host.chosen("mini");
-        verify(!main.mini && !host.entry("mini").checked);
+        tryCompare(main, "mini", false);
+        verify(!main.visible && !host.entry("mini").checked);
         Rig.setPresent(false);
         tryVerify(() => !host.entry("settings").enabled);
         Rig.setPresent(true);
@@ -99,7 +100,7 @@ WindowCase {
         main.sleep();
         host.chosen("settings");
         verify(main.visible && child("settingsPage").open);
-        main.showSettings();
+        main.showPage("settings");
         verify(child("settingsPage").open);
     }
     function test_switch() {

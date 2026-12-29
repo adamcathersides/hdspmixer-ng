@@ -5,12 +5,15 @@ import QtQuick
 Item {
     id: root
 
+    // The item may be in another window.
+    readonly property bool wanted: Tips.visible && Tips.item?.Window.window === root.Window.window
+
     Rectangle {
         id: box
 
         readonly property point at: {
             const about = Tips.item;
-            if (!Tips.visible || !about)
+            if (!root.wanted || !about)
                 return Qt.point(0, 0);
             const p = about.mapToItem(root, about.width / 2, 0);
             const below = p.y + about.height + 6;
@@ -26,7 +29,7 @@ Item {
         radius: Theme.focusRadius
         color: Theme.popup
         border.color: Theme.popupLine
-        opacity: Tips.visible ? 1 : 0
+        opacity: root.wanted ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity { NumberAnimation { duration: Theme.transition } }

@@ -19,6 +19,7 @@ MouseArea {
     property bool wheelAdjusts: true
     readonly property real shownValue: dragging ? Math.max(0, Math.min(1, wanted)) : value
 
+    readonly property real zoom: Window.window?.zoom ?? Theme.zoom // the mini window has its own
     property bool dragging: false
     property bool reversed: false // to be set in onStarted
     property real wanted: 0 // may be past the ends: then the handle waits for the pointer
@@ -56,11 +57,11 @@ MouseArea {
     }
     function along(x: real, y: real): real {
         const p = mapToItem(null, x, y);
-        return (vertical ? -p.y : p.x) / Theme.zoom;
+        return (vertical ? -p.y : p.x) / zoom;
     }
     function sideways(x: real, y: real): real {
         const p = mapToItem(null, x, y);
-        return (vertical ? p.x : p.y) / Theme.zoom;
+        return (vertical ? p.x : p.y) / zoom;
     }
     // How far a wheel was turned, up being more.
     function notches(event: WheelEvent): real {
