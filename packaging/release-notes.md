@@ -1,42 +1,37 @@
-hdspmixer-ng is a mixer for RME HDSP and HDSPe cards: mixer, matrix and meter views, a control room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
+hdspmixer-ng is a mixer for RME HDSP and HDSPe sound cards on Linux. It replaces `hdspmixer`, and `hdspconf` for HDSP cards. Pictures and instructions are in the [documentation](https://adamcathersides.github.io/hdspmixer-ng/).
 
-## New in 0.6.0
+- **Mixing:** mixer, matrix and meter views, a separate mix for each output, linked channels, groups, 8 snapshots, undo and redo.
+- **Control room:** Main and Speaker B, dim, mono, talkback, and up to four headphone mixes.
+- **Card settings:** clock source, sync, SPDIF and analog levels of HDSP cards.
+- **Remote control:** MIDI controllers, OSC, a browser, and the window on another computer.
+- **Themes**, a mini window and a system tray icon. A small service keeps the mix while the window is closed.
 
-- **System tray icon:** click it to show or hide the mixer. Closing the window then only hides it. Off by default: switch it on in the settings. GNOME needs an extension for tray icons. See [System tray](https://adamcathersides.github.io/hdspmixer-ng/mixing/window/#system-tray).
-- **Mini window:** now a window of its own (`N`), beside the mixer or without it.
-- **Peak readout:** the highest peak in dB above each fader, in all themes. To hide it, switch off **Peak readout** in the settings.
+## New in 1.0.0
 
-New in 0.5.0: [card settings, window sizes, hidden channels and large meters](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.5.0). **`hdspconf` is no longer needed** for HDSP cards. See [Card settings](https://adamcathersides.github.io/hdspmixer-ng/reference/card/).
+- **Web interface:** the mixer in a browser on a phone, a tablet or another computer, with nothing to install there: levels, pan, meters, matrix, snapshots, monitor controls and talkback. Off by default, and each browser has to be allowed once. See [Web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/).
+- **Meters over OSC**, for apps that ask for them. See [OSC addresses](https://adamcathersides.github.io/hdspmixer-ng/reference/osc-addresses/).
+- **Open Stage Control:** an example page with faders and meters, to use or to make your own interface from. See [Open Stage Control](https://adamcathersides.github.io/hdspmixer-ng/remote-control/open-stage-control/).
+- **Another computer:** how to open the mixer window on a laptop, through SSH. See [Another computer](https://adamcathersides.github.io/hdspmixer-ng/another-computer/).
+- **Fixes:** the keyboard starts on the fader and finds its way back to a link button, and MIDI learning says when to turn a control in the opposite direction.
 
-New in 0.4.0: [the card test](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.4.0). `hdspmixerd --test-card` checks a real card by itself, without cables. **Turn off your speakers and amplifiers first.** See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
+Mixes, snapshots and settings of 0.6.0 are kept. What was new in each older version is in the [list of releases](https://github.com/adamcathersides/hdspmixer-ng/releases).
 
-**Testers wanted:** most cards have not been tried yet. The test writes a report that you can [send on GitHub](https://github.com/adamcathersides/hdspmixer-ng/issues/new?template=card-test.yml), also if all is right. Reports from normal use are just as welcome.
-
-New in 0.3.1: [clearer mutes and solos, and easier keyboard use](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.3.1).
-
-New in 0.3.0: [meters before or after the fader, and the AppImage](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.3.0).
-
-New in 0.2.1: [fixes](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.2.1). **If you use Speaker B and have an older version, please update:** in two cases an output could suddenly get much louder.
-
-New in 0.2.0: [per-strip outputs and view buttons](https://github.com/adamcathersides/hdspmixer-ng/releases/tag/v0.2.0).
-
-If you come from 0.1.1 or older: the buttons of the mute groups now mute their channels, and all mute groups are off after the update.
-
-To update, install the new package, run `hdspmixerd --stop`, and open the window again. For the AppImage, see [Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/).
+**To update,** install the new package, run `hdspmixerd --stop`, and open the window again. The window and the service must be the same version, also on another computer. For the AppImage, see [Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/). If you come from 0.1.1 or older, all mute groups are off after the update.
 
 ## Before you start
 
-**This is a test release: please keep your monitors low when you first try it.**
+**Please keep your monitors low when you first try it.**
 
-- **Tried on two cards only:** an HDSP 9652 at 48 kHz, and an HDSP 9632, which a user reports to work. The card test has passed on the HDSP 9652 at 48 kHz, and has not been tried at other sample rates. All other cards are untested; see the [list of cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/).
-- **Card settings:** tried on an HDSP 9652 only: clock source, clock at 44.1 and 48 kHz, and SPDIF input. The analog levels of other cards have not been tried on a card yet.
-- **System tray:** tested with a stand-in for the desktop's tray only.
-- **Not tested on a card yet:** the new views and window sizes, other sample rates, sleep and resume, and most of the control room, snapshots, groups and undo. They are tested with a simulated card.
-- **AppImage:** it has been tried in containers with a simulated card, but not on a real card or on Linux Mint itself. It has no **Start at login** switch; see [how to keep the service running](https://adamcathersides.github.io/hdspmixer-ng/reference/service/#keep-it-running).
-- **MIDI is experimental.** It has been tried with one controller.
-- **OSC is experimental.** It has not been tried with a real app yet. It has no password, so use it only on a network that you trust.
+- **Tried on two cards only:** an HDSP 9652 at 48 kHz, and an HDSP 9632, which a user reports to work. All other cards are untested; see the [list of cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/).
+- **Tested with a simulated card only:** the web interface, the meters over OSC, sample rates other than 48 kHz, sleep and resume, the analog levels of cards, and most of the control room, snapshots, groups and undo.
+- **MIDI and OSC are experimental.** MIDI has been tried with one controller, and OSC with Open Stage Control.
+- **OSC and the web interface are not encrypted.** Use them only on a network that you trust.
+- **System tray:** tested with a stand-in for the desktop's tray only. GNOME needs an extension for tray icons.
+- **AppImage:** it has no **Start at login** switch; see [how to keep the service running](https://adamcathersides.github.io/hdspmixer-ng/reference/service/#keep-it-running).
 - **Close the old `hdspmixer` first.** The two overwrite each other's levels.
-- **After a reboot the card is silent until the service runs.** Opening the window starts it, which has worked after a reboot on an HDSP 9652. The window also asks once whether to start it at login; that has not been tried on a real card yet.
+- **After a reboot the card is silent until the service runs.** Opening the window starts it, and the window asks once whether to start it at login.
+
+**Testers wanted.** `hdspmixerd --test-card` checks a card by itself, without cables. **Turn off your speakers and amplifiers first.** It writes a report that you can [send on GitHub](https://github.com/adamcathersides/hdspmixer-ng/issues/new?template=card-test.yml), also if all is right. See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
 
 ## Install
 
