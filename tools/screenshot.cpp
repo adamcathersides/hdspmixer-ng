@@ -92,14 +92,17 @@ void mouse(QQuickWindow &window, QEvent::Type type, QPointF at, Qt::MouseButtons
     QCoreApplication::sendEvent(&window, &event);
 }
 
-// Every meter gets a signal that never rests.
-void driveMeters(MixerClient &client, double seconds)
+// Every meter gets a signal that never rests. In a film each has a highest peak of its own,
+// because the number above the fader keeps that.
+void driveMeters(MixerClient &client, double seconds, bool film = false)
 {
     const size_t count = size_t(client.inputs()->rowCount() + client.playbacks()->rowCount()
                                 + client.outputs()->rowCount());
     std::vector<float> peak(count), rms(count);
     for (size_t i = 0; i < count; ++i) {
         peak[i] = float(0.05 + 0.4 * (1 + std::sin(seconds * (5 + double(i) * 0.13) + double(i))));
+        if (film)
+            peak[i] *= float(0.3 + 0.7 * std::fmod(double(i) * 0.618, 1.0));
         rms[i] = 0.6f * peak[i];
     }
     client.meters()->acceptFrame(encodeMeters(peak, rms, std::vector<uint8_t>(count)));
@@ -595,7 +598,7 @@ int main(int argc, char *argv[])
         bench(window, client, parser.value("bench").toInt());
     if (parser.isSet("film")) {
         client.setMetersWanted(false); // ours instead
-        film::Film(window, [&](double t) { driveMeters(client, t); }).run(parser.value("film"), parser.positionalArguments().value(0));
+        film::Film(window, [&](double t) { driveMeters(client, t, true); }).run(parser.value("film"), parser.positionalArguments().value(0));
         return 0;
     }
     const double scale = parser.value("scale").toDouble();
