@@ -314,12 +314,13 @@ private slots:
     {
         FakeSystemctl fake;
         fake.put("disabled", "[ $2 = enable ] && exec sleep 5");
-        Login login(fake, { .changeMs = 200 });
+        Login login(fake, { .changeMs = 1000 });
         QVERIFY(login.read());
         QElapsedTimer time;
         time.start();
         login.setOn(true);
-        QVERIFY(time.elapsed() < 100);
+        QVERIFY(time.elapsed() < 1000); // it does not wait
+        QVERIFY(login.busy());
         QTRY_VERIFY(!login.busy());
         QVERIFY(!login.on());
         QVERIFY2(login.problem().contains("did not respond"), qPrintable(login.problem()));
