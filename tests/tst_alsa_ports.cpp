@@ -11,6 +11,7 @@
 
 #include <array>
 #include <deque>
+#include <map>
 #include <set>
 
 using namespace hdsp;
@@ -141,6 +142,13 @@ struct Rig {
         while (!seq->events.empty());
     }
     bool hears(SeqAddress address) const { return seq->connections.contains({ address, kSelf }); }
+    std::map<int, int> latest() const // of each knob
+    {
+        std::map<int, int> result;
+        for (const MidiInput &input : inputs)
+            result[input.message.number] = input.message.value;
+        return result;
+    }
     QStringList takeLog() { return std::exchange(log, {}); }
 };
 
@@ -338,13 +346,11 @@ private slots:
         QVERIFY(rig.inputs.size() <= 256); // not all in one go
         rig.read();
         QVERIFY(rig.batches <= PortWorker::kMaxOnTheWay);
-        rig.takeLog();
         while (rig.batches-- > 0)
             rig.worker.taken();
-        QStringList kept;
-        QTRY_VERIFY((kept += rig.takeLog()).size() >= 3); // by itself, in the next windows
-        kept.sort();
-        QCOMPARE(kept, (QStringList{ "0=77", "1=31", "9=99" }));
+        // By itself, in the next windows. Some may have got through before, on a slow computer.
+        const std::map<int, int> last{ { 0, 77 }, { 1, 31 }, { 9, 99 } };
+        QTRY_VERIFY(rig.latest() == last);
 
         // Everything from an unknown one must not make us look each time.
         const int before = rig.seq->scans;
