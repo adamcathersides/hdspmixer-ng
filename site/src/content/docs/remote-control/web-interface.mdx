@@ -8,7 +8,7 @@ import { Steps } from '@astrojs/starlight/components';
 The mixer service can show the mixer in a browser. No app is needed. The web interface is off until
 you enable it.
 
-![The web interface on a tablet: buttons for the mixes, Dim, Mono, Speaker B and Talk, and below them the inputs with pan, faders, meters, mute and solo](../../../assets/pictures/web-interface.png)
+![The web interface on a tablet: rows of inputs, playbacks and outputs, and the control room panel at the right](../../../assets/pictures/web-interface.png)
 
 ## Connect
 
@@ -35,25 +35,36 @@ computer.
 
 ## Use
 
-- **Mix:** select the output whose mix the faders show, at the top.
-- **Inputs**, **Playback**, **Outputs:** drag a fader or a pan control. It moves from its present position and does not
-  jump to the finger. Swipe sideways for more channels.
+The page has the views of the window: **Mixer**, **Matrix** and **Meters**. It also has the colours of the window's
+theme, and changes with it.
+
+- **Mix to:** select the output whose mix the faders show, or tap the name of an output.
+- **Rows:** tap **Inputs**, **Playback** or **Outputs** at the left edge to hide that row, and again to show it. A
+  phone starts with the inputs only.
+- **Control room:** tap the title to fold the panel. On a phone held upright it is at the bottom.
+- **Faders and pan:** drag them. They move from their present position and do not jump to the finger. Swipe sideways for
+  more channels.
 - **Level:** tap the number below a fader for a larger fader and steps of 1 dB.
 - **Matrix:** tap a cell to change its level.
-- **Meters:** a red mark at the top is an over. Tap a meter to clear all of them.
+- **Meters:** the number is the highest peak. Tap a meter to reset peaks and overs on this page. **Segments**, in the
+  control room panel, divides the bars into segments.
 - **Talk:** hold it. Talkback ends when you let go, leave the page, or the connection is lost.
-- **Snapshots:** tap a name to recall it.
+- **Snapshots:** tap a name to recall it, or an empty one to store. **⋯** has **Store**, **Rename** and **Clear**.
 
-The window, other browsers, MIDI and OSC follow every change.
+The window, other browsers, MIDI and OSC follow every change of the mix. Hidden rows, the view and **Segments** are kept for
+each browser.
+
+With a keyboard, <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>, <kbd>C</kbd>, <kbd>X</kbd> and <kbd>V</kbd> work as in the
+window.
 
 ## Only in the window
 
-Names, outputs for Main, Speaker B and phones, linked channels, groups, MIDI assignments, and the settings of the card and
-of remote control. The service refuses these from a browser.
+Channel names, outputs for Main, Speaker B and phones, linked channels, groups, hidden channels, MIDI assignments, and the
+settings of the card and of remote control.
 
 ## If the connection is lost
 
 The page connects again by itself. If the browser is out of reach, the service ends its talkback after 6 seconds at
 most.
 
-The web interface has been tried in Chrome and Firefox with the simulated card, not with a real one yet.
+The web interface has been tested in Chrome with the simulated card.

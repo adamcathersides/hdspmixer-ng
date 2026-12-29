@@ -7,6 +7,7 @@ import { sidebar } from './src/sections.mjs';
 export default defineConfig({
 	site: 'https://adamcathersides.github.io',
 	base: '/hdspmixer-ng',
+	redirects: { '/another-computer': '/hdspmixer-ng/remote-control/socket-over-ssh/' }, // linked from release 1.0.0
 	trailingSlash: 'always',
 	vite: { server: { fs: { allow: ['..'] } } }, // the app's fonts
 	integrations: [

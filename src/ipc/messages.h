@@ -14,6 +14,8 @@
 
 #include <QByteArray>
 #include <QByteArrayView>
+#include <QJsonObject>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -27,7 +29,7 @@
 
 namespace hdsp {
 
-inline constexpr int kProtocolVersion = 7;
+inline constexpr int kProtocolVersion = 8;
 // Up to here every integer is exact in JSON.
 inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 
@@ -177,6 +179,16 @@ struct WebAllow {
 struct WebRemove {
     int id;
 };
+// The colours of the window's theme, by name, for the web interface. The service keeps the
+// last ones. "#rrggbb", or "#rrggbbaa" if it is transparent:
+// {"t":"webColors","colors":{"ground":"#202327","ticks":"#ffffff22",...}}
+using WebColors = QMap<QString, QString>;
+struct SetWebColors {
+    WebColors colors;
+};
+// None if there is anything else in it, or too much.
+std::optional<WebColors> webColorsFromJson(const QJsonValue &);
+QJsonObject toJson(const WebColors &);
 // One of the card's own settings, by ALSA's name; see CardControl for the value. An Error if
 // the card refuses it: {"t":"setCard","name":"Sample Clock Source","value":3}
 struct SetCardControl {
@@ -190,7 +202,7 @@ using Request = std::variant<Hello, SetParam, SetCell, RestoreSend, Hold, Channe
                              SubscribeMeters, SetRole, SetTalkInput, SetGroupMember,
                              SnapshotAction, Undo, Redo, MidiLearn, MidiCancel, MidiEdit,
                              MidiRemove, MidiFeedbackSwitch, SetOsc, GetOsc, SetWeb, GetWeb, WebAllow, WebRemove,
-                             SetCardControl, ForgetCardSettings>;
+                             SetWebColors, SetCardControl, ForgetCardSettings>;
 
 // A client may number the requests about the mixer (all but hello and meters),
 // counting up from 1. All messages of the service but status and error

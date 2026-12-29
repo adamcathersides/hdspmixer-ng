@@ -54,6 +54,22 @@ Item {
             tryCompare(Mixer.web.browsers, "length", 0);
         }
 
+        // The page gets every colour that it uses, and shows the dark ones until then.
+        function test_colors_data() { return Theme.all.map(theme => ({ tag: theme.name })); }
+        function test_colors(data) {
+            Look.theme = data.tag;
+            const wanted = Theme.webColors();
+            compare(wanted.ground, String(Theme.ground));
+            tryVerify(() => Rig.webColors().ground === wanted.ground);
+            compare(Object.assign({}, Rig.webColors()), wanted);
+            const root = Rig.webStyle().match(/:root \{([^}]*)\}/)[1], own = {};
+            root.replace(/--(\w+): (#[0-9a-f]+);/g, (all, name, color) => { own[name] = color; });
+            compare(Object.keys(own).sort(), Object.keys(wanted).sort());
+            if (data.tag === "dark")
+                compare(own, wanted);
+            Look.theme = "dark";
+        }
+
         function test_fits_data() { return Theme.all.map(theme => ({ tag: theme.name })); }
         function test_fits(data) {
             Look.theme = data.tag;

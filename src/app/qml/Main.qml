@@ -89,6 +89,12 @@ Window {
             onClosing: Qt.callLater(() => miniLoader.active = false)
         }
     }
+    // For the web interface, when all here has changed
+    function tellColors() { Mixer.web.colors = Theme.webColors(); }
+    Connections {
+        target: Theme
+        function onNowChanged() { Qt.callLater(root.tellColors); }
+    }
     Connections {
         target: Mixer.midi
         function onLearnChanged() {
@@ -209,6 +215,7 @@ Window {
     minimumHeight: leastHeight
     visible: false
     Component.onCompleted: {
+        tellColors();
         // The screen may be another than last time.
         const last = memory?.size ?? Qt.size(-1, -1);
         width = Math.max(minimumWidth, Math.min(last.width > 0 ? last.width : width, Screen.width, Screen.desktopAvailableWidth));

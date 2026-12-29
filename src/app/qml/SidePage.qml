@@ -108,6 +108,8 @@ FocusScope {
             reveal(focusItem);
         }
         function reveal(item: Item) {
+            if (!item) // gone since it asked for this
+                return;
             const top = item.mapToItem(column, 0, 0).y;
             contentY = Math.max(0, Math.min(Math.max(contentY, top + item.height + 12 - height), top - 28));
         }

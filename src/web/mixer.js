@@ -3,8 +3,6 @@
 // decides what a browser may do.
 'use strict';
 
-const kHues = ['#7ab8ff', '#c9a2ff', '#ff9f7d', '#5fd6bb', '#f29bc4', '#a9cf6a', '#e3b77a',
-               '#8fb0c9', '#b4a7d6', '#7fc7d9', '#d99b9b', '#9fc3a0', '#b8b8b8'];
 const kMaxSend = 2;       // +6 dB
 const kCurve = Math.expm1(3);
 const kDragStart = 6;     // pixels, until it is no swipe
@@ -13,12 +11,19 @@ const kFall = 23.7;       // dB per second
 const kHoldMs = 1500;
 
 const $ = selector => document.querySelector(selector);
-const kStrips = $('#strips'), kLevel = $('#level'), kSnapshots = $('#snapshots'), kTalk = $('#talk');
+const kRowsArea = $('#rows'), kPanel = $('#panel'), kTalk = $('#talk');
+const kLevel = $('#level'), kSnapshot = $('#snapshot');
 
 let state = null;         // as the service told it, kept up to date
 let mix = Number(localStorage.mix ?? 0); // the output pair
-let tab = localStorage.tab ?? 'input';
-let shown = [];           // functions, by path, that show a value
+let view = ['matrix', 'meters'].includes(localStorage.view) ? localStorage.view : 'mixer';
+// What is folded away: rows for each view, as a phone has room for three rows of meters
+// but hardly of faders. And the control room.
+const kLow = Math.min(innerWidth, innerHeight) < 600;
+const folded = { mixer: kLow ? ['playback', 'output'] : [], meters: [], panel: innerWidth < 1000,
+                 ...JSON.parse(localStorage.folded ?? '{}') };
+let shown = {};           // functions, by path, that show a value
+let dimmed = [];          // functions that show what mutes and solos do
 let meters = [];          // of the strips in view
 
 // --- Levels and names
@@ -28,21 +33,24 @@ const toLevel = (pos, max) => max * Math.expm1(3 * Math.min(Math.max(pos, 0), 1)
 const toDb = level => 20 * Math.log10(level);
 const dbText = level => {
   const db = toDb(level);
-  return db < -99 ? '−∞' : (db > 0.05 ? '+' : db < -0.05 ? '−' : '') + Math.abs(db).toFixed(1);
+  return db < -99 ? 'off' : (db > 0.05 ? '+' : db < -0.05 ? '−' : '') + Math.abs(db).toFixed(1);
 };
 const panText = pan => {
   const side = Math.round((pan - 0.5) * 200);
   return side === 0 ? 'Centre' : side < 0 ? `Left ${-side}` : `Right ${side}`;
 };
-const hue = pair => kHues[pair % kHues.length];
+const kHues = 13;         // of a theme, one for each output pair, over and over
+const hue = pair => `var(--hue${pair % kHues})`;
 const kRows = { input: 'inputs', playback: 'playbacks', output: 'outputs' };
+const kTitles = { input: 'Inputs', playback: 'Playback', output: 'Outputs' };
 const channels = row => state.layout[kRows[row]];
 const nameOf = (row, ch) => state.names[`${row}/${ch + 1}`] ?? channels(row)[ch].name;
 const pairs = () => channels('output').length >> 1;
+const isLinked = (row, ch) => Boolean(value(`/${row}/${ch + 1}/link`)) && (ch ^ 1) < channels(row).length;
 
 // "Main" for "Main L" and "Main R", "AN 1+2" for "AN 1" and "AN 2"
-function pairName(pair) {
-  const a = nameOf('output', 2 * pair), b = nameOf('output', 2 * pair + 1);
+function pairName(pair, row = 'output') {
+  const a = nameOf(row, 2 * pair), b = nameOf(row, 2 * pair + 1);
   const left = a.match(/^(.*?)[\s_-]*(?:left|l)$/i), right = b.match(/^(.*?)[\s_-]*(?:right|r)$/i);
   if (left && right && left[1] && left[1] === right[1])
     return left[1];
@@ -57,6 +65,36 @@ function roleOf(pair) {
 function mixName(pair) {
   const role = roleOf(pair), name = pairName(pair);
   return !role || name.toLowerCase() === role.toLowerCase() ? name : `${role} (${name})`;
+}
+
+// --- What is heard, as in Mixer::audible
+
+const isSource = row => row !== 'output';
+function groupMuted(row, ch) {
+  const both = isLinked(row, ch) ? [ch + 1, (ch ^ 1) + 1] : [ch + 1];
+  return (state.groups?.mute ?? []).some((strips, i) => value(`/group/mute/${i + 1}`)
+    && strips.some(([r, c]) => r === row && both.includes(c)));
+}
+const isMuted = (row, ch) => Boolean(value(`/${row}/${ch + 1}/mute`));
+const isSoloed = (row, ch) => Boolean(value(`/${row}/${ch + 1}/solo`));
+const anySolo = () => ['input', 'playback'].some(row => channels(row).some((_, ch) => isSoloed(row, ch)));
+function isAudible(row, ch) {
+  const mute = isMuted(row, ch) || groupMuted(row, ch), solo = isSoloed(row, ch), solos = value('/master/solo');
+  return !(value('/master/mute') && mute && !(solo && solos)) && !(solos && anySolo() && !solo);
+}
+let dimPending = false;
+function showDimmed() {
+  if (dimPending)
+    return;
+  dimPending = true;
+  requestAnimationFrame(() => {
+    dimPending = false;
+    if (!state)
+      return;
+    kRowsArea.classList.toggle('mutesOff', !value('/master/mute'));
+    kRowsArea.classList.toggle('solosOff', !value('/master/solo'));
+    dimmed.forEach(update => update());
+  });
 }
 
 // --- The service
@@ -95,6 +133,8 @@ function setCell(row, ch, out, gain) {
 const value = path => state.values[path] ?? 0;
 function show(path) {
   shown[path]?.forEach(update => update());
+  if (/mute|solo/.test(path))
+    showDimmed();
   if (kLevel.open && path === levelPath)
     showLevel();
 }
@@ -106,10 +146,13 @@ function connect() {
   socket.onmessage = ({ data }) => {
     if (typeof data !== 'string')
       return readMeters(data);
+    const message = JSON.parse(data);
+    if (message.t === 'colors')
+      return useColors(localStorage.colors = JSON.stringify(message.colors));
     if (hadState && !known)
       return location.reload(); // the service may be another version, with another page
     known = true;
-    receive(JSON.parse(data));
+    receive(message);
   };
   socket.onclose = () => {
     release();
@@ -120,6 +163,17 @@ function connect() {
     full = false;
   };
 }
+// Those of the window's theme, kept for the next time
+function useColors(json) {
+  const colors = JSON.parse(json), root = document.documentElement.style;
+  for (const [name, color] of Object.entries(colors))
+    root.setProperty(`--${name}`, color);
+  const [r, g, b] = [1, 3, 5].map(at => parseInt(colors.ground.slice(at, at + 2), 16));
+  root.colorScheme = r + 2 * g + b > 512 ? 'light' : 'dark';
+  $('meta[name=theme-color]').content = colors.ground;
+}
+if (localStorage.colors)
+  useColors(localStorage.colors);
 let hadState = false, full = false;
 
 function receive(message) {
@@ -140,20 +194,26 @@ function receive(message) {
     if (state.layout.outputs.length)
       send({ t: 'meters', on: !document.hidden });
     return;
-  case 'changed':
+  case 'changed': {
+    let relinked = false;
     for (const [path, now] of message.c) {
       if (message.ack < (sent.get(path) ?? 0))
         continue; // we have changed it since
       state.values[path] = now;
+      relinked ||= path.endsWith('/link');
       show(path);
     }
-    return showSwitches();
+    return relinked && build();
+  }
   case 'name':
     state.names[`${message.row}/${message.ch}`] = message.v;
     return build();
   case 'roles':
     state.roles = message.roles ?? message;
     return build();
+  case 'groups':
+    state.groups = message;
+    return showDimmed();
   case 'status':
     state.warnings = message.warnings;
     state.card.present = message.present;
@@ -163,7 +223,7 @@ function receive(message) {
     return showSnapshots();
   case 'history':
     state.history = message;
-    return showSwitches();
+    return showHistory();
   case 'error':
     console.warn(message.m);
   }
@@ -176,7 +236,7 @@ function say(title, code = '', text = '') {
   if (!title)
     return;
   kLevel.close();
-  kSnapshots.close();
+  kSnapshot.close();
   $('#message h1').textContent = title;
   $('#message strong').textContent = code;
   $('#message p').textContent = text;
@@ -197,7 +257,8 @@ function whenShown(path, update) {
 }
 
 // Follows a finger from where the control is, and never jumps to it. options has get and
-// put for the position, text, and across if it goes sideways.
+// put for the position, text, across if it goes sideways, and turned(event) if it then goes
+// the other way.
 function makeDraggable(item, options) {
   let start = null;
   const step = by => {
@@ -213,7 +274,8 @@ function makeDraggable(item, options) {
   item.addEventListener('pointerdown', event => {
     if (event.button !== 0 || start)
       return;
-    start = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
+    start = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false,
+              way: options.turned?.(event) ? -1 : 1 };
     item.setPointerCapture(event.pointerId);
   });
   item.addEventListener('pointermove', event => {
@@ -226,9 +288,9 @@ function makeDraggable(item, options) {
         return;
       gesture++;
       options.begin?.();
-      Object.assign(start, { moving: true, from: options.get() - along / length() });
+      Object.assign(start, { moving: true, from: options.get() - start.way * along / length() });
     }
-    options.put(Math.min(Math.max(start.from + along / length(), 0), 1));
+    options.put(Math.min(Math.max(start.from + start.way * along / length(), 0), 1));
   });
   const length = () => options.across ? item.clientWidth - options.cap : item.clientHeight - options.cap;
   for (const end of ['pointerup', 'pointercancel'])
@@ -263,45 +325,154 @@ const hold = path => {
   send({ t: 'hold', p: path, v: value(path), e: gesture });
 };
 
-function makeStrip(row, ch) {
-  const isOutput = row === 'output', base = `/${row}/${ch + 1}`, name = nameOf(row, ch);
+// One channel, or both of a linked pair: the service moves the second one along.
+function makeStrip(parent, row, ch, stereo) {
+  const isOutput = row === 'output', base = `/${row}/${ch + 1}`, pair = ch >> 1;
+  const name = stereo ? pairName(pair, row) : nameOf(row, ch), all = stereo ? [ch, ch + 1] : [ch];
   const level = isOutput ? `${base}/level` : `${base}/send/${mix + 1}/level`;
-  const pan = `${base}/send/${mix + 1}/pan`, max = isOutput ? 1 : kMaxSend;
-  const color = hue(isOutput ? ch >> 1 : mix);
-  const strip = element('section', 'strip', kStrips);
-  strip.style.setProperty('--hue', color);
+  const max = isOutput ? 1 : kMaxSend;
+  const strip = element('section', 'strip', parent);
   strip.setAttribute('aria-label', name);
-  element('h2', '', strip, name);
-
-  if (!isOutput) {
-    const item = element('div', 'pan', strip);
-    element('i', '', item);
-    whenShown(pan, makeDraggable(item, {
-      label: `Pan of ${name}`, across: true, cap: 12, text: () => panText(value(pan)),
-      get: () => value(pan), begin: () => hold(pan), put: pos => set(pan, Math.abs(pos - 0.5) < 0.02 ? 0.5 : pos, gesture),
-    }));
+  const title = element(isOutput ? 'button' : 'h2', 'name', strip, name);
+  if (isOutput) {
+    title.setAttribute('aria-pressed', pair === mix);
+    title.setAttribute('aria-label', `Show the mix to ${name}`);
+    strip.onclick = event => {
+      if (pair !== mix && !event.target.closest('.fader, .meters, .level'))
+        choose(pair);
+    };
+  } else {
+    makePan(strip, base, name, stereo);
   }
-  const travel = element('div', 'travel', strip);
+  const heard = [element('div', 'peaks', strip), element('div', 'travel', strip)];
   const options = {
     label: `Level of ${name}`, text: () => `${dbText(value(level))} dB`,
     get: () => toPos(value(level), max), begin: () => hold(level), put: pos => set(level, toLevel(pos, max), gesture),
   };
-  whenShown(level, makeFader(element('div', 'fader', travel), max, options));
-  addMeter(element('div', 'meter', travel), row, ch);
+  whenShown(level, makeFader(element('div', 'fader', heard[1]), max, options));
+  addMeters(heard[1], heard[0], row, all);
 
   const readout = element('button', 'level', strip);
   readout.onclick = () => openLevel(name, max, {
-    ...options, path: level, hue: color, level: () => value(level), set: to => set(level, to, gesture),
+    ...options, path: level, hue: hue(isOutput ? pair : mix), level: () => value(level), set: to => set(level, to, gesture),
   });
   whenShown(level, () => { readout.textContent = dbText(value(level)); });
-  if (isOutput)
+  if (isOutput) {
+    const role = ch % 2 && !stereo ? '' : roleOf(pair);
+    element('p', 'role', strip, role.replace('Speaker ', '').replace('Phones', 'Ph'));
     return;
+  }
   const switches = element('div', 'switches', strip);
   for (const [kind, letter, label] of [['mute', 'M', 'Mute'], ['solo', 'S', 'Solo']]) {
-    const button = element('button', '', switches, letter);
+    const button = element('button', '', switches, letter), paths = all.map(one => `/${row}/${one + 1}/${kind}`);
+    const isOn = () => paths.some(path => value(path));
     button.dataset.kind = kind;
-    makeSwitch(button, `${base}/${kind}`, `${label} ${name}`);
+    button.setAttribute('aria-label', `${label} ${name}`);
+    button.onclick = () => set(paths[0], isOn() ? 0 : 1);
+    for (const path of paths)
+      whenShown(path, () => button.setAttribute('aria-pressed', isOn()));
+    if (kind === 'mute')
+      dimmed.push(() => button.classList.toggle('byGroup', groupMuted(row, ch)));
   }
+  dimWhenSilent(heard, row, all);
+}
+function dimWhenSilent(items, row, all) {
+  if (isSource(row))
+    dimmed.push(() => {
+      const silent = !all.some(ch => isAudible(row, ch));
+      items.forEach(item => item.classList.toggle('silent', silent));
+    });
+}
+// Of a linked pair, the width: its two marks move in mirror image.
+function makePan(strip, base, name, stereo) {
+  const pan = `${base}/send/${mix + 1}/pan`, item = element('div', 'pan', strip);
+  const other = stereo ? pan.replace(/\d+/, n => Number(n) + 1) : pan;
+  if (stereo) {
+    element('b', '', item);
+    const partner = element('i', 'partner', item);
+    const showPartner = () => {
+      item.style.setProperty('--to', value(other));
+      partner.style.setProperty('--at', value(other));
+    };
+    whenShown(other, showPartner);
+  }
+  element('i', '', item);
+  whenShown(pan, makeDraggable(item, {
+    label: `${stereo ? 'Stereo width' : 'Pan'} of ${name}`, across: true, cap: 12,
+    text: () => stereo ? `${panText(value(pan))} and ${panText(value(other))}` : panText(value(pan)),
+    get: () => value(pan), begin: () => hold(pan),
+    put: pos => set(pan, Math.abs(pos - 0.5) < 0.02 ? 0.5 : pos, gesture),
+    turned: event => {
+      const at = (event.clientX - item.getBoundingClientRect().left) / item.clientWidth;
+      return stereo && Math.abs(at - value(other)) < Math.abs(at - value(pan));
+    },
+  }));
+}
+// Only the name and large meters
+function makeMeterStrip(parent, row, ch, stereo) {
+  const all = stereo ? [ch, ch + 1] : [ch], strip = element('section', 'strip', parent);
+  const name = stereo ? pairName(ch >> 1, row) : nameOf(row, ch);
+  strip.setAttribute('aria-label', name);
+  element('h2', 'name', strip, name);
+  const heard = [element('div', 'peaks', strip), element('div', 'travel', strip)];
+  addMeters(heard[1], heard[0], row, all);
+  const marks = element('div', 'marks', strip);
+  if (!isSource(row))
+    return;
+  const mute = element('b', 'mute', marks, 'M'), solo = element('b', 'solo', marks, 'S');
+  dimmed.push(() => {
+    const muted = all.some(one => isMuted(row, one));
+    mute.hidden = !muted && !groupMuted(row, ch);
+    mute.classList.toggle('byGroup', !muted);
+    solo.hidden = !all.some(one => isSoloed(row, one));
+  });
+  dimWhenSilent(heard, row, all);
+}
+
+// All inputs, playbacks or outputs, with a title that folds them away
+function makeRow(row) {
+  const isFolded = folded[view].includes(row), item = element('section', `row ${row}`, kRowsArea);
+  item.classList.toggle('folded', isFolded);
+  const title = element('button', 'title', item);
+  element('span', '', title, kTitles[row]);
+  title.setAttribute('aria-expanded', !isFolded);
+  title.onclick = () => foldRow(row);
+  if (isFolded)
+    return;
+  const make = view === 'meters' ? makeMeterStrip : makeStrip, count = channels(row).length;
+  for (let ch = 0; ch < count; ch += 2) {
+    const pair = element('div', 'pair', item), stereo = isLinked(row, ch);
+    pair.style.setProperty('--hue', hue(row === 'output' ? ch >> 1 : mix));
+    pair.classList.toggle('selected', view === 'mixer' && row === 'output' && ch >> 1 === mix);
+    make(pair, row, ch, stereo);
+    if (!stereo && ch + 1 < count)
+      make(pair, row, ch + 1, false);
+  }
+}
+function foldRow(row) {
+  const rows = folded[view];
+  folded[view] = rows.includes(row) ? rows.filter(other => other !== row) : [...rows, row];
+  localStorage.folded = JSON.stringify(folded);
+  build();
+  kRowsArea.querySelector(`.${row} .title`).focus({ preventScroll: true });
+}
+function foldPanel() {
+  folded.panel = !folded.panel;
+  localStorage.folded = JSON.stringify(folded);
+  showPanel();
+}
+function showPanel() {
+  kPanel.classList.toggle('folded', folded.panel);
+  $('#panelTitle').setAttribute('aria-expanded', !folded.panel);
+}
+function showSegments() {
+  $('#segments').setAttribute('aria-pressed', segmented);
+  kRowsArea.classList.toggle('segments', segmented);
+}
+// What is on, for when the panel is folded
+function showLights() {
+  const on = [['dim', 'Dim'], ['mono', 'Mono'], ['speakerB', 'B']].filter(([path]) => value(`/master/${path}`));
+  $('#lights').replaceChildren(...on.map(([, text]) => element('i', '', null, text)));
 }
 function makeSwitch(button, path, label) {
   button.setAttribute('aria-label', label);
@@ -392,29 +563,51 @@ function readMeters(data) {
   const n = data.byteLength / 9;
   if (!state || !Number.isInteger(n))
     return;
-  const view = new DataView(data);
+  const levels = new DataView(data);
   for (const meter of meters) {
     if (meter.index >= n)
       continue;
-    meter.peak = Math.max(meter.peak, view.getFloat32(4 * meter.index, true));
-    meter.rms = view.getFloat32(4 * (n + meter.index), true);
-    if (view.getUint8(8 * n + meter.index))
-      meter.item.classList.add('over');
+    const peak = levels.getFloat32(4 * meter.index, true);
+    meter.peak = Math.max(meter.peak, peak);
+    meter.top = Math.max(meter.top, peak);
+    meter.rms = levels.getFloat32(4 * (n + meter.index), true);
+    meter.over ||= Boolean(levels.getUint8(8 * n + meter.index));
   }
 }
 const fraction = level => level > 0 ? Math.min(Math.max(1 + toDb(level) / kMeterRange, 0), 1) : 0;
 
-function addMeter(item, row, ch) {
-  const index = ch + (row === 'input' ? 0 : channels('input').length)
-    + (row === 'output' ? channels('playback').length : 0);
-  const meter = { item, index, peak: 0, rms: 0, bar: 0, held: 0, heldAt: 0,
-                  hasRms: row !== 'output' || state.card.outputRms !== false,
-                  cover: element('b', '', item), line: element('i', '', item) };
-  meter.line.hidden = true;
-  item.title = 'Clear overs';
-  item.onclick = () => meters.forEach(other => other.item.classList.remove('over'));
-  meters.push(meter);
+let tops = [];            // highest peak and over of each channel since the last reset, by index
+function addMeters(travel, peaks, row, all) {
+  const both = element('div', 'meters', travel);
+  both.title = peaks.title = 'Reset peaks and overs';
+  both.onclick = peaks.onclick = () => {
+    tops = [];
+    for (const meter of meters)
+      Object.assign(meter, { top: 0, over: false, held: 0 });
+  };
+  for (const ch of all) {
+    const item = element('div', 'meter', both), number = element('span', '', peaks);
+    const index = ch + (row === 'input' ? 0 : channels('input').length)
+      + (row === 'output' ? channels('playback').length : 0);
+    const meter = { item, number, index, peak: 0, rms: 0, bar: 0, held: 0, heldAt: 0, top: 0, over: false,
+                    ...tops[index], hasRms: row !== 'output' || state.card.outputRms !== false,
+                    cover: element('b', '', item), line: element('i', '', item) };
+    meter.line.hidden = true;
+    meters.push(meter);
+  }
 }
+const topText = ({ top, over }) => over ? 'Ovr' : top > 1e-5 ? dbText(Math.min(top, 1)) : '−∞';
+// Whole segments, or as it is. A line is within the last one that is lit.
+const kSegment = 4;       // pixels, with the gap; as in mixer.css
+let segmented = Boolean(localStorage.segments);
+function inSteps(meter, part, less = 0) {
+  if (!segmented || !part)
+    return part;
+  meter.length ??= meter.item.clientHeight;
+  const steps = Math.round(part * Math.floor((meter.length + 1) / kSegment));
+  return meter.length ? Math.min(Math.max(steps - less, 0) * kSegment / meter.length, 1) : 0;
+}
+addEventListener('resize', () => meters.forEach(meter => { delete meter.length; }));
 let lastFrame = 0;
 function drawMeters(now) {
   const fall = Math.min(now - lastFrame, 100) / 1000 * kFall / kMeterRange;
@@ -428,14 +621,22 @@ function drawMeters(now) {
       meter.held = Math.max(peak, meter.held - fall);
     }
     meter.peak = 0;
-    if (bar !== meter.bar)
-      meter.cover.style.transform = `scaleY(${1 - bar})`;
-    if (meter.held !== meter.drawn) {
+    const drawnBar = inSteps(meter, bar), drawnLine = inSteps(meter, meter.held, 1);
+    if (drawnBar !== meter.drawnBar)
+      meter.cover.style.transform = `scaleY(${1 - drawnBar})`;
+    if (drawnLine !== meter.drawnLine) {
       meter.line.hidden = !meter.held;
-      meter.line.style.transform = `translateY(${-100 * meter.held}%)`;
+      meter.line.style.transform = `translateY(${-100 * drawnLine}%)`;
+    }
+    Object.assign(meter, { drawnBar, drawnLine });
+    if (meter.top !== meter.shownTop || meter.over !== meter.shownOver) {
+      meter.number.textContent = topText(meter);
+      for (const item of [meter.item, meter.number])
+        item.classList.toggle('over', meter.over);
+      meter.shownTop = meter.top;
+      meter.shownOver = meter.over;
     }
     meter.bar = bar;
-    meter.drawn = meter.held;
   }
   requestAnimationFrame(drawMeters);
 }
@@ -487,39 +688,38 @@ document.addEventListener('visibilitychange', () => {
 
 // --- The page
 
-// Anew, for another layout, tab, mix or name
+// Anew, for another layout, view, mix, name or link
 function build() {
   shown = {};
+  dimmed = [];
+  for (const { index, top, over } of meters)
+    tops[index] = { top, over };
   meters = [];
-  const at = kStrips.scrollLeft;
-  kStrips.replaceChildren();
+  const { scrollLeft, scrollTop } = kRowsArea;
+  kRowsArea.replaceChildren();
   $('#matrix table').replaceChildren();
   if (mix >= pairs())
     mix = 0;
-  $('#strips').hidden = tab === 'matrix';
-  $('#matrix').hidden = tab !== 'matrix';
+  kRowsArea.hidden = view === 'matrix';
+  $('#matrix').hidden = view !== 'matrix';
+  kRowsArea.classList.toggle('large', view === 'meters');
+  kRowsArea.style.setProperty('--pairs', Math.max(...Object.keys(kRows).map(row => channels(row).length + 1 >> 1), 1));
   document.documentElement.style.setProperty('--hue', hue(mix));
-  if (tab === 'matrix')
+  if (view === 'matrix')
     buildMatrix();
   else
-    channels(tab).forEach((_, ch) => makeStrip(tab, ch));
-  kStrips.scrollLeft = at;
+    Object.keys(kRows).forEach(makeRow);
+  kRowsArea.scrollTo(scrollLeft, scrollTop);
 
   // Those with a role first
   const order = [...Array(pairs()).keys()].sort((a, b) => !roleOf(a) - !roleOf(b) || a - b);
   $('#mix').replaceChildren(...order.map(pair => new Option(mixName(pair), pair, false, pair === mix)));
-  $('#mixes').replaceChildren(...order.map(pair => {
-    const button = element('button', '', null, mixName(pair));
-    button.setAttribute('role', 'radio');
-    button.setAttribute('aria-checked', pair === mix);
-    button.onclick = () => choose(pair, tab);
-    return button;
-  }));
-  $('#mixes [aria-checked=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  for (const button of document.querySelectorAll('[data-tab]'))
-    button.setAttribute('aria-selected', button.dataset.tab === tab);
-  for (const button of document.querySelectorAll('[data-switch]'))
+  for (const button of document.querySelectorAll('[data-view]'))
+    button.setAttribute('aria-selected', button.dataset.view === view);
+  for (const button of document.querySelectorAll('[data-switch]')) {
     makeSwitch(button, button.dataset.switch, button.textContent);
+    whenShown(button.dataset.switch, showLights);
+  }
   $('#speakerB').hidden = !state.roles.speakerB;
   kTalk.disabled = !state.roles.main || !state.roles.talkInput;
   whenShown('/talkback/on', () => {
@@ -527,21 +727,22 @@ function build() {
     if (!value('/talkback/on'))
       talking = null; // the service has ended it
   });
-  showSwitches();
+  showDimmed();
+  showPanel();
+  showSegments();
+  showHistory();
   showWarnings();
   showSnapshots();
 }
-function choose(pair, newTab) {
+function choose(pair, newView = view) {
   mix = pair;
-  if (tab !== newTab)
-    kStrips.scrollLeft = 0;
-  tab = newTab;
+  view = newView;
   localStorage.mix = mix;
-  localStorage.tab = tab;
+  localStorage.view = view;
   flush();
   build();
 }
-function showSwitches() {
+function showHistory() {
   $('#undo').disabled = !state.history.undo;
   $('#redo').disabled = !state.history.redo;
 }
@@ -549,49 +750,79 @@ function showWarnings() {
   $('#warnings').hidden = !state.warnings.length;
   $('#warnings').textContent = state.warnings.join(' ');
 }
+const act = (slot, what, more) => send({ t: 'snapshot', slot, do: what, ...more });
 function showSnapshots() {
   const { slots, active, modified } = state.snapshots;
-  $('#showSnapshots').textContent = active ? slots[active - 1].name + (modified ? ' *' : '') : 'Snapshots';
-  kSnapshots.querySelector('ol').replaceChildren(...slots.map(({ name, filled }, i) => {
-    const slot = i + 1, item = element('li');
-    const add = (text, label, enabled, action) => {
-      const button = element('button', '', item, text);
-      button.setAttribute('aria-label', `${label} ${name}`);
-      button.disabled = !enabled;
-      button.onclick = action;
-      return button;
-    };
-    const act = (what, more) => send({ t: 'snapshot', slot, do: what, ...more });
-    add(name, 'Recall', filled, () => {
-      act('recall');
-      kSnapshots.close();
-    }).setAttribute('aria-pressed', active === slot);
-    add('Store', 'Store', true, () => {
-      if (!filled || confirm(`Replace “${name}” with the present mix?`))
-        act('store');
-    });
-    add('Rename', 'Rename', filled, () => {
-      const typed = prompt('Name of the snapshot', name);
-      if (typed !== null)
-        act('rename', { name: typed.slice(0, 100) }); // the service shortens it further
-    });
-    add('Clear', 'Clear', filled, () => {
-      if (confirm(`Clear “${name}”?`))
-        act('clear');
-    });
+  $('#snapshots ol').replaceChildren(...slots.map(({ name, filled }, i) => {
+    const slot = i + 1, item = element('li'), main = element('button', filled ? '' : 'empty', item);
+    element('small', '', main, slot);
+    element('span', '', main, name);
+    if (active === slot && modified)
+      element('small', '', main, 'edited');
+    main.setAttribute('aria-label', `${filled ? 'Recall' : 'Store'} ${name}`);
+    main.setAttribute('aria-pressed', active === slot);
+    main.onclick = () => act(slot, filled ? 'recall' : 'store');
+    const more = element('button', 'more', item, '⋯');
+    more.setAttribute('aria-label', `Store, rename or clear ${name}`);
+    more.onclick = () => openSnapshot(slot);
     return item;
   }));
+  if (kSnapshot.open)
+    openSnapshot(snapshotSlot);
+}
+let snapshotSlot = 1;
+function openSnapshot(slot) {
+  const { name, filled } = state.snapshots.slots[slot - 1];
+  snapshotSlot = slot;
+  kSnapshot.querySelector('h2').textContent = name;
+  for (const button of kSnapshot.querySelectorAll('[data-do]')) {
+    button.disabled = !filled && button.dataset.do !== 'store';
+    button.onclick = () => {
+      const what = button.dataset.do;
+      kSnapshot.close();
+      if (what === 'rename') {
+        const typed = prompt('Name of the snapshot', name);
+        if (typed !== null)
+          act(slot, what, { name: typed.slice(0, 100) }); // the service shortens it further
+      } else if (!filled || confirm(what === 'store' ? `Replace “${name}” with the present mix?` : `Clear “${name}”?`)) {
+        act(slot, what);
+      }
+    };
+  }
+  if (!kSnapshot.open)
+    kSnapshot.showModal();
 }
 
-for (const button of document.querySelectorAll('[data-tab]'))
-  button.onclick = () => choose(mix, button.dataset.tab);
-$('#mix').onchange = event => choose(Number(event.target.value), tab);
+for (const button of document.querySelectorAll('[data-view]'))
+  button.onclick = () => choose(mix, button.dataset.view);
+$('#mix').onchange = event => choose(Number(event.target.value));
 $('#undo').onclick = () => send({ t: 'undo' });
 $('#redo').onclick = () => send({ t: 'redo' });
-$('#showSnapshots').onclick = () => kSnapshots.showModal();
-for (const dialog of [kLevel, kSnapshots]) {
+$('#panelTitle').onclick = foldPanel;
+$('#segments').onclick = () => {
+  segmented = !segmented;
+  localStorage.segments = segmented ? 'yes' : '';
+  showSegments();
+};
+for (const dialog of [kLevel, kSnapshot]) {
   dialog.querySelector('.close').onclick = () => dialog.close();
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
 }
+// The keys of the window
+addEventListener('keydown', event => {
+  if (!state || event.repeat || event.ctrlKey || event.altKey || event.metaKey || $('dialog[open]')
+      || event.target.matches('select'))
+    return;
+  const key = event.key.toLowerCase(), row = Object.keys(kRows)[Number(key) - 1];
+  const toggle = other => choose(mix, view === other ? 'mixer' : other);
+  if (row && view !== 'matrix')
+    foldRow(row);
+  else if (key === 'c')
+    foldPanel();
+  else if (key === 'x')
+    toggle('matrix');
+  else if (key === 'v')
+    toggle('meters');
+});
 connect();
 requestAnimationFrame(drawMeters);
