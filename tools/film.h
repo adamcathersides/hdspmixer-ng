@@ -142,7 +142,7 @@ private:
             const int channel = parts[1].toInt() - 1;
             QQuickItem *const row = find(window_.contentItem(), [&](QQuickItem *i) { return i->objectName() == parts[0] && i->property("expanded").isValid(); });
             QQuickItem *const pair = row ? find(row, [&](QQuickItem *i) {
-                return i->property("joined").isValid() && i->property("index") == channel / 2;
+                return i->property("joined").isValid() && i->property("number") == channel / 2;
             }) : nullptr;
             int skip = pair && !pair->property("joined").toBool() ? channel % 2 : 0;
             item = pair ? find(pair, [&](QQuickItem *i) {

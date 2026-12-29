@@ -1,6 +1,6 @@
 # hdspmixer-ng
 
-A mixer for RME HDSP and HDSPe sound cards on Linux. It has mixer and matrix views, a control
+A mixer for RME HDSP and HDSPe sound cards on Linux. It has mixer, matrix and meter views, a control
 room, snapshots, groups, undo, themes, and remote control over MIDI and OSC.
 
 **One program for the mix and the card.** From version 0.5.0, the card is set up here as well: clock

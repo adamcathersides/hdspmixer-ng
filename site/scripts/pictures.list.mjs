@@ -5,7 +5,7 @@ const theme = (name) => ({ size: [1000, 960], args: [...studio, '--folded', '--l
 
 export const pictures = {
 	'theme-dark-full': { size: [1440, 900], args: studio },
-	window: { args: studio, marks: [[15, 130], [15, 415], [15, 700], [140, 26], [972, 26], [1240, 67], [1121, 26]] },
+	window: { args: studio, marks: [[15, 130], [15, 415], [15, 700], [140, 26], [910, 26], [1205, 67], [1121, 26]] },
 	strip: { args: studio, crop: [0, 50, 263, 290], radius: 9, marks: [[14, 65], [14, 86], [14, 147], [76, 225], [14, 295], [14, 319], [84, 281]] },
 	'mix-to-phones': { args: [...studio, '--mix', '3'], crop: [0, 0, 760, 916], marks: [[285, 740], [170, 26], [15, 415]] },
 	marker: { args: [...studio, '--mix', '3'], crop: [0, 340, 390, 290] },
@@ -29,6 +29,7 @@ export const pictures = {
 	'osc-allow': { args: ['--settings', '--osc', 'on'], crop: [760, 556, 320, 374] },
 	'hidden-channels': { args: ['--link', '--hide', 'input/3,input/4'], crop: [0, 50, 420, 300] },
 	'meters-view': { size: [1440, 800], args: ['--link', '--roles', '--meters', '--folded'] },
+	'mini-window': { args: [...studio, '--mini'], crop: [0, 0, 240, 575] },
 	card: { size: [1300, 1000], args: ['--card', 'yes'], crop: [760, 50, 320, 820] },
 	settings: { args: ['--settings'], crop: [760, 50, 320, 842] },
 	meter: { args: ['--roles'], crop: [149, 343, 113, 290], radius: 9, marks: [[184, 540], [184, 454]] },

@@ -9,6 +9,25 @@
 [[maybe_unused]] static const bool offscreen =
     qEnvironmentVariableIsSet("QT_QPA_PLATFORM") || qputenv("QT_QPA_PLATFORM", "offscreen");
 
+// The offscreen platform says this whenever a window changes its smallest size.
+static QtMessageHandler testlib = nullptr;
+static void withoutSizeHints(QtMsgType type, const QMessageLogContext &context, const QString &text)
+{
+    if (testlib && !text.startsWith(QLatin1String("This plugin does not support propagateSizeHints")))
+        testlib(type, context, text);
+}
+
+class Platform : public QObject {
+    Q_OBJECT
+public:
+    // To be called in a test, because testlib's handler comes just before the first.
+    Q_INVOKABLE void ignoreSizeHints()
+    {
+        if (const QtMessageHandler before = qInstallMessageHandler(withoutSizeHints); before != withoutSizeHints)
+            testlib = before;
+    }
+};
+
 class Setup : public QObject {
     Q_OBJECT
 public slots:
@@ -16,10 +35,12 @@ public slots:
     void qmlEngineAvailable(QQmlEngine *)
     {
         qmlRegisterSingletonInstance("Rig", 1, 0, "Rig", rig_.get());
+        qmlRegisterSingletonInstance("Rig", 1, 0, "Platform", &platform_);
     }
     void cleanupTestCase() { rig_.reset(); }
 
 private:
+    Platform platform_;
     std::unique_ptr<hdsp::UiRig> rig_; // needs the application
 };
 

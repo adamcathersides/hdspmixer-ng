@@ -11,6 +11,7 @@ Rectangle {
     property string notice // less than a warning, more than a hint
     property string readout // of the matrix
 
+    property bool compact: false // room for one thing only
     signal cardRequested // its name was clicked
     readonly property int roomiest: hint.urgent ? 48 : 30 // whatever the width
     implicitHeight: Math.max(30, Math.ceil(hint.implicitHeight) + 12)
@@ -26,6 +27,7 @@ Rectangle {
 
         Row {
             id: cardRow
+            visible: !root.compact || !hint.urgent
             readonly property string tip: qsTr("Clock, SPDIF and levels of the card (K)")
             TapHandler { onTapped: if (root.ready) root.cardRequested() }
             HoverHandler { onHoveredChanged: hovered && root.ready ? Tips.show(cardRow, cardRow.tip) : Tips.hide(cardRow) }
@@ -47,7 +49,7 @@ Rectangle {
                 })[Mixer.sampleSpeed] ?? ""
                 text: !Mixer.connected ? (Launcher.starting ? qsTr("Starting") : qsTr("Not connected"))
                     : !Mixer.cardPresent ? qsTr("No card")
-                    : rate === "" ? Mixer.cardName : Mixer.cardName + ", " + rate
+                    : root.compact && rate !== "" ? rate : rate === "" ? Mixer.cardName : Mixer.cardName + ", " + rate
             }
         }
 

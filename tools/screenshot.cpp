@@ -331,6 +331,7 @@ int main(int argc, char *argv[])
     parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
     parser.addOption({ "settings", "Show the settings page." });
     parser.addOption({ "meters", "Show the view with large meters." });
+    parser.addOption({ "mini", "Show the mini window." });
     parser.addOption({ "hide", "Hide these pairs, as input/5,output/9, counting from 1.", "pairs" });
     parser.addOption({ "reveal", "Show the hidden inputs dimmed." });
     parser.addOption({ "card", "Show the card page; with analog, for a card with those levels.", "what" });
@@ -509,6 +510,10 @@ int main(int argc, char *argv[])
         wait(300);
         findItem(window.contentItem(), QStringLiteral("midiSettings"))->setProperty("unfolded", 5); // the pan
     }
+    if (parser.isSet("mini")) {
+        QMetaObject::invokeMethod(&window, "setMini", Q_ARG(bool, true));
+        wait(400);
+    }
     if (parser.isSet("settings") || parser.isSet("card") || parser.isSet("info") || parser.isSet("fold") || login == "fail")
         wait(400);
     if (parser.isSet("ask")) {
@@ -531,7 +536,7 @@ int main(int argc, char *argv[])
         };
         QQuickItem *const row = findRow(window.contentItem());
         const std::function<QQuickItem *(QQuickItem *)> find = [&](QQuickItem *in) -> QQuickItem * {
-            if (in->property("joined").isValid() && in->property("index") == channel / 2)
+            if (in->property("joined").isValid() && in->property("number") == channel / 2)
                 return in;
             for (QQuickItem *child : in->childItems())
                 if (QQuickItem *found = find(child))

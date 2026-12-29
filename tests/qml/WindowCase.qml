@@ -19,6 +19,7 @@ TestCase {
     when: windowShown
 
     function init() {
+        Platform.ignoreSizeHints();
         failOnWarning(/.?/);
         main = createTemporaryObject(mainComponent, null);
         main.width = 1300;
