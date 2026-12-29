@@ -283,7 +283,7 @@ private slots:
 
             const QJsonObject state = browser.hear("state");
             QCOMPARE(state["layout"]["inputs"].toArray().size(), 26);
-            for (const char *secret : { "osc", "web", "midi", "cardSettings", "groups" })
+            for (const char *secret : { "osc", "web", "midi", "cardSettings" })
                 QVERIFY2(!state.contains(QLatin1String(secret)), secret);
             QVERIFY(window->seesWaiting(1));
             QVERIFY(window->web->browsers.size() == 1 && window->web->browsers[0].present);
@@ -333,6 +333,9 @@ private slots:
         browser.say("{'t':'set','p':'/input/1/mute','v':1,'n':1,'g':" + g + "}");
         browser.say("{'t':'cell','row':'input','ch':1,'out':1,'v':0.5,'n':2,'g':" + g + "}");
         QCOMPARE(browser.hear("changed")["ack"].toInt(), 2);
+        QVERIFY(state["groups"].toObject()["mute"].isArray());
+        window.send(SetGroupMember{ GroupKind::Mute, 0, Row::Input, 2, true });
+        QCOMPARE(browser.hear("groups")["mute"][0][0][1].toInt(), 3);
         browser.say("{'t':'snapshot','slot':1,'do':'store','g':" + g + "}");
         QVERIFY(browser.hear("snapshots")["slots"][0]["filled"].toBool());
         browser.say("{'t':'undo','g':" + g + "}");
@@ -340,22 +343,66 @@ private slots:
         browser.say("{'t':'meters','on':true}");
         QTRY_VERIFY_WITH_TIMEOUT(browser.meters > 5, kPatience);
         browser.say("{'t':'meters','on':false}");
+        browser.say("{'t':'set','p':'/master/mute','v':0,'n':3,'g':" + g + "}");
 
         Window later(rig.path);
         QTRY_VERIFY_WITH_TIMEOUT(later.state, kPatience);
         QCOMPARE(later.value("/input/1/mute"), 1.0);
         later.send(SetParam{ *fromPath("/input/2/mute"), 1.0 });
         QCOMPARE(browser.hear("changed")["c"][0][0].toString(), QStringLiteral("/input/2/mute"));
+        const auto mutesAreOff = [&] {
+            later.state.reset();
+            later.send(Hello{});
+            return QTest::qWaitFor([&] { return later.state.has_value(); }, kPatience) && later.value("/master/mute") == 0.0;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(mutesAreOff(), kPatience);
+    }
+
+    // The page has those of the window's theme, also after a restart and without a window.
+    void colors()
+    {
+        Rig rig;
+        {
+            Window window(rig.path);
+            window.send(SetWeb{ settings(rig.port) });
+            QVERIFY(window.shows(WebEvent::Listening));
+            Browser browser(rig.port);
+            QVERIFY(!browser.hear("wait").isEmpty());
+            window.send(SetWebColors{ { { QStringLiteral("ground"), QStringLiteral("#102030") },
+                                        { QStringLiteral("ticks"), QStringLiteral("#ffffff22") } } });
+            const QJsonObject message = browser.hear("colors");
+            QCOMPARE(message["colors"].toObject()["ground"].toString(), QStringLiteral("#102030"));
+            QCOMPARE(message["colors"].toObject()["ticks"].toString(), QStringLiteral("#ffffff22"));
+        }
+        rig.start();
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.get("/").isEmpty(), kPatience);
+        Browser later(rig.port);
+        QCOMPARE(later.hear("colors")["colors"].toObject()["ground"].toString(), QStringLiteral("#102030"));
+    }
+    void badColors_data()
+    {
+        QTest::addColumn<QByteArray>("colors");
+        for (const char *colors : { "{}", "[]", "{'ground':'red'}", "{'ground':'#12345'}", "{'ground':'#123456;x:url(y)'}",
+                                    "{'ground':'#123456\n'}", "{'a:b':'#123456'}", "{'':'#123456'}", "{'ground':1}" })
+            QTest::newRow(colors) << QByteArray(colors);
+    }
+    void badColors()
+    {
+        QFETCH(QByteArray, colors);
+        Numbers numbers;
+        QString error;
+        QVERIFY(!parseRequest(quoted("{'t':'webColors','colors':" + colors + "}"), &numbers, &error));
+        QVERIFY(!error.isEmpty());
     }
 
     void notForBrowsers_data()
     {
         QTest::addColumn<QByteArray>("request");
         for (const char *request :
-             { "{'t':'hello','v':7}", "{'t':'getOsc'}", "{'t':'getWeb'}", "{'t':'webAllow','id':1}", "{'t':'webRemove','id':1}",
-               "{'t':'setWeb','on':false}", "{'t':'setOsc','on':false}", "{'t':'name','row':'input','ch':1,'v':'x'}",
+             { "{'t':'hello','v':8}", "{'t':'getOsc'}", "{'t':'getWeb'}", "{'t':'webAllow','id':1}", "{'t':'webRemove','id':1}",
+               "{'t':'setWeb','on':false}", "{'t':'webColors','colors':{'ground':'#123456'}}", "{'t':'setOsc','on':false}", "{'t':'name','row':'input','ch':1,'v':'x'}",
                "{'t':'role','pair':1,'role':'main'}", "{'t':'group','kind':'fader','group':1,'row':'input','ch':1,'on':true}",
-               "{'t':'midiCancel'}", "{'t':'set','p':'/input/1/link','v':1}", "{'t':'set','p':'/master/mute','v':0}",
+               "{'t':'midiCancel'}", "{'t':'set','p':'/input/1/link','v':1}", "{'t':'set','p':'/master/dimLevel','v':0}",
                "{'t':'cardForget'}", "{'t':'nonsense'}", "nonsense", "" })
             QTest::newRow(request) << QByteArray(request);
         QTest::newRow("too long") << "{'t':'undo','x':'" + QByteArray(5000, 'x') + "'}";

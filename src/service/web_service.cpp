@@ -58,7 +58,7 @@ QString nameOf(const QString &agent, const QHostAddress &address)
 bool isForBrowsers(Kind kind)
 {
     constexpr Kind kinds[] = { Kind::SendLevel, Kind::SendPan, Kind::Mute, Kind::Solo, Kind::OutputLevel,
-                               Kind::Dim, Kind::Mono, Kind::SpeakerB, Kind::Talkback };
+                               Kind::MuteMaster, Kind::SoloMaster, Kind::Dim, Kind::Mono, Kind::SpeakerB, Kind::Talkback };
     return std::find(std::begin(kinds), std::end(kinds), kind) != std::end(kinds);
 }
 
@@ -78,9 +78,9 @@ bool isForBrowsers(const Request &request)
 // What browsers are told of an event, or nothing.
 QByteArray forBrowsers(const QByteArray &payload)
 {
-    static const QStringList events{ "changed", "name", "status", "error", "roles", "snapshots", "history" };
+    static const QStringList events{ "changed", "name", "status", "error", "roles", "groups", "snapshots", "history" };
     static const QStringList ofState{ "t", "v", "g", "ack", "card", "layout", "names", "values",
-                                      "warnings", "roles", "snapshots", "history" };
+                                      "warnings", "roles", "groups", "snapshots", "history" };
     const QJsonObject event = QJsonDocument::fromJson(payload).object();
     const QString type = event[QLatin1String("t")].toString();
     if (events.contains(type))
@@ -112,6 +112,7 @@ WebService::WebService(const QString &configDir, NetworkChoices choices, WebTime
 {
     if (const auto json = file_.load(&fileProblem_)) {
         settings_ = webFromJson(*json);
+        colors_ = webColorsFromJson((*json)[QLatin1String("colors")]).value_or(WebColors());
         for (const QJsonValue &browser : json->value(QLatin1String("browsers")).toArray())
             allowed_.push_back({ ++lastId_, browser[QLatin1String("key")].toString(),
                                  browser[QLatin1String("name")].toString() });
@@ -158,6 +159,8 @@ void WebService::save()
         browsers.append(QJsonObject{ { QStringLiteral("key"), browser.hash }, { QStringLiteral("name"), browser.name } });
     QJsonObject json = toJson(settings_);
     json[QStringLiteral("browsers")] = browsers;
+    if (!colors_.isEmpty())
+        json[QStringLiteral("colors")] = toJson(colors_);
     fileProblem_ = file_.save(json) ? QString()
                                     : QStringLiteral("The web interface settings could not be saved.");
 }
@@ -197,6 +200,23 @@ void WebService::remove(int id)
         if (browsers_[i]->server && !isAllowed(browsers_[i]->hash))
             drop(*browsers_[i]);
     emit changed();
+}
+
+void WebService::setColors(const WebColors &colors)
+{
+    if (colors == colors_)
+        return;
+    colors_ = colors;
+    save();
+    for (const auto &browser : browsers_)
+        sendColors(*browser->socket);
+}
+
+void WebService::sendColors(QWebSocket &socket) const
+{
+    const QJsonObject message{ { QStringLiteral("t"), QStringLiteral("colors") }, { QStringLiteral("colors"), toJson(colors_) } };
+    if (!colors_.isEmpty())
+        socket.sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
 }
 
 WebEvent WebService::event() const
@@ -244,6 +264,7 @@ void WebService::onConnected(QWebSocket *socket, const QByteArray &key)
     if (!pingTimer_.isActive())
         pingTimer_.start();
 
+    sendColors(*socket);
     if (known) {
         join(browser);
     } else {

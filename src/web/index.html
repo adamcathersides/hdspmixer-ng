@@ -14,35 +14,52 @@
 <noscript>The mixer needs JavaScript.</noscript>
 <div id="mixer" hidden>
   <header>
-    <div id="mixes" role="radiogroup" aria-label="Mix"></div>
-    <select id="mix" aria-label="Mix"></select>
-    <div id="monitor">
-      <button data-switch="/master/dim">Dim</button>
-      <button data-switch="/master/mono">Mono</button>
-      <button data-switch="/master/speakerB" id="speakerB">Speaker B</button>
+    <label id="mixOf"><i></i><span>Mix to</span> <select id="mix" aria-label="Mix"></select></label>
+    <div id="masters">
+      <button data-switch="/master/mute">Mutes</button>
+      <button data-switch="/master/solo">Solos</button>
     </div>
-    <button id="talk">Talk</button>
+    <div id="history">
+      <button id="undo" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M7 3 3 7l4 4M3 7h9a5 5 0 0 1 0 10H8"/></svg></button>
+      <button id="redo" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="m13 3 4 4-4 4M17 7H8a5 5 0 0 0 0 10h4"/></svg></button>
+    </div>
+    <nav role="tablist">
+      <button role="tab" data-view="mixer">Mixer</button>
+      <button role="tab" data-view="matrix">Matrix</button>
+      <button role="tab" data-view="meters">Meters</button>
+    </nav>
   </header>
-  <nav role="tablist">
-    <button role="tab" data-tab="input">Inputs</button>
-    <button role="tab" data-tab="playback">Playback</button>
-    <button role="tab" data-tab="output">Outputs</button>
-    <button role="tab" data-tab="matrix">Matrix</button>
-  </nav>
   <p id="warnings" role="status" hidden></p>
   <main>
-    <div id="strips"></div>
+    <div id="rows"></div>
     <div id="matrix" hidden><table></table></div>
+    <aside id="panel">
+      <button id="panelTitle"><span>Control room</span><b id="lights"></b></button>
+      <div id="monitor">
+        <button data-switch="/master/dim">Dim</button>
+        <button data-switch="/master/mono">Mono</button>
+        <button data-switch="/master/speakerB" id="speakerB">Speaker B</button>
+      </div>
+      <button id="talk">Talk</button>
+      <section id="snapshots">
+        <h2>Snapshots</h2>
+        <ol></ol>
+      </section>
+      <section id="display">
+        <h2>Meters</h2>
+        <button id="segments">Segments</button>
+      </section>
+    </aside>
   </main>
-  <footer>
-    <button id="showSnapshots">Snapshots</button>
-    <button id="undo">Undo</button>
-    <button id="redo">Redo</button>
-  </footer>
 </div>
-<dialog id="snapshots" aria-label="Snapshots">
-  <ol></ol>
-  <button class="close">Close</button>
+<dialog id="snapshot">
+  <h2></h2>
+  <p>
+    <button data-do="store">Store</button>
+    <button data-do="rename">Rename</button>
+    <button data-do="clear">Clear</button>
+    <button class="close">Close</button>
+  </p>
 </dialog>
 <dialog id="level">
   <h2></h2>

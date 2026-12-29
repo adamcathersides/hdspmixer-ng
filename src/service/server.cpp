@@ -376,6 +376,11 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
         web_->remove(browser->id);
         return;
     }
+    if (const SetWebColors *theme = std::get_if<SetWebColors>(&request)) {
+        if (web_)
+            web_->setColors(theme->colors);
+        return;
+    }
     if (!engine_) {
         send(client, Error{ noCardReason_ });
         return;

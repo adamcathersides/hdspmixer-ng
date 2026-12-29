@@ -158,6 +158,12 @@ public:
     // Whether the service listens for OSC, as opposed to what the window shows.
     Q_INVOKABLE bool oscIsOn() const { return osc_->settings().on; }
     Q_INVOKABLE bool webIsOn() const { return web_->settings().on; }
+    Q_INVOKABLE QVariantMap webColors() const { return toJson(web_->colors()).toVariantMap(); }
+    Q_INVOKABLE QString webStyle() const
+    {
+        QFile file(QStringLiteral(":/web/src/web/mixer.css"));
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    }
     // A browser with this key opens the page.
     Q_INVOKABLE void browse(const QString &key)
     {

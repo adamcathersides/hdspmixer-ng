@@ -128,6 +128,24 @@ QtObject {
     readonly property MeterColors meter: now.meter
     readonly property MatrixColors matrix: now.matrix
 
+    // What the web interface needs of it, by the names in mixer.css
+    function webColors(): var {
+        const colors = {};
+        const css = color => {
+            const text = String(color); // "#aarrggbb" if transparent
+            return text.length === 9 ? "#" + text.slice(3) + text.slice(1, 3) : text;
+        };
+        for (const name of ["ground", "well", "strip", "raised", "hovered", "line", "outputsGround", "outputStrip",
+                "stripLine", "buttonLine", "ink", "dim", "panelInk", "accentInk", "warning", "mute", "muteInk", "solo", "soloInk",
+                "muteIdle", "muteIdleInk", "soloIdle", "soloIdleInk", "monitorOn", "monitorInk", "chosen", "chosenInk", "switchOn",
+                "switchKnob", "capTop", "capAbove", "capBelow", "capBottom", "capLine", "ticks", "groove"])
+            colors[name] = css(now[name]);
+        for (const name of ["Unlit", "Low", "Mid", "High", "Top", "Line", "Over"])
+            colors["meter" + name] = css(now.meter[name.toLowerCase()]);
+        now.hues.forEach((hue, i) => { colors["hue" + i] = css(hue); });
+        return colors;
+    }
+
     readonly property int transition: changing ? 0 : 120 // ms, for changes of state only
     readonly property int minStripWidth: 56
     readonly property int maxStripWidth: 160

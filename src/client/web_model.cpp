@@ -26,6 +26,24 @@ void WebModel::set(const WebEvent &event)
     show();
 }
 
+void WebModel::setColors(const QVariantMap &colors)
+{
+    if (colors == colors_)
+        return;
+    colors_ = colors;
+    emit colorsChanged();
+    tellColors();
+}
+
+void WebModel::tellColors()
+{
+    WebColors colors;
+    for (auto it = colors_.begin(); it != colors_.end(); ++it)
+        colors[it.key()] = it->toString();
+    if (!colors.isEmpty())
+        emit wanted(SetWebColors{ colors });
+}
+
 void WebModel::changeNetwork(const NetworkSettings &network)
 {
     if (network == event_.settings)

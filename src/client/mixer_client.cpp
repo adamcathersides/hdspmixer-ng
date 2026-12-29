@@ -370,6 +370,7 @@ void MixerClient::apply(const State &state, qint64 ack)
         setLastError({});
         if (metersWanted_)
             send(SubscribeMeters{ true });
+        web_.tellColors();
         emit connectedChanged();
     }
 }

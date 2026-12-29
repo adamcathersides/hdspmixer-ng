@@ -38,6 +38,9 @@ public:
     // The ids are those of the event. False with a reason if it has gone, or there are too many.
     bool allow(int id, QString *error);
     void remove(int id);
+    // Of the page. All browsers are told.
+    void setColors(const WebColors &);
+    const WebColors &colors() const { return colors_; }
     WebEvent event() const;
 
 signals:
@@ -58,12 +61,14 @@ private:
     void drop(Browser &); // at once, and tells nobody
     void ping();
     void save();
+    void sendColors(QWebSocket &) const;
     bool isAllowed(const QString &hash) const;
 
     JsonFile file_;
     QString fileProblem_;
     QString socketPath_;
     WebSettings settings_;
+    WebColors colors_; // none until a window has told them
     std::vector<Allowed> allowed_;
     int lastId_ = 0;
     WebServer server_;

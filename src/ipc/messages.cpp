@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QtEndian>
 
@@ -98,6 +99,7 @@ template<> constexpr QLatin1String kType<SetWeb>{ "setWeb" };
 template<> constexpr QLatin1String kType<GetWeb>{ "getWeb" };
 template<> constexpr QLatin1String kType<WebAllow>{ "webAllow" };
 template<> constexpr QLatin1String kType<WebRemove>{ "webRemove" };
+template<> constexpr QLatin1String kType<SetWebColors>{ "webColors" };
 template<> constexpr QLatin1String kType<SetCardControl>{ "setCard" };
 template<> constexpr QLatin1String kType<ForgetCardSettings>{ "forgetCard" };
 // From the service
@@ -780,6 +782,31 @@ QString cleanName(QString name, int maxLength)
         .trimmed();
 }
 
+std::optional<WebColors> webColorsFromJson(const QJsonValue &json)
+{
+    // They get into a style sheet.
+    static const QRegularExpression name(QStringLiteral("\\A[a-zA-Z0-9]{1,24}\\z")),
+        color(QStringLiteral("\\A#(?:[0-9a-f]{2}){3,4}\\z"));
+    const QJsonObject object = json.toObject();
+    if (object.isEmpty() || object.size() > 100)
+        return std::nullopt;
+    WebColors colors;
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        if (!name.match(it.key()).hasMatch() || !color.match(it->toString()).hasMatch())
+            return std::nullopt;
+        colors[it.key()] = it->toString();
+    }
+    return colors;
+}
+
+QJsonObject toJson(const WebColors &colors)
+{
+    QJsonObject json;
+    for (auto it = colors.begin(); it != colors.end(); ++it)
+        json[it.key()] = it.value();
+    return json;
+}
+
 bool needsLayout(const Request &request) { return AboutLayout::has(request); }
 
 QByteArray buildRequest(const Request &request, Numbers numbers)
@@ -855,6 +882,7 @@ QByteArray buildRequest(const Request &request, Numbers numbers)
             [](const GetWeb &) { return QJsonObject(); },
             [](const WebAllow &m) { return QJsonObject{ { "id", m.id } }; },
             [](const WebRemove &m) { return QJsonObject{ { "id", m.id } }; },
+            [](const SetWebColors &m) { return QJsonObject{ { "colors", toJson(m.colors) } }; },
             [](const SetCardControl &m) {
                 return QJsonObject{ { "name", m.name }, { "value", m.value } };
             },
@@ -989,6 +1017,9 @@ std::optional<Request> parseRequest(const QByteArray &data, Numbers *numbers, QS
     } else if (type == kType<WebRemove>) {
         if (const auto id = toInt(json["id"]))
             return WebRemove{ *id };
+    } else if (type == kType<SetWebColors>) {
+        if (const auto colors = webColorsFromJson(json["colors"]))
+            return SetWebColors{ *colors };
     } else if (type == kType<SetCardControl>) {
         const auto value = toInt(json["value"]);
         if (json["name"].isString() && value)
