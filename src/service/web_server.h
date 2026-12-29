@@ -18,7 +18,8 @@ namespace hdsp {
 class WebServer : public NetworkSocket {
     Q_OBJECT
 public:
-    explicit WebServer(NetworkChoices = networkChoices, int lookMs = 3000);
+    // Who has not asked for something after askMs is cut off.
+    WebServer(NetworkChoices, int askMs);
     ~WebServer() override;
 
 signals:
@@ -33,6 +34,7 @@ private:
     void handOver(QTcpSocket *);
     bool isOurs(const QByteArray &host) const;
 
+    const int askMs_;
     QTcpServer server_;
     QWebSocketServer webSockets_; // only does the handshake
     std::set<QTcpSocket *> asking_; // those that are not done yet

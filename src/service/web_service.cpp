@@ -21,7 +21,7 @@ namespace {
 constexpr int kVersion = 1;
 constexpr size_t kMaxAllowed = 32;
 constexpr int kMaxConnected = 16, kMaxWaiting = 8;
-constexpr int kPingMs = 2000, kMaxUnanswered = 2;
+constexpr int kMaxUnanswered = 2; // pings
 constexpr quint64 kMaxMessage = 4 * 1024;
 constexpr qint64 kReadSize = 64 * 1024;
 constexpr qint64 kMaxQueuedForMeters = 8 * 1024;
@@ -107,8 +107,8 @@ struct WebService::Browser {
     int unanswered = 0;   // pings
 };
 
-WebService::WebService(const QString &configDir, NetworkChoices choices)
-    : file_(configDir + QStringLiteral("/web.json"), kVersion, isGood), server_(std::move(choices))
+WebService::WebService(const QString &configDir, NetworkChoices choices, WebTimes times)
+    : file_(configDir + QStringLiteral("/web.json"), kVersion, isGood), server_(std::move(choices), times.askMs)
 {
     if (const auto json = file_.load(&fileProblem_)) {
         settings_ = webFromJson(*json);
@@ -122,7 +122,7 @@ WebService::WebService(const QString &configDir, NetworkChoices choices)
             drop(*browsers_.back());
         emit changed();
     });
-    pingTimer_.setInterval(kPingMs);
+    pingTimer_.setInterval(times.pingMs);
     connect(&pingTimer_, &QTimer::timeout, this, &WebService::ping);
 }
 

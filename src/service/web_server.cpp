@@ -20,7 +20,7 @@ namespace {
 
 constexpr qsizetype kMaxHead = 8 * 1024;
 constexpr size_t kMaxAsking = 32;
-constexpr int kAnswerMs = 10'000;
+constexpr int kLookMs = 3000;
 constexpr int kSendBuffer = 32 * 1024; // more would only make the meters late
 constexpr int kKeySeconds = 400 * 24 * 3600; // the longest that browsers keep it
 
@@ -86,8 +86,8 @@ void refuse(QTcpSocket *socket, const char *status, const QByteArray &reason)
 
 } // namespace
 
-WebServer::WebServer(NetworkChoices choices, int lookMs)
-    : NetworkSocket(std::move(choices), lookMs), webSockets_({}, QWebSocketServer::NonSecureMode)
+WebServer::WebServer(NetworkChoices choices, int askMs)
+    : NetworkSocket(std::move(choices), kLookMs), askMs_(askMs), webSockets_({}, QWebSocketServer::NonSecureMode)
 {
     connect(&server_, &QTcpServer::newConnection, this, &WebServer::onConnection);
     connect(&webSockets_, &QWebSocketServer::newConnection, this, [this] {
@@ -136,7 +136,7 @@ void WebServer::onConnection()
             asking_.erase(socket);
             socket->deleteLater();
         });
-        QTimer::singleShot(kAnswerMs, socket, [this, socket] {
+        QTimer::singleShot(askMs_, socket, [this, socket] {
             if (asking_.contains(socket))
                 socket->abort();
         });
@@ -204,7 +204,7 @@ void WebServer::handOver(QTcpSocket *socket)
     socket->setSocketOption(QAbstractSocket::SendBufferSizeSocketOption, kSendBuffer);
     // The QWebSocket uses it, but does not delete it, and is gone soon after this.
     connect(socket, &QTcpSocket::disconnected, socket,
-            [socket] { QTimer::singleShot(kAnswerMs, socket, &QObject::deleteLater); });
+            [socket] { QTimer::singleShot(kLookMs, socket, &QObject::deleteLater); });
     webSockets_.handleConnection(socket);
 }
 

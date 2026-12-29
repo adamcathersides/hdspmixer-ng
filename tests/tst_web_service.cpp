@@ -2,6 +2,7 @@
 // The web interface in the whole service, over the protocol and real connections on the
 // loopback.
 #include "card/sim_card.h"
+#include "own_address.h"
 #include "service/service.h"
 #include "service_window.h"
 
@@ -20,7 +21,8 @@ using namespace hdsp;
 
 namespace {
 
-const QHostAddress kHere(QHostAddress::LocalHost);
+const QHostAddress kHere = ownAddress();
+constexpr int kPatience = 30'000; // ms, for a computer that is busy with other things
 const QByteArray kKey(32, 'a'), kOtherKey(32, 'b');
 
 quint16 freePort()
@@ -28,6 +30,11 @@ quint16 freePort()
     QTcpServer server;
     server.listen(kHere, 0);
     return server.serverPort();
+}
+
+QString at(quint16 port)
+{
+    return QStringLiteral("%1:%2").arg(kHere.toString()).arg(port);
 }
 
 WebSettings settings(quint16 port)
@@ -49,11 +56,11 @@ struct Window : ServiceWindow {
     using ServiceWindow::ServiceWindow;
     bool shows(WebEvent::State wanted)
     {
-        return QTest::qWaitFor([&] { return web && web->state == wanted; }, 3000);
+        return QTest::qWaitFor([&] { return web && web->state == wanted; }, kPatience);
     }
     bool seesWaiting(size_t count)
     {
-        return QTest::qWaitFor([&] { return web && web->waiting.size() == count; }, 3000);
+        return QTest::qWaitFor([&] { return web && web->waiting.size() == count; }, kPatience);
     }
     double value(const char *path)
     {
@@ -71,14 +78,14 @@ struct Browser {
     QList<QJsonObject> messages;
     int meters = 0;
 
-    explicit Browser(quint16 port, const QByteArray &key = kKey, const QString &origin = QStringLiteral("http://127.0.0.1:%1"))
-        : socket(origin.contains(QLatin1Char('%')) ? origin.arg(port) : origin)
+    explicit Browser(quint16 port, const QByteArray &key = kKey, const QString &origin = QStringLiteral("http://%1"))
+        : socket(origin.contains(QLatin1Char('%')) ? origin.arg(at(port)) : origin)
     {
         QObject::connect(&socket, &QWebSocket::textMessageReceived, &socket, [this](const QString &text) {
             messages.append(QJsonDocument::fromJson(text.toUtf8()).object());
         });
         QObject::connect(&socket, &QWebSocket::binaryMessageReceived, &socket, [this] { ++meters; });
-        QNetworkRequest request(QUrl(QStringLiteral("ws://127.0.0.1:%1/socket").arg(port)));
+        QNetworkRequest request(QUrl(QStringLiteral("ws://%1/socket").arg(at(port))));
         if (!key.isEmpty())
             request.setRawHeader("Cookie", "other=1; hdspmixer=" + key);
         request.setRawHeader("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0");
@@ -93,13 +100,13 @@ struct Browser {
                 if (const QJsonObject message = messages.takeFirst(); message["t"] == QLatin1String(type))
                     heard = message;
             return !heard.isEmpty();
-        }, 3000);
+        }, kPatience);
         return heard;
     }
     void say(const QByteArray &json) { socket.sendTextMessage(QString::fromUtf8(quoted(json))); }
     bool isCutOff()
     {
-        return QTest::qWaitFor([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, 3000);
+        return QTest::qWaitFor([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, kPatience);
     }
 };
 
@@ -109,13 +116,17 @@ struct Rig {
     const quint16 port = freePort();
     std::unique_ptr<Service> service;
 
-    Rig() { start(); }
+    const WebTimes times;
+
+    explicit Rig(WebTimes webTimes = {}) : times(webTimes) { start(); }
     void start()
     {
         service.reset();
         service = std::make_unique<Service>(
             [](QString *) -> std::unique_ptr<CardBackend> { return std::make_unique<SimCard>(); }, dir.path(),
-            [] { return false; }, 30);
+            [] { return false; }, 30, nullptr,
+            [] { return std::vector<NetworkChoice>{ { QStringLiteral("lo"), QStringLiteral("127.0.0.0/8"), kHere, true } }; },
+            times);
         QString error;
         QVERIFY2(service->listen(path, &error), qPrintable(error));
         service->start();
@@ -132,14 +143,14 @@ struct Rig {
         QTcpSocket socket;
         socket.connectToHost(kHere, port);
         socket.write(request);
-        (void)QTest::qWaitFor([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, 3000);
+        (void)QTest::qWaitFor([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, kPatience);
         return socket.readAll();
     }
     QByteArray get(const QByteArray &path, const QByteArray &host = {}, const QByteArray &more = {})
     {
         return ask("GET " + path + " HTTP/1.1\r\nHost: " + (host.isEmpty() ? here() : host) + "\r\n" + more + "\r\n");
     }
-    QByteArray here() const { return "127.0.0.1:" + QByteArray::number(port); }
+    QByteArray here() const { return at(port).toLatin1(); }
 };
 
 } // namespace
@@ -180,7 +191,7 @@ private slots:
         WebSettings wrong = settings(rig.port);
         wrong.network = QStringLiteral("192.0.2.0/24");
         window.send(SetWeb{ wrong });
-        QTRY_COMPARE(window.errors.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(window.errors.size(), 1, kPatience);
         QVERIFY(!window.web->settings.on);
     }
 
@@ -215,8 +226,8 @@ private slots:
         window.send(SetWeb{ settings(rig.port) });
         QVERIFY(window.shows(WebEvent::Listening));
         const QByteArray port = QByteArray::number(rig.port);
-        for (const QByteArray &host : { QByteArray("example.com:" + port), QByteArray("127.0.0.1"),
-                                        QByteArray("127.0.0.1.example.com:" + port), QByteArray(":" + port) })
+        for (const QByteArray &host : { QByteArray("example.com:" + port), kHere.toString().toLatin1(),
+                                        kHere.toString().toLatin1() + ".example.com:" + port, QByteArray(":" + port) })
             QVERIFY2(rig.get("/", host).startsWith("HTTP/1.1 403"), host.constData());
         for (const char *path : { "/web.json", "/../web.json", "/src/web/index.html", "//", "/?x" })
             QVERIFY2(rig.get(path).startsWith("HTTP/1.1 404"), path);
@@ -227,6 +238,15 @@ private slots:
         QVERIFY(rig.get("/").startsWith("HTTP/1.1 200"));
     }
 
+    void slowRequest()
+    {
+        Rig rig({ .askMs = 200 });
+        Window window(rig.path);
+        window.send(SetWeb{ settings(rig.port) });
+        QVERIFY(window.shows(WebEvent::Listening));
+        QCOMPARE(rig.ask("GET / HTTP/1.1\r\nHost: "), QByteArray());
+    }
+
     // Another website can have its visitor's browser connect, with the cookie even.
     void otherWebsites()
     {
@@ -234,7 +254,7 @@ private slots:
         Window window(rig.path);
         window.send(SetWeb{ settings(rig.port) });
         QVERIFY(window.shows(WebEvent::Listening));
-        for (const char *origin : { "http://example.com", "http://127.0.0.1", "https://127.0.0.1:%1", "null", "" }) {
+        for (const char *origin : { "http://example.com", "http://127.0.0.1", "https://%1", "null", "" }) {
             Browser browser(rig.port, kKey, QLatin1String(origin));
             QVERIFY2(browser.isCutOff(), origin);
             QVERIFY(browser.messages.isEmpty());
@@ -270,7 +290,7 @@ private slots:
             QCOMPARE(other.messages.size(), 1); // the code
         }
         QVERIFY(window->seesWaiting(0));
-        QTRY_VERIFY(!window->web->browsers[0].present);
+        QTRY_VERIFY_WITH_TIMEOUT(!window->web->browsers[0].present, kPatience);
         QFile file(rig.dir.filePath("web.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QVERIFY(!file.readAll().contains(kKey));
@@ -283,7 +303,7 @@ private slots:
         QVERIFY(!other.hear("wait").isEmpty());
         window->send(WebRemove{ window->web->browsers[0].id });
         QVERIFY(again.isCutOff() && tab.isCutOff());
-        QTRY_VERIFY(window->web->browsers.empty());
+        QTRY_VERIFY_WITH_TIMEOUT(window->web->browsers.empty(), kPatience);
         QCOMPARE(other.socket.state(), QAbstractSocket::ConnectedState);
         Browser stranger(rig.port);
         QVERIFY(!stranger.hear("wait").isEmpty());
@@ -296,7 +316,7 @@ private slots:
         window.send(SetWeb{ settings(rig.port) });
         QVERIFY(window.shows(WebEvent::Listening));
         window.send(WebAllow{ 99 });
-        QTRY_COMPARE(window.errors.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(window.errors.size(), 1, kPatience);
         QVERIFY(window.web->browsers.empty());
     }
 
@@ -318,11 +338,11 @@ private slots:
         browser.say("{'t':'undo','g':" + g + "}");
         QVERIFY(!browser.hear("changed").isEmpty());
         browser.say("{'t':'meters','on':true}");
-        QTRY_VERIFY(browser.meters > 5);
+        QTRY_VERIFY_WITH_TIMEOUT(browser.meters > 5, kPatience);
         browser.say("{'t':'meters','on':false}");
 
         Window later(rig.path);
-        QTRY_VERIFY(later.state);
+        QTRY_VERIFY_WITH_TIMEOUT(later.state, kPatience);
         QCOMPARE(later.value("/input/1/mute"), 1.0);
         later.send(SetParam{ *fromPath("/input/2/mute"), 1.0 });
         QCOMPARE(browser.hear("changed")["c"][0][0].toString(), QStringLiteral("/input/2/mute"));
@@ -352,7 +372,9 @@ private slots:
         QVERIFY(!browser.hear("state").isEmpty());
         browser.say(request);
         QVERIFY(browser.isCutOff());
-        QTest::qWait(20);
+        window.state.reset();
+        window.send(Hello{}); // the answer comes after what the request would have led to
+        QTRY_VERIFY_WITH_TIMEOUT(window.state, kPatience);
         QVERIFY(window.web->settings.on && window.web->browsers.size() == 1);
         QVERIFY(window.errors.isEmpty());
     }
@@ -399,7 +421,7 @@ private slots:
     void talkbackEnds()
     {
         QFETCH(bool, silently);
-        Rig rig;
+        Rig rig(silently ? WebTimes{ .pingMs = 500 } : WebTimes{});
         Window window(rig.path);
         window.send(SetWeb{ settings(rig.port) });
         QVERIFY(window.shows(WebEvent::Listening));
@@ -413,7 +435,7 @@ private slots:
         const auto isTalking = [&] {
             window.state.reset();
             window.send(Hello{});
-            return QTest::qWaitFor([&] { return window.state.has_value(); }) && window.value("/talkback/on") == 1.0;
+            return QTest::qWaitFor([&] { return window.state.has_value(); }, kPatience) && window.value("/talkback/on") == 1.0;
         };
         QTcpSocket mute; // does the handshake, and never answers again
         QByteArray request = "GET /socket HTTP/1.1\r\nHost: " + rig.here() + "\r\nOrigin: http://" + rig.here()
@@ -423,15 +445,15 @@ private slots:
         if (silently) {
             mute.connectToHost(kHere, rig.port);
             mute.write(request);
-            QTRY_VERIFY(mute.peek(100).startsWith("HTTP/1.1 101"));
+            QTRY_VERIFY_WITH_TIMEOUT(mute.peek(100).startsWith("HTTP/1.1 101"), kPatience);
             mute.write(QByteArray("\x81") + char(0x80 | talk.size()) + QByteArray(4, 0) + talk);
         } else {
             browser.socket.sendTextMessage(QString::fromUtf8(talk));
         }
-        QTRY_VERIFY(isTalking());
+        QTRY_VERIFY_WITH_TIMEOUT(isTalking(), kPatience);
         if (!silently)
             browser.socket.abort();
-        QTRY_VERIFY_WITH_TIMEOUT(!isTalking(), 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(!isTalking(), kPatience);
         if (silently) // the other tab answered
             QCOMPARE(browser.socket.state(), QAbstractSocket::ConnectedState);
     }
@@ -448,7 +470,7 @@ private slots:
         const quint16 other = freePort();
         window.send(SetWeb{ settings(other) });
         QVERIFY(browser.isCutOff());
-        QTRY_COMPARE(window.web->at, QStringLiteral("127.0.0.1:%1").arg(other));
+        QTRY_COMPARE_WITH_TIMEOUT(window.web->at, at(other), kPatience);
         Browser again(other);
         QVERIFY(!again.hear("state").isEmpty());
     }

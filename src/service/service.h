@@ -32,7 +32,8 @@ public:
     // Without ports MIDI is switched off.
     Service(CardOpener, const QString &configDir,
             std::function<bool()> otherMixerRunning = [] { return stockMixerRunning(); },
-            int retryMs = 2000, std::unique_ptr<MidiPorts> = nullptr);
+            int retryMs = 2000, std::unique_ptr<MidiPorts> = nullptr,
+            NetworkChoices = networkChoices, WebTimes = {});
 
     // See Server::listen. Works before a card is there.
     bool listen(const QString &path, QString *error);

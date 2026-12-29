@@ -42,8 +42,8 @@ namespace hdsp {
 class UiRig : public QObject {
     Q_OBJECT
 public:
-    UiRig()
-        : client_(dir_.filePath(QStringLiteral("ui.sock"))),
+    explicit UiRig(const QHostAddress &webAddress = QHostAddress(QHostAddress::LocalHost))
+        : webAddress_(webAddress), client_(dir_.filePath(QStringLiteral("ui.sock"))),
           launcher_(client_,
                     { .unit = {}, // no systemd
                       .programs = { dir_.filePath(QStringLiteral("service")) },
@@ -161,7 +161,7 @@ public:
     // A browser with this key opens the page.
     Q_INVOKABLE void browse(const QString &key)
     {
-        const QString at = QStringLiteral("127.0.0.1:%1").arg(web_->settings().port);
+        const QString at = QStringLiteral("%1:%2").arg(webAddress_.toString()).arg(web_->settings().port);
         auto *const socket = new QWebSocket(QStringLiteral("http://") + at, QWebSocketProtocol::VersionLatest, this);
         QNetworkRequest request(QUrl(QStringLiteral("ws://%1/socket").arg(at)));
         request.setRawHeader("Cookie", "hdspmixer=" + key.toLatin1());
@@ -304,7 +304,7 @@ private:
         QUdpSocket udp;
         udp.bind(QHostAddress(QHostAddress::LocalHost), 0);
         QTcpServer tcp;
-        tcp.listen(QHostAddress(QHostAddress::LocalHost), 0);
+        tcp.listen(webAddress_, 0);
         const auto write = [&](const char *name, const QByteArray &json) {
             QDir().mkpath(config);
             QFile file(config + QLatin1String(name));
@@ -316,17 +316,17 @@ private:
         write("/web.json", "\"browsers\":[],\"port\":" + QByteArray::number(tcp.serverPort()));
         udp.close();
         tcp.close();
-        const auto choices = [] {
-            const QHostAddress here(QHostAddress::LocalHost);
-            return std::vector<NetworkChoice>{
+        const auto choicesAt = [](const QHostAddress &here) {
+            const std::vector<NetworkChoice> choices{
                 { QStringLiteral("eth0"), QStringLiteral("127.0.0.0/8"), here, false },
                 { QStringLiteral("wlan0"), QStringLiteral("192.0.2.0/24"), QHostAddress(QStringLiteral("192.0.2.2")), false },
                 { QStringLiteral("lo"), QStringLiteral("127.0.0.0/8"), here, true },
             };
+            return [choices] { return choices; };
         };
-        osc_ = std::make_unique<OscService>(config, choices);
+        osc_ = std::make_unique<OscService>(config, choicesAt(QHostAddress(QHostAddress::LocalHost)));
         osc_->setEngine(*engine_);
-        web_ = std::make_unique<WebService>(config, choices);
+        web_ = std::make_unique<WebService>(config, choicesAt(webAddress_));
     }
     void listen()
     {
@@ -336,6 +336,7 @@ private:
         client_.tryNow(); // instead of at its next attempt
     }
 
+    const QHostAddress webAddress_;
     QTemporaryDir dir_;
     int starts_ = 0;
     std::unique_ptr<CardBackend> card_;

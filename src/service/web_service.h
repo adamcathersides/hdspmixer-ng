@@ -17,11 +17,16 @@
 
 namespace hdsp {
 
+// How long a connection may take to ask for something, and how often a browser has to answer
+struct WebTimes {
+    int askMs = 10'000, pingMs = 2000;
+};
+
 class WebService : public QObject {
     Q_OBJECT
 public:
     // Reads web.json.
-    explicit WebService(const QString &configDir, NetworkChoices = networkChoices);
+    explicit WebService(const QString &configDir, NetworkChoices = networkChoices, WebTimes = {});
     ~WebService() override;
 
     // Once, when the Server listens at this path.

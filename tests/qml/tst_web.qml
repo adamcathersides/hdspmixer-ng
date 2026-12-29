@@ -31,7 +31,7 @@ Item {
         function test_onAndOff() {
             turnOn();
             verify(Rig.webIsOn() && !Rig.oscIsOn());
-            verify(child("webState").text.includes("http://127.0.0.1:" + Mixer.web.port));
+            verify(child("webState").text.includes("http://" + Mixer.web.address));
             verify(child("webHint").visible);
             press("webOn");
             tryVerify(() => !Rig.webIsOn());
