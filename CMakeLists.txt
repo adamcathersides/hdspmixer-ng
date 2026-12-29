@@ -316,10 +316,10 @@ foreach(scale IN ITEMS 1 1.25)
 endforeach()
 
 # The long ones first, so that none is left to run alone at the end. In seconds, about.
-foreach(cost IN ITEMS tst_qml_talkback=55 tst_qml_midi_learn=47 tst_client=38
+foreach(cost IN ITEMS tst_qml_midi_learn=47 tst_qml_talkback_endings=40 tst_client=38
         tst_qml_strip_pushed_away=38 tst_qml_main=34 tst_qml_settings=33 tst_server=33 tst_qml_snapshots=32
         tst_qml_snapshots_double_click=32 tst_qml_matrix=31 tst_qml_strip_moving=29
-        tst_qml_matrix_gestures=27 tst_qml_strip=24 tst_qml_midi_settings=24 tst_qml_control_panel=20 tst_qml_classic=19 tst_qml_login=18)
+        tst_qml_matrix_gestures=27 tst_qml_strip=24 tst_qml_midi_settings=24 tst_qml_control_panel=20 tst_qml_talkback=20 tst_qml_classic=19 tst_qml_login=18)
     string(REPLACE "=" ";" cost ${cost})
     list(GET cost 0 name)
     list(GET cost 1 seconds)

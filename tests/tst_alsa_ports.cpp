@@ -341,8 +341,8 @@ private slots:
         rig.takeLog();
         while (rig.batches-- > 0)
             rig.worker.taken();
-        QTRY_VERIFY(!rig.log.empty()); // by itself, in the next window
-        QStringList kept = rig.takeLog();
+        QStringList kept;
+        QTRY_VERIFY((kept += rig.takeLog()).size() >= 3); // by itself, in the next windows
         kept.sort();
         QCOMPARE(kept, (QStringList{ "0=77", "1=31", "9=99" }));
 
