@@ -32,6 +32,8 @@ public:
 
     void start();
     void setFileProblem(const QString &);
+    // Only for tests with another clock, see MidiFeedback::tick.
+    void tickFeedback() { feedback_.tick(); }
 
     Learn learn(const Target &, int learner) override;
     void cancelLearn(int learner) override;

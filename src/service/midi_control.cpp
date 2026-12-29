@@ -18,11 +18,6 @@ constexpr qint64 kLearnMs = 30'000;
 constexpr int kLookMs = 200; // at the clock while learning
 constexpr int kLowerMs = 3; // an upper half counts alone after that
 
-bool isKnobShape(ControlShape shape)
-{
-    return shape == ControlShape::Level || shape == ControlShape::Pan;
-}
-
 // Where an endless knob takes a control. It stops at 0 dB and in the middle as a normal
 // knob does.
 double turned(const ParamId &id, double position, int steps)
@@ -427,7 +422,7 @@ void MidiControl::turn(const MidiSource &from, Source &source, int value, int st
     for (Binding &binding : source.bindings) {
         const ParamId *id = std::get_if<ParamId>(&binding.target);
         const std::optional<double> has = id ? mixer.get(*id) : std::nullopt;
-        if (!has || !isKnobShape(shapeOf(id->kind)))
+        if (!has || !isKnob(shapeOf(id->kind)))
             continue;
         if (from.type == SourceType::Cc && binding.options.encoder != Encoder::Absolute) {
             const int by = encoderSteps(binding.options.encoder, value);

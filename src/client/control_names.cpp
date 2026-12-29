@@ -108,19 +108,17 @@ QString controlNameFromKey(const QString &key, const std::vector<Layout> &layout
     const auto target = targetFromPath(numbered.join(u'/').toStdString());
     if (!target)
         return key;
+    const Row row = std::get<ParamId>(*target).row;
     for (const Layout &layout : layouts) {
-        const auto &channels = parts[1] == QLatin1String("input") ? layout.inputs
-            : parts[1] == QLatin1String("playback")               ? layout.playbacks
-                                                                  : layout.outputs;
         QString strip, pair;
-        for (const Channel &channel : channels)
+        for (const Channel &channel : layout.channels(row))
             if (parts[2] == QString::fromStdString(channel.id))
                 strip = QString::fromStdString(channel.name);
         for (size_t left = 0; parts.size() > 5 && left + 1 < layout.outputs.size(); left += 2)
             if (parts[4] == QString::fromStdString(layout.outputs[left].id))
                 pair = commonName(QString::fromStdString(layout.outputs[left].name),
                                   QString::fromStdString(layout.outputs[left + 1].name));
-        if (parts[1] == QLatin1String("playback") && !strip.isEmpty())
+        if (row == Row::Playback && !strip.isEmpty())
             strip = tr("Playback %1").arg(strip);
         if (!strip.isEmpty() && (parts.size() < 6 || !pair.isEmpty()))
             return controlName(*target, strip, pair);

@@ -139,9 +139,7 @@ bool measure(QCoreApplication &app, bool byMidi)
     server.setEngine(engine, card);
     const Layout &layout = engine.mixer().layout();
     for (Row row : { Row::Input, Row::Playback, Row::Output }) {
-        const auto &strips = row == Row::Input ? layout.inputs
-            : row == Row::Playback             ? layout.playbacks
-                                               : layout.outputs;
+        const auto &strips = layout.channels(row);
         for (int ch = 0; ch < int(strips.size()); ++ch) {
             // Strips that are off would stay there.
             if (row != Row::Output && !(row == Row::Input && ch == 0))

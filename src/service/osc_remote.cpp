@@ -34,10 +34,14 @@ bool isAnswer(std::string_view address)
 
 std::string_view rangeOf(const osc::Address &where)
 {
-    for (const osc::Entry &entry : osc::table())
-        if (entry.kind == where.id.kind && entry.unit == where.unit)
-            return entry.range;
-    return {};
+    const bool send = where.id.kind == Kind::SendLevel;
+    switch (where.unit) {
+    case osc::Unit::Position: return send ? "0 to 1; 1 is +6 dB, 0.785 is 0 dB" : "0 to 1; 1 is 0 dB";
+    case osc::Unit::Db: return send ? "-144 (off) to 6" : "-144 (off) to 0";
+    case osc::Unit::Pan: return "0 left, 0.5 centre, 1 right";
+    case osc::Unit::Switch: break;
+    }
+    return "0 or 1";
 }
 
 std::vector<std::string> channelsOf(const Layout &layout)

@@ -27,7 +27,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -318,6 +317,7 @@ private:
     void refresh(bool cells);
     void placeStrips(bool keep);
     void givePairs();
+    void placeStripsAnew(); // and refreshes the models
     void updateHiddenPairs();
     void updatePairNames();
     void updateSwitches();
@@ -348,8 +348,8 @@ private:
     int selectedPair_ = 0, chosenPair_ = 0;
     int previousPair_ = -1; // that was selected before
     bool perStrip_ = false;
-    std::map<QString, QString> stripOutputs_; // see stripKey
-    std::set<QString> hiddenStrips_; // the first of each pair, by stripKey
+    std::map<QString, QString> stripOutputs_; // by channelKey
+    std::set<QString> hiddenStrips_; // the first of each pair, by channelKey
     std::array<std::vector<int>, 2> stripPairs_; // of inputs and playbacks, while perStrip_
     bool metersWanted_ = false;
     std::array<bool, 2> postFader_{}; // of inputs and playbacks

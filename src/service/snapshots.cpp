@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service/snapshots.h"
 
-#include "ipc/messages.h"
-
 #include <utility>
 
 namespace hdsp {
@@ -20,7 +18,7 @@ QString defaultName(int slot)
 
 void Snapshots::load(const QJsonArray &json)
 {
-    for (int slot = 0; slot < kSlots; ++slot) {
+    for (int slot = 0; slot < kSnapshotSlots; ++slot) {
         const QJsonObject saved = json.at(slot).toObject();
         slots_[size_t(slot)].speeds = saved[kSpeeds].toObject();
         rename(slot, saved[kName].toString());
@@ -43,10 +41,10 @@ QJsonArray Snapshots::toJson() const
     return any ? json : QJsonArray();
 }
 
-std::array<SnapshotInfo, Snapshots::kSlots> Snapshots::infos(const QString &speed) const
+std::array<SnapshotEntry, kSnapshotSlots> Snapshots::infos(const QString &speed) const
 {
-    std::array<SnapshotInfo, kSlots> infos;
-    for (int slot = 0; slot < kSlots; ++slot) {
+    std::array<SnapshotEntry, kSnapshotSlots> infos;
+    for (int slot = 0; slot < kSnapshotSlots; ++slot) {
         const Slot &from = slots_[size_t(slot)];
         infos[size_t(slot)] = { from.name.isEmpty() ? defaultName(slot) : from.name,
                                 from.speeds.contains(speed) };

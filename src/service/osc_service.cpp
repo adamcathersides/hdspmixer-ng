@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service/osc_service.h"
 
-#include <QElapsedTimer>
+#include "midi/ports.h"
 
 #include <algorithm>
 #include <utility>
@@ -17,16 +17,6 @@ bool isGood(const QJsonObject &json)
     bool good = false;
     oscFromJson(json, &good);
     return good;
-}
-
-qint64 steadyMs()
-{
-    static const QElapsedTimer timer = [] {
-        QElapsedTimer started;
-        started.start();
-        return started;
-    }();
-    return timer.elapsed();
 }
 
 } // namespace

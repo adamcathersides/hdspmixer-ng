@@ -34,6 +34,8 @@ inline constexpr qint64 kMaxNumber = (qint64(1) << 53) - 1;
 // $XDG_RUNTIME_DIR/hdspmixer-ng.sock, or hdspmixer-ng-sim.sock
 QString defaultSocketPath(bool simulated = false);
 
+// Names a strip in the files of the service and the window, the same at every speed: "input/adat1.3"
+QString channelKey(Row, const Channel &);
 QString cardTypeName(CardType);
 QString speedName(Speed);
 // "none", "main", "speakerB", "phones1" to "phones4"
@@ -221,6 +223,7 @@ struct CardInfo {
 struct SnapshotEntry {
     QString name;
     bool filled = false; // has a mix for the present speed
+    bool operator==(const SnapshotEntry &) const = default;
 };
 // {"t":"snapshots","slots":[{"name":"Tracking","filled":true}, ...],"active":1,"modified":false}
 struct SnapshotsEvent {
@@ -324,7 +327,7 @@ struct MidiLearnEvent {
     // "oneWay":true, or missing
     bool oneWay = false;
 };
-// To everyone, at most every 50 ms: a knob turns without effect, because it is not
+// To everyone, at most every 16 ms: a knob turns without effect, because it is not
 // where the control is. {"t":"midiWait","p":"/input/1/send/1/level","pos":0.42}
 struct MidiWaitEvent {
     ParamId id;

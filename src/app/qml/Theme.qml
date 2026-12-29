@@ -41,7 +41,7 @@ QtObject {
     readonly property color popupLine: now.popupLine
     readonly property color outputsGround: now.outputsGround
     readonly property color outputStrip: now.outputStrip
-    readonly property color panel: now.panel
+    readonly property color panel: now.outputsGround
     readonly property color page: now.page
     readonly property color statusBar: now.statusBar
     readonly property color badge: now.badge

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service/channel_groups.h"
 
+#include "ipc/messages.h"
+
 #include <QJsonArray>
 
 namespace hdsp {
@@ -9,14 +11,6 @@ namespace {
 constexpr const char *kKinds[] = { "fader", "mute", "solo" }; // by GroupKind
 
 } // namespace
-
-QString channelKey(Row row, const Channel &channel)
-{
-    const QLatin1String rowName(row == Row::Input      ? "input"
-                                : row == Row::Playback ? "playback"
-                                                       : "output");
-    return rowName + QLatin1Char('/') + QString::fromStdString(channel.id);
-}
 
 void ChannelGroups::load(const QJsonObject &json)
 {

@@ -262,14 +262,13 @@ void MatrixItem::setMixer(MixerClient *mixer)
     mixer_ = mixer;
     if (mixer) {
         connect(mixer, &MixerClient::cellsChanged, this, &MatrixItem::refresh);
-        for (StripModel *strips : { mixer->inputs(), mixer->playbacks() })
-            connect(strips, &QAbstractItemModel::dataChanged, this,
-                    [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
-                        onData(roles);
-                    });
-        for (StripModel *strips : { mixer->inputs(), mixer->playbacks(), mixer->outputs() })
+        for (StripModel *strips : { mixer->inputs(), mixer->playbacks(), mixer->outputs() }) {
+            if (strips != mixer->outputs())
+                connect(strips, &QAbstractItemModel::dataChanged, this,
+                        [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+                            onData(roles);
+                        });
             connect(strips, &QAbstractItemModel::modelReset, this, &MatrixItem::readLayout);
-        for (StripModel *strips : { mixer->inputs(), mixer->playbacks(), mixer->outputs() })
             connect(strips, &StripModel::hiddenPairsChanged, this, [this] {
                 if (!readHidden())
                     return;
@@ -278,6 +277,7 @@ void MatrixItem::setMixer(MixerClient *mixer)
                 redrawAll();
                 emit layoutChanged();
             });
+        }
     }
     readLayout();
     emit mixerChanged();
@@ -509,12 +509,17 @@ void MatrixItem::redrawAll()
     refresh();
 }
 
+void MatrixItem::makeAtlas()
+{
+    atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, zoom_ * window()->effectiveDevicePixelRatio(), *colors_);
+}
+
 void MatrixItem::updatePolish()
 {
     if (!mixer_)
         return;
     if (atlasStale_ && window() && colors_) {
-        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, zoom_ * window()->effectiveDevicePixelRatio(), *colors_);
+        makeAtlas();
         atlasStale_ = false;
         allDirty_ = true;
     }
@@ -560,7 +565,7 @@ QSGNode *MatrixItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         node = new MatrixNode(int(cells_.size()));
     if (!atlas_ && !node->texts->hasAtlas())
         // The renderer has lost it, or it belonged to a node of another size.
-        atlas_ = std::make_unique<MatrixAtlas>(font_, cellSize_, zoom_ * window()->effectiveDevicePixelRatio(), *colors_);
+        makeAtlas();
     if (atlas_) {
         std::unique_ptr<QSGTexture> texture(window()->createTextureFromImage(atlas_->image));
         node->texts->setAtlas(std::move(atlas_), std::move(texture));

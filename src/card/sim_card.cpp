@@ -187,14 +187,7 @@ void SimCard::setSpeed(Speed speed)
 {
     if (speed == Speed::Quad || speed == speed_)
         return;
-    for (CardControl &control : controls_) {
-        if (control.name == QLatin1String("Sample Clock Source"))
-            control.value = speed == Speed::Double ? kInternal96 : kInternal48;
-        else if (control.name == QLatin1String("System Sample Rate"))
-            control.value = speed == Speed::Double ? 96000 : 48000;
-    }
-    speed_ = speed;
-    emit speedChanged();
+    putControl(QStringLiteral("Sample Clock Source"), speed == Speed::Double ? kInternal96 : kInternal48);
 }
 
 void SimCard::setPresent(bool present)

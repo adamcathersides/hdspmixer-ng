@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // OSC in the whole service, over the protocol and real datagrams on the loopback.
 #include "card/sim_card.h"
-#include "ipc/frame.h"
-#include "ipc/messages.h"
 #include "osc/packet.h"
 #include "service/service.h"
+#include "service_window.h"
 
 #include <QFile>
 #include <QJsonDocument>
-#include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QUdpSocket>
 #include <QtTest>
@@ -46,36 +44,8 @@ OscSettings settings(quint16 port)
     return s;
 }
 
-struct Window {
-    QLocalSocket socket;
-    FrameReader reader;
-    std::optional<OscEvent> osc;
-    std::optional<State> state;
-    QStringList errors;
-
-    explicit Window(const QString &path)
-    {
-        QObject::connect(&socket, &QLocalSocket::readyRead, &socket, [this] { read(); });
-        socket.connectToServer(path);
-        send(Hello{});
-    }
-    void read()
-    {
-        reader.append(socket.readAll());
-        while (const auto frame = reader.next()) {
-            const auto event = parseEvent(frame->payload);
-            QVERIFY(event);
-            if (const auto *message = std::get_if<OscEvent>(&*event))
-                osc = *message;
-            if (const auto *message = std::get_if<State>(&*event)) {
-                state = *message;
-                osc = message->osc;
-            }
-            if (const auto *message = std::get_if<Error>(&*event))
-                errors.append(message->text);
-        }
-    }
-    void send(const Request &request) { socket.write(encodeFrame(FrameType::Json, buildRequest(request))); }
+struct Window : ServiceWindow {
+    using ServiceWindow::ServiceWindow;
     bool shows(OscEvent::State wanted)
     {
         return QTest::qWaitFor([&] { return osc && osc->state == wanted; }, 3000);

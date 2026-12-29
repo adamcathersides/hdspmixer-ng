@@ -3575,7 +3575,7 @@ private slots:
         QSignalSpy spy(&e, &Engine::snapshotsChanged);
         QCOMPARE(e.activeSnapshot(), -1);
         QVERIFY(!e.snapshotModified());
-        QCOMPARE(e.snapshots()[7], (SnapshotInfo{ "Snapshot 8", false }));
+        QCOMPARE(e.snapshots()[7], (SnapshotEntry{ "Snapshot 8", false }));
         for (int slot : { -1, 8 }) {
             QVERIFY(!e.storeSnapshot(slot));
             QVERIFY(!e.recallSnapshot(slot));
@@ -3590,9 +3590,9 @@ private slots:
         QVERIFY(!e.snapshotModified()); // there is none
 
         e.renameSnapshot(0, " Tra\ncking ");
-        QCOMPARE(e.snapshots()[0], (SnapshotInfo{ "Tracking", false }));
+        QCOMPARE(e.snapshots()[0], (SnapshotEntry{ "Tracking", false }));
         QVERIFY(e.storeSnapshot(0));
-        QCOMPARE(e.snapshots()[0], (SnapshotInfo{ "Tracking", true }));
+        QCOMPARE(e.snapshots()[0], (SnapshotEntry{ "Tracking", true }));
         QCOMPARE(e.activeSnapshot(), 0);
         QCOMPARE(spy.count(), 2);
         e.set({ Kind::Dim }, 1, 0);
@@ -3614,7 +3614,7 @@ private slots:
         QCOMPARE(e.snapshots()[1].name, QStringLiteral("Snapshot 2"));
 
         e.clearSnapshot(0);
-        QCOMPARE(e.snapshots()[0], (SnapshotInfo{ "Snapshot 1", false }));
+        QCOMPARE(e.snapshots()[0], (SnapshotEntry{ "Snapshot 1", false }));
         QCOMPARE(e.activeSnapshot(), 1);
         e.clearSnapshot(1);
         QCOMPARE(e.activeSnapshot(), -1);
@@ -3652,7 +3652,7 @@ private slots:
         QCOMPARE(again.groups().members[0][0], (std::set<Strip>{ { Row::Input, 0 } }));
         QCOMPARE(again.groups().members[2][3], (std::set<Strip>{ { Row::Playback, 4 } }));
         again.setGroupMember(GroupKind::Fader, 0, Row::Input, 1, true);
-        QCOMPARE(again.snapshots()[1], (SnapshotInfo{ "Tracking", false }));
+        QCOMPARE(again.snapshots()[1], (SnapshotEntry{ "Tracking", false }));
         const Mixer before = again.mixer();
         again.recallSnapshot(1);
         QVERIFY(sameState(again.mixer(), before));

@@ -2,6 +2,8 @@
 // Channel tables for every supported card and speed.
 #pragma once
 
+#include "core/param.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,6 +34,8 @@ struct Layout {
     std::vector<Channel> inputs, playbacks, outputs;
     std::vector<OutputPair> pairs; // pairs[i] is outputs[2i] and outputs[2i+1]
     int playbackOffset;            // added to a playback's hw to address the mixer
+
+    const std::vector<Channel> &channels(Row) const;
 };
 
 // Analog expansion boards of the 9632. Ignored for other cards.

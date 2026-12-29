@@ -287,6 +287,11 @@ T.Control {
     function describe(gain: real): string {
         return gain > 0 ? qsTr("%1 dB").arg(Levels.text(gain)) : qsTr("off");
     }
+    function cellPressed(row: int, column: int) {
+        focusRow = row;
+        focusColumn = column;
+        hideLimit();
+    }
     function stepFocused(db: real) {
         if (!drag.busy && !editing && inView(focusRow, focusColumn))
             step(focusRow, focusColumn, db);
@@ -326,11 +331,6 @@ T.Control {
         onLinksChanged: {
             drag.cancel();
             root.endWheelRun();
-        }
-        onCellPressed: (row, column) => {
-            root.focusRow = row;
-            root.focusColumn = column;
-            root.hideLimit();
         }
 
         // What the crosshair passes on its way from the headers
@@ -413,7 +413,7 @@ T.Control {
                     return;
                 }
                 wasOn = root.level(row, column) > 0;
-                matrix.cellPressed(row, column);
+                root.cellPressed(row, column);
             }
             onTapped: (x, y) => {
                 // The same cell, as it was when the button went down
@@ -453,35 +453,29 @@ T.Control {
                 if (row < 0 || column < 0)
                     return;
                 root.forceActiveFocus(Qt.MouseFocusReason);
-                matrix.cellPressed(row, column);
+                root.cellPressed(row, column);
                 root.openMenu(row, column);
             }
         }
 
-        // The click that ends typing does nothing else, nor does the second one of a
-        // double-click, in whose place this stays for a moment.
-        MouseArea {
+        // The click that ends typing does nothing else, nor does a second one.
+        ClickGuard {
             id: guard
-            readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / Theme.zoom)
             property point at
             function cover(where: point) {
                 at = where;
-                guarding.restart();
+                start();
             }
             x: field.editing ? 0 : at.x - reach
             y: field.editing ? 0 : at.y - reach
             width: field.editing ? parent.width : 2 * reach + 1
             height: field.editing ? parent.height : 2 * reach + 1
-            visible: field.editing || guarding.running
+            visible: field.editing || active
             onPressed: event => {
                 if (!field.editing)
                     return;
                 cover(Qt.point(event.x, event.y));
                 root.forceActiveFocus(Qt.MouseFocusReason);
-            }
-            Timer {
-                id: guarding
-                interval: Application.styleHints.mouseDoubleClickInterval
             }
         }
 

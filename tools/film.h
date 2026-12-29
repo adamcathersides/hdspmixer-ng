@@ -4,11 +4,10 @@
 //
 //   crop X Y W H          what of the window is in the film; the first line
 //   move TARGET [MS]      to the middle of a control; or: move X Y [MS]
-//   click | rclick | dclick
+//   click
 //   hold MS               the button down for so long
 //   drag DX DY MS
 //   key KEY [LABEL]       as in "key S", and shows it
-//   type TEXT
 //   wait MS
 //
 // TARGET is inputs/3/fader (row, channel from 1, objectName in the strip), the objectName
@@ -74,15 +73,8 @@ private:
             bool timed = false;
             const double ms = words.size() > 1 ? words.last().toDouble(&timed) : 0;
             moveTo(middleOf(timed ? rest.section(u' ', 0, -2) : rest), timed ? ms : 700);
-        } else if (what == u"click" || what == u"rclick") {
-            press(what == u"click" ? Qt::LeftButton : Qt::RightButton, 110);
-            show(250);
-        } else if (what == u"dclick") {
-            press(Qt::LeftButton, 60);
-            show(60);
-            send(QEvent::MouseButtonDblClick, Qt::LeftButton);
-            show(60);
-            send(QEvent::MouseButtonRelease, Qt::LeftButton);
+        } else if (what == u"click") {
+            press(Qt::LeftButton, 110);
             show(250);
         } else if (what == u"hold") {
             press(Qt::LeftButton, number(0));
@@ -101,11 +93,6 @@ private:
             press(keys, text);
             show(900);
             key_.clear();
-        } else if (what == u"type") {
-            for (const QChar c : rest) {
-                press(QKeyCombination(Qt::Key_unknown), c);
-                show(70);
-            }
         } else if (what == u"wait") {
             show(number(0));
         } else {

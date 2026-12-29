@@ -56,7 +56,6 @@ QVariant StripModel::data(const QModelIndex &index, int role) const
     case PathRole: return strip.path;
     case LevelRole: return strip.level;
     case PosRole: return strip.pos;
-    case DbRole: return strip.db;
     case PanRole: return strip.pan;
     case MutedRole: return strip.muted;
     case SoloedRole: return strip.soloed;
@@ -78,7 +77,7 @@ QHash<int, QByteArray> StripModel::roleNames() const
 {
     return { { NameRole, "name" },       { OriginalNameRole, "originalName" },
              { PathRole, "path" },       { LevelRole, "level" },
-             { PosRole, "pos" },         { DbRole, "db" },
+             { PosRole, "pos" },
              { PanRole, "pan" },         { MutedRole, "muted" },
              { SoloedRole, "soloed" },   { LinkedRole, "linked" },
              { AudibleRole, "audible" }, { MeterIndexRole, "meterIndex" },
@@ -104,9 +103,7 @@ QString StripModel::originalName(int ch) const
 void StripModel::reset(const Mixer &mixer, int pair, const std::vector<QString> &names)
 {
     const Layout &layout = mixer.layout();
-    const std::vector<Channel> &channels = row_ == Row::Input ? layout.inputs
-        : row_ == Row::Playback                               ? layout.playbacks
-                                                              : layout.outputs;
+    const std::vector<Channel> &channels = layout.channels(row_);
     size_t meterOffset = 0;
     if (row_ != Row::Input)
         meterOffset += layout.inputs.size();
@@ -125,7 +122,6 @@ void StripModel::reset(const Mixer &mixer, int pair, const std::vector<QString> 
         strip.path = QString::fromStdString(toPath(link)).chopped(qsizetype(sizeof "/link") - 1);
         strip.meterIndex = int(meterOffset + i);
         strip.partnerRow = mixer.get(link) ? ch ^ 1 : -1;
-        strip.db = levelToDb(strip.level); // like level and pos, before any update
         update(strip, ch, mixer, pair);
         strips_.push_back(std::move(strip));
     }
@@ -228,7 +224,6 @@ StripModel::Roles StripModel::update(Strip &strip, int ch, const Mixer &mixer, i
     const double level = output ? get(Kind::OutputLevel) : get(Kind::SendLevel, pair);
     if (assign(strip.level, level, LevelRole)) {
         assign(strip.pos, output ? outputToPos(level) : levelToPos(level), PosRole);
-        assign(strip.db, levelToDb(level), DbRole);
     }
     if (!output) {
         assign(strip.pan, get(Kind::SendPan, pair), PanRole);

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "core/control_value.h"
 #include "core/gain.h"
 #include "osc/address.h"
-#include "osc/pattern.h"
 
 #include <QtTest>
 
 #include <cmath>
 #include <limits>
-#include <set>
 
 using namespace hdsp;
 using namespace hdsp::osc;
@@ -22,21 +21,6 @@ const Address kPan{ { Kind::SendPan, Row::Input, 2, 1 }, Unit::Pan };
 const Address kMute{ { Kind::Mute, Row::Input, 2 }, Unit::Switch };
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 
-// "/input/<n>/mute" as "/input/*/mute"
-std::string asPattern(std::string_view address)
-{
-    std::string pattern;
-    bool inside = false;
-    for (char c : address) {
-        if (c == '<')
-            pattern += '*';
-        inside = c == '<' || (inside && c != '>');
-        if (!inside && c != '>')
-            pattern += c;
-    }
-    return pattern;
-}
-
 } // namespace
 
 class TstOscAddress : public QObject {
@@ -44,20 +28,14 @@ class TstOscAddress : public QObject {
 private slots:
     void everyControlHasAnAddress()
     {
-        std::set<const Entry *> used;
         for (const Change &control : Mixer(*layoutFor(CardType::H9652, Speed::Single)).all()) {
-            int entries = 0;
-            for (const Entry &entry : table()) {
-                const Address target{ control.id, entry.unit };
-                if (entry.kind != control.id.kind || !matches(asPattern(entry.address), addressOf(target)))
-                    continue;
-                QVERIFY(parseAddress(addressOf(target), {}) == target);
-                used.insert(&entry);
-                ++entries;
-            }
-            QVERIFY2(entries > 0, toPath(control.id).c_str());
+            const ControlShape shape = shapeOf(control.id.kind);
+            const bool level = shape == ControlShape::Level;
+            const Address main{ control.id, level ? Unit::Position : shape == ControlShape::Pan ? Unit::Pan : Unit::Switch };
+            const Address db{ control.id, Unit::Db };
+            QVERIFY2(parseAddress(addressOf(main), {}) == main, toPath(control.id).c_str());
+            QCOMPARE(parseAddress(addressOf(db), {}) == db, level);
         }
-        QCOMPARE(used.size(), table().size());
     }
 
     void addresses()

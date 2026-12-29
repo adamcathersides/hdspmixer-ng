@@ -14,6 +14,9 @@ enum class Kind { SendLevel, SendPan, Mute, Solo, Link, OutputLevel, MuteMaster,
                   Dim, DimLevel, Mono, SpeakerB, Talkback, TalkbackLevel,
                   FaderGroup, MuteGroup, SoloGroup };
 
+std::string_view rowName(Row); // as in paths: "input", "playback" or "output"
+std::optional<Row> parseRow(std::string_view);
+
 inline constexpr int kGroups = 4; // of each kind
 
 // Whether a saved mix or a snapshot holds it. The others are about listening
@@ -41,5 +44,7 @@ bool isValid(const ParamId &);
 std::string toPath(const ParamId &);
 // Exact inverse of toPath; nullopt for anything toPath does not produce.
 std::optional<ParamId> fromPath(std::string_view);
+// Removes and returns the text up to the next '/'; the '/' goes too.
+std::string_view takeSegment(std::string_view &rest);
 
 } // namespace hdsp

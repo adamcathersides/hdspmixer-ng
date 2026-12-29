@@ -167,7 +167,6 @@ private:
     std::vector<int> adoptAndTell(const std::function<int(int src, int dst)> &read);
     void fitOutputsTo(const std::vector<int> &card, const Mixer &before);
     bool fitMainTo(const std::vector<int> &card, const std::vector<GainWrite> &plain);
-    const std::vector<Channel> &strips(Row) const;
     size_t sourceIndex(Row, int ch) const;
     const double *find(const ParamId &) const;
     bool assign(const ParamId &, double value, std::vector<Change> &changes);

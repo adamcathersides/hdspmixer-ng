@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cardtest/card_test.h"
 
+#include "card/alsa_card.h"
 #include "core/gain.h"
 
 #include <algorithm>
@@ -209,10 +210,9 @@ private:
     bool everySpeed()
     {
         std::vector<int> rates = { options_.rate };
-        const auto speedOf = [](int rate) { return rate > 96000 ? 2 : rate > 48000 ? 1 : 0; };
         for (int rate : { 48000, 96000, 192000 })
-            if (options_.otherRates && speedOf(rate) != speedOf(options_.rate)
-                && layoutFor(card_.type(), Speed(speedOf(rate)), card_.expansion(), card_.driver()))
+            if (options_.otherRates && speedFromRate(rate) != speedFromRate(options_.rate)
+                && layoutFor(card_.type(), *speedFromRate(rate), card_.expansion(), card_.driver()))
                 rates.push_back(rate);
         for (int rate : rates) {
             QString error;
@@ -229,7 +229,7 @@ private:
                 continue;
             }
             rateChanged_ = rateChanged_ || rate != options_.rate;
-            if (!oneSpeed(rate, channels, Speed(speedOf(rate)))) {
+            if (!oneSpeed(rate, channels, *speedFromRate(rate))) {
                 say(QStringLiteral("The test was ended early."));
                 return false;
             }

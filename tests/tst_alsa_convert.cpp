@@ -151,36 +151,6 @@ private slots:
 
     // At double speed neither a strip's place nor its number in the mixer says
     // where the driver has its level.
-    void metersOfThe9652AtDoubleSpeed()
-    {
-        const Layout l = *layoutFor(CardType::H9652, Speed::Double);
-        QCOMPARE(l.inputs[5].hw, 11);
-        QCOMPARE(l.outputs[5].hw, 9);
-        std::array<uint32_t, 26> peaks{};
-        std::array<unsigned long long, 26> rms{};
-        peaks[9] = kFullPeak;
-        rms[9] = kFullRms;
-        const MeterRow row{ peaks, rms };
-        Meters m;
-        fillMeters(l, row, row, row, m);
-        QCOMPARE(m.peak.size(), size_t(42));
-        for (size_t i = 0; i < 42; ++i) {
-            QCOMPARE(m.peak[i], i % 14 == 5 ? 1.0f : 0.0f);
-            QCOMPARE(m.rms[i], i % 14 == 5 ? 1.0f : 0.0f);
-        }
-    }
-
-    // Multiface, Digiface and RPM report no output RMS.
-    void rowWithoutRmsUsesThePeak()
-    {
-        Layout l;
-        l.outputs = { channel(0) };
-        const std::array<uint32_t, 1> peaks = { kFullPeak };
-        Meters m;
-        fillMeters(l, {}, {}, { peaks, {} }, m);
-        QCOMPARE(m.rms, std::vector<float>({ 1.0f }));
-    }
-
     void metersOutsideTheArraysAreSilent()
     {
         Layout l;

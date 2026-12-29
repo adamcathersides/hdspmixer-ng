@@ -562,7 +562,7 @@ void Engine::setGroupMember(GroupKind kind, int group, Row row, int ch, bool mem
     emit groupsChanged();
 }
 
-std::array<SnapshotInfo, Snapshots::kSlots> Engine::snapshots() const
+std::array<SnapshotEntry, kSnapshotSlots> Engine::snapshots() const
 {
     return snapshots_.infos(speedKey(speed_));
 }
@@ -754,10 +754,7 @@ void Engine::changeRoles(const QJsonObject &roles, bool setsSpeakerB)
 
 const Channel *Engine::channel(Row row, int ch) const
 {
-    const Layout &layout = mixer_.layout();
-    const std::vector<Channel> &channels = row == Row::Input ? layout.inputs
-        : row == Row::Playback                               ? layout.playbacks
-                                                             : layout.outputs;
+    const std::vector<Channel> &channels = mixer_.layout().channels(row);
     return ch >= 0 && size_t(ch) < channels.size() ? &channels[size_t(ch)] : nullptr;
 }
 

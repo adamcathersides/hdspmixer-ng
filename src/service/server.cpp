@@ -37,8 +37,6 @@ constexpr int kCloseMs = 1000;
 
 constexpr ParamId kTalkback{ Kind::Talkback };
 
-static_assert(kSnapshotSlots == Snapshots::kSlots);
-
 Error noControl(const ParamId &id)
 {
     return { QStringLiteral("There is no control %1.").arg(QString::fromStdString(toPath(id))) };
@@ -693,10 +691,7 @@ State Server::state() const
 SnapshotsEvent Server::snapshots() const
 {
     // Without a card there are only the default names.
-    const auto infos = engine_ ? engine_->snapshots() : Snapshots().infos({});
-    SnapshotsEvent event;
-    for (size_t slot = 0; slot < infos.size(); ++slot)
-        event.entries[slot] = { infos[slot].name, infos[slot].filled };
+    SnapshotsEvent event{ engine_ ? engine_->snapshots() : Snapshots().infos({}) };
     if (engine_) {
         event.active = engine_->activeSnapshot();
         event.modified = engine_->snapshotModified();

@@ -16,6 +16,8 @@ enum class ControlShape {
 };
 ControlShape shapeOf(Kind);
 ControlShape shapeOf(const Target &);
+// Whether it takes a range of values. The others are for buttons.
+constexpr bool isKnob(ControlShape shape) { return shape == ControlShape::Level || shape == ControlShape::Pan; }
 
 // Where the fader on screen is, 0..1. For pans and switches that is the value.
 double positionOf(const ParamId &, double value);

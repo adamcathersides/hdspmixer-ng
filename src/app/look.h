@@ -13,6 +13,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <optional>
+#include <utility>
 
 namespace hdsp {
 
@@ -79,23 +80,23 @@ public:
 
     // The classic theme has segments as long as the user has not chosen otherwise.
     void setTheme(const QString &);
-    void setMeterShows(const QString &);
-    void setMeterRange(int);
-    void setMeterFall(const QString &);
-    void setMeterHold(double);
-    void setMeterRmsPlus3(bool);
+    void setMeterShows(const QString &shows) { change(&Meters::shows, shows); }
+    void setMeterRange(int range) { change(&Meters::range, range); }
+    void setMeterFall(const QString &fall) { change(&Meters::fall, fall); }
+    void setMeterHold(double hold) { change(&Meters::hold, hold); }
+    void setMeterRmsPlus3(bool plus3) { change(&Meters::rmsPlus3, plus3); }
     void setMeterSegments(bool);
-    void setPeakReadout(bool);
-    void setOverSamples(int);
-    void setOverHold(const QString &);
-    void setFaderDoubleClick(bool);
-    void setPerStripOutputs(bool);
-    void setViewButtons(bool);
-    void setInputsPostFader(bool);
-    void setPlaybacksPostFader(bool);
+    void setPeakReadout(bool shown) { change(&Meters::peakReadout, shown); }
+    void setOverSamples(int samples) { change(&Meters::overSamples, samples); }
+    void setOverHold(const QString &hold) { change(&Meters::overHold, hold); }
+    void setFaderDoubleClick(bool resets) { change(faderDoubleClick_, resets); }
+    void setPerStripOutputs(bool on) { change(perStripOutputs_, on); }
+    void setViewButtons(bool shown) { change(viewButtons_, shown); }
+    void setInputsPostFader(bool post) { change(inputsPostFader_, post); }
+    void setPlaybacksPostFader(bool post) { change(playbacksPostFader_, post); }
     void setSizing(const QString &);
     void setZoom(int);
-    void setTrayIcon(bool);
+    void setTrayIcon(bool on) { change(trayIcon_, on); }
     Q_INVOKABLE void resetMeters();
 
     MeterStyle meterStyle() const;
@@ -118,6 +119,17 @@ private:
     static Meters valid(Meters);
     static Meters defaults(const QString &theme);
     void set(const Meters &);
+    template<typename T> void change(T Meters::*value, const T &now)
+    {
+        Meters m = meters_;
+        m.*value = now;
+        set(m);
+    }
+    template<typename T> void change(T &value, const T &now)
+    {
+        if (std::exchange(value, now) != now)
+            emit changed();
+    }
     void load();
     QVariantMap values() const; // as in the file
     void save();
