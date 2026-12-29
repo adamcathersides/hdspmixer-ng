@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Packages for each system, by packaging/build.sh. A tag vX.Y.Z releases those that were
-# built on main for the same commit, and builds them only if there are none.
+# Packages for each system, by packaging/build.sh. A tag vX.Y.Z releases those that a pull
+# request has built from the same files, or else those of main, and builds them only if
+# there are none.
 name: Packages
 
 on:
@@ -28,6 +29,7 @@ jobs:
     outputs:
       build: ${{ steps.plan.outputs.build }}
       run: ${{ steps.plan.outputs.run }}
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,22 +46,37 @@ jobs:
       - name: What there is to build
         id: plan
         run: |
-          build=true run=
+          build=true run= release=
           case $GITHUB_EVENT_NAME:$GITHUB_REF_TYPE in
-              pull_request:*) build=$(.github/scripts/changes.sh HEAD^1 HEAD) ;;
+              pull_request:*)
+                  build=$(.github/scripts/changes.sh HEAD^1 HEAD)
+                  # One that changes the version builds what is to be released.
+                  version() { git show "$1:CMakeLists.txt" | grep '^project('; }
+                  [ "$(version HEAD^1)" = "$(version HEAD)" ] || release=true
+                  ;;
               push:branch) build=$(.github/scripts/changes.sh "$BEFORE" HEAD) ;;
               push:tag)
                   run=$(.github/scripts/built-packages.sh "$(git rev-parse HEAD)")
                   [ -z "$run" ] || build=false
                   ;;
           esac
-          echo "build=$build run=$run"
+          echo "build=$build run=$run release=$release"
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >>"$GITHUB_OUTPUT"
           echo "build=$build" >>"$GITHUB_OUTPUT"
           echo "run=${run:-$GITHUB_RUN_ID}" >>"$GITHUB_OUTPUT"
         env:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+      # Its name tells a tag which files were built here: see built-packages.sh.
+      - run: git log -1 >tree.txt
+        if: steps.plan.outputs.release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.release
+        with:
+          name: tree-${{ steps.plan.outputs.tree }}
+          path: tree.txt
 
   # With nothing to build, the steps are left out and not the job: main requires the
   # result of each of these.
@@ -94,7 +111,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           HDSPMIXER_CCACHE: 1
-          HDSPMIXER_QUICK_LINK: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          HDSPMIXER_QUICK_LINK: ${{ github.event_name == 'pull_request' && !needs.version.outputs.release && '1' || '' }}
       - name: "${{ matrix.kind }}: check on ${{ matrix.system }}"
         if: env.BUILD == 'true'
         run: packaging/build.sh "$TARGET" check "$IMAGE"

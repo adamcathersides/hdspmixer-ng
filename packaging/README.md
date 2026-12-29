@@ -91,15 +91,20 @@ the run before it. If only documentation has changed, nothing is built, and the 
 pass at once: `.github/scripts/changes.sh` has the list.
 
 For a pull request, the programs for Fedora are linked without LTO (`HDSPMIXER_QUICK_LINK=1`),
-which saves some minutes. `main` and the releases have it.
+which saves some minutes. `main` has it, and so has a pull request that changes the version.
 
 ## Release
 
 The version is in `CMakeLists.txt` and nowhere else. To release, raise it there,
 commit, and push a tag with the same number, such as `v0.2.0`. The workflow
-`packages.yml` makes a GitHub release with `SHA256SUMS` of the packages that were built on
-`main` for that commit. It waits for them if necessary. If there are none, or a build failed, it
-builds them. A tag that is not the version fails.
+`packages.yml` makes a GitHub release with `SHA256SUMS`. A tag that is not the version fails.
+
+The packages are not built again if there are any of the same files:
+
+1. Those of the pull request that changed the version, if nothing else was merged in between. The
+   tag can be pushed right after the merge. Pull requests from forks do not count.
+2. Else those of `main` for that commit. The release waits for them if necessary.
+3. If there are none, or a build failed, it builds them.
 
 The release is marked as the latest. The names of its files have no version, for the links
 in `README.md` and on the site, which always give the latest. The release begins with
