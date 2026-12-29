@@ -20,7 +20,7 @@ TestCase {
         mixer.scrollX = mixer.scrollY = 0;
         Rig.start();
         tryCompare(Mixer, "connected", true);
-        tryVerify(() => strip(2, 25) !== null);
+        awaitStrips(26);
         Mixer.selectedPair = 0;
         Mixer.perStrip = false;
         for (const row of mixer.rows)
@@ -36,6 +36,12 @@ TestCase {
     function strip(row, channel) {
         const p = pair(row, channel >> 1);
         return p ? p.stripOf(channel & 1) : null;
+    }
+    // The lists build them bit by bit, and Tab could get into one that is not finished.
+    function awaitStrips(count) {
+        for (let row = 0; row < 3; ++row)
+            for (let channel = 0; channel < count; channel += 2)
+                tryVerify(() => strip(row, channel) !== null);
     }
     function control(row, channel, name) { return findChild(strip(row, channel), name); }
     function drag(item, dy) {

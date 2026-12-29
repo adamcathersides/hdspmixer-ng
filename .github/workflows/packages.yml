@@ -114,7 +114,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           HDSPMIXER_CCACHE: 1
           HDSPMIXER_JOBS: 4
-          HDSPMIXER_TEST_JOBS: 8
+          HDSPMIXER_TEST_JOBS: 6
       - name: "${{ matrix.kind }}: check on ${{ matrix.system }}"
         if: env.BUILD == 'true'
         run: packaging/build.sh "$TARGET" check "$IMAGE"
