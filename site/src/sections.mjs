@@ -6,7 +6,7 @@ export const sections = [
 	{ label: 'Mixing', dir: 'mixing', colour: 'violet', pages: ['window', 'output-mixes', 'headphone-mix', 'mute-solo-link', 'matrix', 'per-strip-outputs', 'meters'] },
 	{ label: 'Control room', dir: 'control-room', colour: 'orange', pages: ['monitors', 'dim-mono', 'talkback'] },
 	{ label: 'Sessions', dir: 'sessions', colour: 'teal', pages: ['snapshots', 'undo', 'groups', 'sample-rates'] },
-	{ label: 'Remote control', dir: 'remote-control', colour: 'pink', pages: ['midi', 'osc', '> open-stage-control'] },
+	{ label: 'Remote control', dir: 'remote-control', colour: 'pink', pages: ['midi', 'osc', '> open-stage-control', 'web-interface'] },
 	{ label: 'Another computer', dir: 'another-computer', colour: 'blue', pages: [''] },
 	{ label: 'Themes', dir: 'themes', colour: 'green', pages: [''] },
 	{ label: 'Troubleshooting', dir: 'troubleshooting', colour: 'amber', pages: ['no-sound', 'fader-does-nothing', 'silent-after-reboot', 'old-hdspmixer', 'known-limits'] },
