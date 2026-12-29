@@ -217,25 +217,16 @@ Item {
         scroll.reveal(0, 0, item.mapToItem(sections, 0, 0).y + sections.above - 4, item.height + 8);
     }
 
-    // The second click of a double-click must not hit what the first one has moved
-    // under the pointer. As in MixerView.
-    MouseArea {
+    ClickGuard {
         id: guard
         objectName: "guard"
-        readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / (root.Window.window?.zoom ?? Theme.zoom))
+        zoom: root.Window.window?.zoom ?? Theme.zoom
         property real fromRight: 0 // the right edge stays where it is
         x: root.width - fromRight - reach
-        width: 2 * reach + 1
-        height: width
-        visible: guarding.running
         function cover(headerX: real, headerY: real) {
             fromRight = Math.round(root.width - headerX);
             y = Math.round(headerY) - reach;
-            guarding.restart();
-        }
-        Timer {
-            id: guarding
-            interval: Application.styleHints.mouseDoubleClickInterval
+            start();
         }
     }
 }

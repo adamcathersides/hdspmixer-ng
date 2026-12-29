@@ -132,7 +132,7 @@ set(ui_components
     MixerRow MixerView MonitorLights MonitorSection NameField OutputButton OutputMenu PairStrip PanControl PanelLevel PanelSection
     RoleBadge RouteMark ScrollHandle Scroller StatusBar Strip StripMenu TalkButton Talkback Tip
     ToggleButton ViewButtons ViewSwitch
-    CardPage ChoiceGrid
+    CardPage ChoiceGrid ClickGuard
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
     LoginQuestion LoginSetting NoticeAction NoticeBar OscSetting SettingSwitch
     LearnArea LearnBar LearnEntries LearnMenu
@@ -256,13 +256,9 @@ hdsp_add_test(tst_osc_socket service)
 hdsp_add_test(tst_control_key service)
 hdsp_add_test(tst_json_file service)
 hdsp_add_test(tst_mapping_file service)
-target_sources(tst_mapping_file PRIVATE tests/fake_ports.h)
-hdsp_add_test(tst_review service)
-target_sources(tst_review PRIVATE tests/midi_rig.h tests/fake_ports.h)
+hdsp_add_test(tst_midi_random service)
 hdsp_add_test(tst_midi_control service)
-target_sources(tst_midi_control PRIVATE tests/midi_rig.h tests/fake_ports.h)
 hdsp_add_test(tst_midi_feedback service)
-target_sources(tst_midi_feedback PRIVATE tests/fake_ports.h)
 hdsp_add_test(tst_alsa_ports midi_alsa ALSA::ALSA)
 hdsp_add_test(tst_server service)
 target_compile_definitions(tst_server PRIVATE HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>")
@@ -274,7 +270,7 @@ target_compile_definitions(tst_app PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 hdsp_add_test(tst_login_start ui)
 hdsp_add_test(tst_tray ui)
 hdsp_add_test(tst_matrix_item ui service)
-target_sources(tst_matrix_item PRIVATE tests/ui_rig.h tests/madi_card.h)
+target_sources(tst_matrix_item PRIVATE tests/ui_rig.h)
 hdsp_add_test(tst_app_launch ui uiplugin service)
 target_compile_definitions(tst_app_launch PRIVATE
     HDSPMIXERD_PATH="$<TARGET_FILE:hdspmixerd>" HDSPMIXER_PATH="$<TARGET_FILE:hdspmixer-ng>")
@@ -316,9 +312,9 @@ endforeach()
 set_tests_properties(${ui_tests} PROPERTIES FAIL_REGULAR_EXPRESSION "QWARN")
 
 # Pictures and frame times of the user interface with a simulated card.
-add_executable(screenshot tools/screenshot.cpp tools/film.h tests/ui_rig.h)
+add_executable(screenshot tools/screenshot.cpp tests/ui_rig.h)
 target_link_libraries(screenshot PRIVATE ui uiplugin service)
 
 # Not a test: timing depends on what else the machine does.
-add_executable(bench_latency tests/bench_latency.cpp tests/fake_ports.h)
+add_executable(bench_latency tests/bench_latency.cpp)
 target_link_libraries(bench_latency PRIVATE service)

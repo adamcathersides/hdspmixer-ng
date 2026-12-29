@@ -287,10 +287,8 @@ bool MidiModel::learnedWaits() const
     const Row *const row = find(learnedId_);
     if (!row || !learn_ || learnedMoved_)
         return false;
-    const ControlShape shape = shapeOf(*learn_);
     const MappingOptions &options = row->entry.mapping.options;
-    return (shape == ControlShape::Level || shape == ControlShape::Pan)
-        && options.encoder == Encoder::Absolute && options.pickup == Pickup::Soft;
+    return isKnob(shapeOf(*learn_)) && options.encoder == Encoder::Absolute && options.pickup == Pickup::Soft;
 }
 
 void MidiModel::set(const MidiLearnEvent &event)
@@ -298,6 +296,7 @@ void MidiModel::set(const MidiLearnEvent &event)
     learn_ = event.target;
     learnedId_ = event.how == MidiLearnEvent::Learned ? event.mapping : 0;
     learnPosition_ = positionOf(event.target);
+    learnOneWay_ = event.oneWay;
     learnedMoved_ = false;
     switch (event.how) {
     case MidiLearnEvent::Learning: learnState_ = QStringLiteral("learning"); break;

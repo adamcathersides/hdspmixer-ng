@@ -225,9 +225,6 @@ private slots:
         QCOMPARE(role(in, 0, StripModel::PathRole).toString(), QString("/input/1"));
         QCOMPARE(role(in, 0, StripModel::LevelRole).toDouble(), 0.5);
         QCOMPARE(role(in, 0, StripModel::PosRole).toDouble(), levelToPos(0.5));
-        QCOMPARE(role(in, 0, StripModel::DbRole).toDouble(), levelToDb(0.5));
-        QCOMPARE(role(in, 1, StripModel::DbRole).toDouble(),
-                 -std::numeric_limits<double>::infinity());
         QCOMPARE(role(in, 1, StripModel::PanRole).toDouble(), 1.0);
         QCOMPARE(role(in, 2, StripModel::LinkedRole).toBool(), true);
         QCOMPARE(role(in, 3, StripModel::LinkedRole).toBool(), true);
@@ -242,7 +239,7 @@ private slots:
         QCOMPARE(role(client.outputs(), 0, StripModel::PosRole).toDouble(), 1.0);
         QCOMPARE(role(client.outputs(), 0, StripModel::AudibleRole).toBool(), true);
         QCOMPARE(in->roleNames().value(StripModel::OriginalNameRole), QByteArray("originalName"));
-        QCOMPARE(in->roleNames().size(), 19);
+        QCOMPARE(in->roleNames().size(), 18);
         QVERIFY(!role(in, 26, StripModel::NameRole).isValid());
     }
 
@@ -383,7 +380,7 @@ private slots:
         QCOMPARE(changed[0][0].toModelIndex().row(), 0);
         QCOMPARE(changed[0][1].toModelIndex().row(), 0);
         QCOMPARE(changed[0][2].value<QList<int>>(),
-                 QList<int>({ StripModel::LevelRole, StripModel::PosRole, StripModel::DbRole }));
+                 QList<int>({ StripModel::LevelRole, StripModel::PosRole }));
         QCOMPARE(others.count(), 0);
         QTRY_COMPARE(rig.value(kLevel1), 0.5);
 
@@ -642,8 +639,12 @@ private slots:
         QCOMPARE(model.learnPath(), kLevel1);
         QCOMPARE(model.learnTarget(), QString("Vox, mix to Main"));
         QCOMPARE(model.learnShape(), QString("level"));
+        QVERIFY(!model.learnOneWay());
+        emit midi.turnedOneWay(midi.learning->second, midi.learning->first);
+        QTRY_VERIFY(model.learnOneWay());
         midi.move({ "Box", SourceType::Cc, 0, 7 });
         QTRY_COMPARE(model.learnState(), QString("learned"));
+        QVERIFY(!model.learnOneWay());
         QCOMPARE(model.learnedSource(), QString("CC 7"));
         QCOMPARE(model.learnedDevice(), QString("Box"));
         QCOMPARE(model.learnedAlso(), QStringList());
@@ -2543,7 +2544,7 @@ private slots:
         QCOMPARE(inputs[0][0].toModelIndex().row(), 0);
         QCOMPARE(inputs[0][1].toModelIndex().row(), 25);
         QCOMPARE(inputs[0][2].value<QList<int>>(),
-                 QList<int>({ StripModel::LevelRole, StripModel::PosRole, StripModel::DbRole,
+                 QList<int>({ StripModel::LevelRole, StripModel::PosRole,
                               StripModel::PanRole, StripModel::RoutedToRole,
                               StripModel::PairRole }));
         QCOMPARE(playbacks.count(), 1);

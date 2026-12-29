@@ -13,9 +13,6 @@
 
 namespace hdsp {
 
-// "<row>/<channel id>": names a channel in anything that outlives a layout.
-QString channelKey(Row, const Channel &);
-
 class ChannelGroups {
 public:
     // {"fader":[["input/adat1.1"],[],[],[]],"mute":[...],"solo":[...]}

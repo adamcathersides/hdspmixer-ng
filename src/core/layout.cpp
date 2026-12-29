@@ -293,6 +293,11 @@ std::vector<Channel> row(const Ports &ports, Map hw, Map meter)
 
 } // namespace
 
+const std::vector<Channel> &Layout::channels(Row row) const
+{
+    return row == Row::Input ? inputs : row == Row::Playback ? playbacks : outputs;
+}
+
 std::optional<Layout> layoutFor(CardType type, Speed speed, Expansion exp, CardDriver driver)
 {
     const std::optional<Tables> t = tablesFor(type, speed, exp, driver);

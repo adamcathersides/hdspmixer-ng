@@ -173,6 +173,14 @@ StripScene {
             compare(control(0, 3, "level").text, "-30.0");
         }
 
+        // M, or an arrow, goes to the first fader if the keyboard was in no strip yet.
+        function test_firstFocusIsTheFader() {
+            mixer.lastFocus = null;
+            findChild(mixer.rows[2], "rowHeader").forceActiveFocus(Qt.TabFocusReason);
+            mixer.focusFirst();
+            focused(0, 0, "fader");
+        }
+
         // M, or an arrow, goes to where the keyboard was last.
         function test_backToTheLastFocus() {
             mixer.width = 700;
@@ -187,7 +195,7 @@ StripScene {
             findChild(pair(1, 11), "link").forceActiveFocus(Qt.TabFocusReason);
             header.forceActiveFocus(Qt.TabFocusReason);
             mixer.focusFirst();
-            compare(mixer.stripAround(mixer.focusItem), strip(1, 22));
+            focused(1, 22, "level"); // beside the link button
         }
 
         function test_foldingTakesTheFocus() {

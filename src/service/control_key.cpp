@@ -8,20 +8,6 @@
 namespace hdsp {
 namespace {
 
-const std::vector<Channel> &channelsOf(const Layout &layout, Row row)
-{
-    return row == Row::Input ? layout.inputs : row == Row::Playback ? layout.playbacks : layout.outputs;
-}
-
-const std::vector<Channel> *channelsOf(const Layout &layout, const QString &row)
-{
-    if (row == QLatin1String("input"))
-        return &layout.inputs;
-    if (row == QLatin1String("playback"))
-        return &layout.playbacks;
-    return row == QLatin1String("output") ? &layout.outputs : nullptr;
-}
-
 // -1 if there is none.
 int indexOf(const std::vector<Channel> &channels, const QString &id)
 {
@@ -42,7 +28,7 @@ QString controlKey(const Layout &layout, const Target &target)
 
     // "", row, number, then for a send "send" and the pair's number, and what it is
     QStringList parts = path.split(QLatin1Char('/'));
-    const std::vector<Channel> &channels = channelsOf(layout, id->row);
+    const std::vector<Channel> &channels = layout.channels(id->row);
     size_t ch = size_t(id->ch);
     if (id->kind == Kind::Link) {
         ch &= ~size_t(1);
@@ -64,8 +50,8 @@ std::optional<Target> controlFor(const Layout &layout, const QString &key)
 {
     QStringList parts = key.split(QLatin1Char('/'));
     if (parts.size() > 3) {
-        if (const std::vector<Channel> *channels = channelsOf(layout, parts[1]))
-            parts[2] = QString::number(indexOf(*channels, parts[2]) + 1); // 0 is in no path
+        if (const std::optional<Row> row = parseRow(parts[1].toStdString()))
+            parts[2] = QString::number(indexOf(layout.channels(*row), parts[2]) + 1); // 0 is in no path
         if (parts.size() > 5)
             parts[4] = QString::number(indexOf(layout.outputs, parts[4]) / 2 + 1);
     }

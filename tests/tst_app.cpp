@@ -285,18 +285,6 @@ private slots:
         QCOMPARE(strip.level(), 0.0);
     }
 
-    void windowMemoryOfThePanel()
-    {
-        QTemporaryDir dir;
-        const QString file = dir.filePath(QStringLiteral("window.ini"));
-        {
-            WindowMemory memory(file);
-            QCOMPARE(memory.property("panel"), QVariant(true)); // the first time
-            memory.setProperty("panel", false);
-        }
-        QCOMPARE(WindowMemory(file).property("panel"), QVariant(false));
-    }
-
     // Each window saves what was changed in it, and nothing else.
     void twoWindowsSave()
     {

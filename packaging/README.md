@@ -16,22 +16,7 @@ package for them, but the AppImage has its own Qt 6.8 inside.
 Not supported: systems older than Debian 12, such as Ubuntu 22.04. The AppImage needs
 glibc 2.36 or newer.
 
-## Install
-
-    sudo dnf install ./hdspmixer-ng-*.rpm              # Fedora
-    sudo apt install ./hdspmixer-ng_*.deb              # Ubuntu, Debian
-    sudo pacman -U hdspmixer-ng-*.pkg.tar.zst          # Arch
-
-The package installs the systemd user unit, but does not enable it: that is up to each
-user, and the window asks once. The window starts the service when needed. To have it
-at every login without the window:
-`systemctl --user enable --now hdspmixerd`. Undo that before removing the package:
-`systemctl --user disable --now hdspmixerd`.
-
-Your mixes in `~/.config/hdspmixer-ng/` stay when the package is removed.
-
-The old `hdspmixer` (`alsa-tools-gui`, or `alsa-tools` on Fedora and Arch) may stay
-installed, but do not run both at the same time.
+The site has the [install instructions](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/).
 
 ## AppImage
 

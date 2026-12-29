@@ -7,7 +7,6 @@
 #include "osc/packet.h"
 
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -15,14 +14,6 @@ namespace hdsp::osc {
 
 // How a value is given: 0..1 along the fader, in dB, 0 (left) to 1 (right), or 0 and 1.
 enum class Unit { Position, Db, Pan, Switch };
-
-// All controls of a kind. Numbers in the address are <n> and <pair>.
-struct Entry {
-    Kind kind;
-    Unit unit;
-    std::string_view address, range, text;
-};
-std::span<const Entry> table();
 
 struct Address {
     ParamId id;

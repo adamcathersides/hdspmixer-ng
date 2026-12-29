@@ -16,7 +16,7 @@ const Layout kDouble = *layoutFor(CardType::H9652, Speed::Double);
 
 const std::vector<Channel> &row(const Layout &layout, Row row)
 {
-    return row == Row::Input ? layout.inputs : row == Row::Playback ? layout.playbacks : layout.outputs;
+    return layout.channels(row);
 }
 
 // Every control once; a link belongs to two strips.

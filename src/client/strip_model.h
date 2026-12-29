@@ -31,7 +31,6 @@ public:
         // its own level.
         LevelRole,               // "level": linear, 1 = 0 dB
         PosRole,                 // "pos": the fader's position, 0..1
-        DbRole,                  // "db": -infinity for off
         PanRole,                 // "pan": 0 left, 1 right; 0.5 for outputs
         MutedRole,               // "muted"
         SoloedRole,              // "soloed"
@@ -94,7 +93,7 @@ private:
         QString name, originalName, path;
         int meterIndex = 0;
         int partnerRow = -1;
-        double level = 0.0, pos = 0.0, db = 0.0, pan = 0.5;
+        double level = 0.0, pos = 0.0, pan = 0.5;
         bool muted = false, soloed = false, linked = false, audible = true;
         QString usedAs;
         std::array<int, 3> groups{}; // by GroupKind, a bit for each

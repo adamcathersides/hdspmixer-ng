@@ -104,8 +104,6 @@ signals:
     void layoutChanged();
     // Strips were linked or unlinked, inputs and playbacks only.
     void linksChanged();
-    // The left button went down on a cell. That alone changes nothing.
-    void cellPressed(int row, int column);
 
 protected:
     QSGNode *updatePaintNode(QSGNode *, UpdatePaintNodeData *) override;
@@ -158,6 +156,8 @@ private:
     std::vector<Cell> cells_; // by row
     std::vector<int> dirty_;  // cells to write again
     bool allDirty_ = true;
+    void makeAtlas();
+
     std::unique_ptr<MatrixAtlas> atlas_; // new ones wait here for the renderer
     bool atlasStale_ = true;
     int written_ = 0;

@@ -133,7 +133,6 @@ private:
     struct Row {
         MidiEvent::Entry entry;
         QString target; // its name
-        bool operator==(const Row &) const = default;
     };
     Row rowFor(const MidiEvent::Entry &) const;
     const Row *find(int id) const;

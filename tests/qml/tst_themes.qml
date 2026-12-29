@@ -118,15 +118,15 @@ Item {
             check("badge", t.badgeInk, t.badge);
             check("dim, mono or speaker B on", t.monitorInk, t.monitorOn);
             check("group on", t.groupInk, t.groupOn);
-            check("ink on panel", t.ink, t.panel);
-            check("dim on panel", t.dim, t.panel);
+            check("ink on panel", t.ink, t.outputsGround);
+            check("dim on panel", t.dim, t.outputsGround);
             for (const text of ["ink", "dim"])
                 check(text + " on page", t[text], t.page);
             for (const text of ["ink", "dim", "error", "warning"])
                 check(text + " on statusBar", t[text], t.statusBar);
-            check("panelInk on panel", t.panelInk, t.panel);
+            check("panelInk on panel", t.panelInk, t.outputsGround);
             if (t.bevel) { // what is written on the panel, and the lower ends of buttons
-                check("edited", t.warning, t.panel);
+                check("edited", t.warning, t.outputsGround);
                 check("dim on a button", t.dim, t.bevel.below(t.raised));
                 for (const [ink, face] of [["muteInk", "mute"], ["soloInk", "solo"], ["groupInk", "groupOn"], ["monitorInk", "monitorOn"], ["soloIdleInk", "soloIdle"]])
                     check(ink + " on a button", t[ink], t.bevel.below(t[face]));

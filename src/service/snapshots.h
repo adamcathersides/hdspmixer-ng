@@ -2,32 +2,25 @@
 // The snapshots: eight slots, each with a name and a mix for one or more speeds.
 #pragma once
 
+#include "ipc/messages.h"
+
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QString>
 
 #include <array>
 #include <optional>
 
 namespace hdsp {
 
-struct SnapshotInfo {
-    QString name;
-    bool filled; // has a mix for the present speed
-    bool operator==(const SnapshotInfo &) const = default;
-};
-
 // Mixes are as in the file: values by path. Slots that do not exist are ignored.
 class Snapshots {
 public:
-    static constexpr int kSlots = 8;
-
     // [{"name":"Tracking","speeds":{"single":{"<path>":value}}}, ...], with {} for
     // an unused slot
     void load(const QJsonArray &);
     QJsonArray toJson() const; // empty if no slot is used
 
-    std::array<SnapshotInfo, kSlots> infos(const QString &speed) const;
+    std::array<SnapshotEntry, kSnapshotSlots> infos(const QString &speed) const;
     std::optional<QJsonObject> mix(int slot, const QString &speed) const;
 
     // These return whether anything changed.
@@ -45,9 +38,9 @@ private:
         QString name; // empty for the default
         QJsonObject speeds;
     };
-    static bool exists(int slot) { return slot >= 0 && slot < kSlots; }
+    static bool exists(int slot) { return slot >= 0 && slot < kSnapshotSlots; }
 
-    std::array<Slot, kSlots> slots_;
+    std::array<Slot, kSnapshotSlots> slots_;
     int active_ = -1;
     bool modified_ = false; // never without an active one
 };

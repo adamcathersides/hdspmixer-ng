@@ -21,25 +21,6 @@ constexpr std::pair<Kind, std::string_view> kGroupPaths[] = {
     { Kind::SoloGroup, "/group/solo/" },
 };
 
-constexpr std::string_view rowName(Row row)
-{
-    switch (row) {
-    case Row::Input: return "input";
-    case Row::Playback: return "playback";
-    case Row::Output: return "output";
-    }
-    return {};
-}
-
-// Removes and returns the text up to the next '/'; the '/' goes too.
-std::string_view takeSegment(std::string_view &rest)
-{
-    const size_t slash = rest.find('/');
-    const std::string_view segment = rest.substr(0, slash);
-    rest = slash == std::string_view::npos ? std::string_view() : rest.substr(slash + 1);
-    return segment;
-}
-
 // "1" gives 0. Signs, leading zeros and trailing text are errors.
 std::optional<int> parseIndex(std::string_view text)
 {
@@ -52,6 +33,18 @@ std::optional<int> parseIndex(std::string_view text)
     return number - 1;
 }
 
+} // namespace
+
+std::string_view rowName(Row row)
+{
+    switch (row) {
+    case Row::Input: return "input";
+    case Row::Playback: return "playback";
+    case Row::Output: return "output";
+    }
+    return {};
+}
+
 std::optional<Row> parseRow(std::string_view text)
 {
     for (Row row : { Row::Input, Row::Playback, Row::Output })
@@ -60,7 +53,13 @@ std::optional<Row> parseRow(std::string_view text)
     return std::nullopt;
 }
 
-} // namespace
+std::string_view takeSegment(std::string_view &rest)
+{
+    const size_t slash = rest.find('/');
+    const std::string_view segment = rest.substr(0, slash);
+    rest = slash == std::string_view::npos ? std::string_view() : rest.substr(slash + 1);
+    return segment;
+}
 
 bool isMixControl(Kind kind)
 {

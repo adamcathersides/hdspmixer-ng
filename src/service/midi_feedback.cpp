@@ -113,8 +113,7 @@ void MidiFeedback::bind()
         const ParamId *id = target ? std::get_if<ParamId>(&*target) : nullptr;
         if (!id)
             continue;
-        const ControlShape shape = shapeOf(id->kind);
-        const bool button = shape != ControlShape::Level && shape != ControlShape::Pan;
+        const bool button = !isKnob(shapeOf(id->kind));
         if (!button && from.type == SourceType::Note)
             continue;
         Source source;

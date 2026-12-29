@@ -6,7 +6,7 @@
 #   changes.sh BASE HEAD
 set -euo pipefail
 files=$(git diff --name-only --no-renames "$1" "$2") || { echo true; exit; }
-if [[ -z $files ]] || grep -qvE '^(site/|docs/|\.github/ISSUE_TEMPLATE/|\.github/workflows/site\.yml$|README\.md$|packaging/(README|release-notes)\.md$)' <<<"$files"; then
+if [[ -z $files ]] || grep -qvE '^(site/|\.github/ISSUE_TEMPLATE/|\.github/workflows/site\.yml$|README\.md$|packaging/(README|release-notes)\.md$)' <<<"$files"; then
     echo true
 else
     echo false

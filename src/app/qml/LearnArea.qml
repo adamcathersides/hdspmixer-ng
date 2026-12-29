@@ -39,27 +39,13 @@ MouseArea {
         id: loader
         active: false
         sourceComponent: LearnMenu {
-            onUsed: (entry, x, y) => guard.cover(entry.mapToItem(null, x, y))
+            onUsed: (entry, x, y) => guard.coverAt(entry.mapToItem(null, x, y))
         }
     }
-    // The second click of a double-click in the menu must not hit what is under it, as
-    // in MixerView.
-    MouseArea {
+    ClickGuard {
         id: guard
-        readonly property int reach: Application.styleHints.mouseDoubleClickDistance
-        parent: guarding.running ? root.Window.contentItem : root
+        parent: active ? root.Window.contentItem : root
         z: 10
-        width: 2 * reach + 1
-        height: width
-        visible: guarding.running
-        function cover(at: point) {
-            x = Math.round(at.x) - reach;
-            y = Math.round(at.y) - reach;
-            guarding.restart();
-        }
-        Timer {
-            id: guarding
-            interval: Application.styleHints.mouseDoubleClickInterval
-        }
+        zoom: 1
     }
 }

@@ -227,26 +227,12 @@ FocusScope {
         onPositionChanged: if (pressed) root.scrollY = position * root.contentHeight
     }
 
-    // After a click that moved the strips or closed the menu, the second one of a
-    // double-click must not hit what is there now. Covers no more than the place
-    // where a second click makes a double-click.
-    MouseArea {
+    ClickGuard {
         id: guard
-        readonly property int reach: Math.ceil(Application.styleHints.mouseDoubleClickDistance / Theme.zoom)
-        width: 2 * reach + 1
-        height: width
-        visible: guarding.running
         function cover(item: Item, itemX: real, itemY: real) {
             const at = item.mapToItem(root, itemX, itemY);
-            if (at.x < root.labelWidth) // the header is there still
-                return;
-            x = Math.round(at.x) - reach;
-            y = Math.round(at.y) - reach;
-            guarding.restart();
-        }
-        Timer {
-            id: guarding
-            interval: Application.styleHints.mouseDoubleClickInterval
+            if (at.x >= root.labelWidth) // else the header is there still
+                coverAt(at);
         }
     }
 
@@ -375,7 +361,7 @@ FocusScope {
                 if (strip.controls.includes(i))
                     return { row: strip.row, channel: strip.strip.channel, control: strip.controls.indexOf(i) };
         const pair = item instanceof LinkButton ? item.parent as PairStrip : null;
-        return pair ? { row: pair.row, channel: 2 * pair.number, control: 4 } : null;
+        return pair ? { row: pair.row, channel: 2 * pair.number, control: Strip.Level } : null;
     }
 
     // The strip that shows a channel, or null if it is not in view.
@@ -475,7 +461,7 @@ FocusScope {
         if (lastFocus && focusControl(lastFocus.row, lastFocus.channel, lastFocus.control))
             return;
         for (let row = 0; row < rows.length; ++row)
-            if (focusControl(row, 0, 3)) // the fader
+            if (focusControl(row, 0, Strip.Fader))
                 return;
     }
 }

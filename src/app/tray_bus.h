@@ -13,26 +13,32 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <tuple>
+
 namespace hdsp {
 
 struct TrayPixmap { // (iiay): ARGB, the highest byte first
     int width = 0, height = 0;
     QByteArray bytes;
+    static auto fields(auto &s) { return std::tie(s.width, s.height, s.bytes); }
 };
 using TrayPixmaps = QList<TrayPixmap>;
 struct TrayToolTip { // (sa(iiay)ss)
     QString icon;
     TrayPixmaps pixmaps;
     QString title, text;
+    static auto fields(auto &s) { return std::tie(s.icon, s.pixmaps, s.title, s.text); }
 };
 struct TrayMenuItem { // (ia{sv}av)
     int id = 0;
     QVariantMap properties;
     QList<QDBusVariant> children;
+    static auto fields(auto &s) { return std::tie(s.id, s.properties, s.children); }
 };
 struct TrayMenuProperties { // (ia{sv})
     int id = 0;
     QVariantMap properties;
+    static auto fields(auto &s) { return std::tie(s.id, s.properties); }
 };
 using TrayMenuPropertiesList = QList<TrayMenuProperties>;
 struct TrayMenuEvent { // (isvu)
@@ -40,19 +46,26 @@ struct TrayMenuEvent { // (isvu)
     QString event;
     QDBusVariant data;
     uint time = 0;
+    static auto fields(auto &s) { return std::tie(s.id, s.event, s.data, s.time); }
 };
 using TrayMenuEvents = QList<TrayMenuEvent>;
 
-QDBusArgument &operator<<(QDBusArgument &, const TrayPixmap &);
-const QDBusArgument &operator>>(const QDBusArgument &, TrayPixmap &);
-QDBusArgument &operator<<(QDBusArgument &, const TrayToolTip &);
-const QDBusArgument &operator>>(const QDBusArgument &, TrayToolTip &);
-QDBusArgument &operator<<(QDBusArgument &, const TrayMenuItem &);
-const QDBusArgument &operator>>(const QDBusArgument &, TrayMenuItem &);
-QDBusArgument &operator<<(QDBusArgument &, const TrayMenuProperties &);
-const QDBusArgument &operator>>(const QDBusArgument &, TrayMenuProperties &);
-QDBusArgument &operator<<(QDBusArgument &, const TrayMenuEvent &);
-const QDBusArgument &operator>>(const QDBusArgument &, TrayMenuEvent &);
+template<typename T>
+concept TrayStruct = requires(T &s) { T::fields(s); };
+template<TrayStruct T> QDBusArgument &operator<<(QDBusArgument &a, const T &s)
+{
+    a.beginStructure();
+    std::apply([&a](const auto &...field) { (a << ... << field); }, T::fields(s));
+    a.endStructure();
+    return a;
+}
+template<TrayStruct T> const QDBusArgument &operator>>(const QDBusArgument &a, T &s)
+{
+    a.beginStructure();
+    std::apply([&a](auto &...field) { (a >> ... >> field); }, T::fields(s));
+    a.endStructure();
+    return a;
+}
 
 class TrayItem : public QObject {
     Q_OBJECT

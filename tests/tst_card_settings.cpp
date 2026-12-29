@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The card's own settings, from a window to the card and to the file.
 #include "card/sim_card.h"
-#include "ipc/frame.h"
-#include "ipc/messages.h"
 #include "service/service.h"
+#include "service_window.h"
 
 #include <QFile>
 #include <QJsonDocument>
-#include <QLocalSocket>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -48,36 +46,8 @@ struct Settings {
     int now(const QString &name) { return valueOf(settings->event().controls, name); }
 };
 
-struct Window {
-    QLocalSocket socket;
-    FrameReader reader;
-    std::optional<CardSettingsEvent> settings;
-    std::optional<State> state;
-    QStringList errors;
-
-    explicit Window(const QString &path)
-    {
-        QObject::connect(&socket, &QLocalSocket::readyRead, &socket, [this] { read(); });
-        socket.connectToServer(path);
-        send(Hello{});
-    }
-    void read()
-    {
-        reader.append(socket.readAll());
-        while (const auto frame = reader.next()) {
-            const auto event = parseEvent(frame->payload);
-            QVERIFY(event);
-            if (const auto *message = std::get_if<CardSettingsEvent>(&*event))
-                settings = *message;
-            if (const auto *message = std::get_if<State>(&*event)) {
-                state = *message;
-                settings = message->cardSettings;
-            }
-            if (const auto *message = std::get_if<Error>(&*event))
-                errors.append(message->text);
-        }
-    }
-    void send(const Request &request) { socket.write(encodeFrame(FrameType::Json, buildRequest(request))); }
+struct Window : ServiceWindow {
+    using ServiceWindow::ServiceWindow;
     int now(const QString &name) const { return settings ? valueOf(settings->controls, name) : -1; }
 };
 

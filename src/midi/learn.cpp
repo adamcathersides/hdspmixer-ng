@@ -66,8 +66,7 @@ std::optional<Learned> SourceFinder::hear(const MidiInput &input)
 {
     if (isParameterNumber(input.message))
         return std::nullopt;
-    const bool knob = shape_ == ControlShape::Level || shape_ == ControlShape::Pan;
-    return knob ? hearKnob(input) : hearButton(input);
+    return isKnob(shape_) ? hearKnob(input) : hearButton(input);
 }
 
 std::optional<Learned> SourceFinder::hearKnob(const MidiInput &input)

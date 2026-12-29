@@ -40,7 +40,8 @@ Item {
     signal menuRequested(real x, real y, string part) // see partAt; or "output"
     signal identityChanged // it shows another channel
 
-    // From top to bottom, for the keyboard.
+    // From top to bottom, for the keyboard. Place names them.
+    enum Place { Select, Name, Pan, Route, Fader, Level, Mute, Solo, Outputs }
     readonly property list<Item> controls: [select, name, pan, route, fader, level, mute, solo, outputs]
 
     // What a menu there is about: "level", "pan", "mute" or "solo"

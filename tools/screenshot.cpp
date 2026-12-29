@@ -219,78 +219,27 @@ void benchMatrix(QQuickWindow &window, MixerClient &client, int seconds)
     mouse(window, QEvent::MouseButtonRelease, at);
 }
 
-// Renders for some seconds with all meters moving, and with a fader dragged too.
+// The mixer with all meters moving, and with a fader dragged too.
 void bench(QQuickWindow &window, MixerClient &client, int seconds)
 {
     client.setMetersWanted(false); // ours instead
     QQuickItem *const fader = findItem(window.contentItem(), QStringLiteral("fader"));
     if (!fader)
         qFatal("There is no fader.");
-    for (const bool dragging : { false, true }) {
-        std::mutex mutex; // the drawing has its own thread
-        std::vector<double> gui, sync, render, total, drag;
-        QElapsedTimer guiTimer, syncTimer, renderTimer, frameTimer;
-        const auto add = [&](std::vector<double> &to, const QElapsedTimer &timer) {
-            const std::scoped_lock lock(mutex);
-            if (timer.isValid())
-                to.push_back(double(timer.nsecsElapsed()) * 1e-6);
-        };
-        QObject context;
-        using W = QQuickWindow;
-        // From just before the meters move to the last command for the graphics card.
-        QObject::connect(&window, &W::beforeFrameBegin, &context, [&] { renderTimer.start(); },
-                         Qt::DirectConnection);
-        QObject::connect(&window, &W::beforeSynchronizing, &context, [&] { syncTimer.start(); },
-                         Qt::DirectConnection);
-        QObject::connect(&window, &W::afterSynchronizing, &context, [&] { add(sync, syncTimer); },
-                         Qt::DirectConnection);
-        QObject::connect(&window, &W::afterFrameEnd, &context, [&] {
-            add(render, renderTimer);
-        }, Qt::DirectConnection);
-        QObject::connect(&window, &W::frameSwapped, &context, [&] {
-            add(total, frameTimer);
-            frameTimer.start();
-        }, Qt::DirectConnection);
-
-        QElapsedTimer clock;
-        clock.start();
-        QTimer meters;
-        meters.setTimerType(Qt::PreciseTimer);
-        QObject::connect(&meters, &QTimer::timeout, [&] {
-            QElapsedTimer t;
-            t.start();
-            driveMeters(client, double(clock.nsecsElapsed()) * 1e-9);
-            add(gui, t);
-        });
-        meters.start(16);
-
-        const QPointF at = fader->mapToScene({ fader->width() / 2, fader->height() / 2 });
-        QTimer moves; // like a mouse with 1000 reports per second
-        moves.setTimerType(Qt::PreciseTimer);
-        QObject::connect(&moves, &QTimer::timeout, [&] {
-            QElapsedTimer t;
-            t.start();
-            mouse(window, QEvent::MouseMove, at + QPointF(0, 40 * std::sin(double(clock.elapsed()) / 200)),
-                  Qt::LeftButton);
-            add(drag, t);
-        });
-        if (dragging) {
-            mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
-            moves.start(1);
-        }
-        wait(seconds * 1000);
-        if (dragging)
-            mouse(window, QEvent::MouseButtonRelease, at);
-        wait(50);
-
-        std::printf("%s\n", dragging ? "All meters moving, a fader dragged:" : "All meters moving:");
-        report("  between frames", total);
-        report("  drawing, sync included", render);
-        report("  sync", sync);
-        report("  taking new meter values", gui);
-        if (dragging)
-            report("  one mouse move", drag);
-    }
+    QElapsedTimer clock;
+    clock.start();
+    const auto drive = [&] { driveMeters(client, double(clock.nsecsElapsed()) * 1e-9); };
+    measure(window, seconds, "All meters moving:", "  taking new meter values", 16, [&](double) { drive(); });
+    QTimer meters;
+    meters.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&meters, &QTimer::timeout, drive);
+    meters.start(16);
+    const QPointF at = fader->mapToScene({ fader->width() / 2, fader->height() / 2 });
+    mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
+    measure(window, seconds, "All meters moving, a fader dragged:", "  one mouse move", 1, [&](double t) {
+        mouse(window, QEvent::MouseMove, at + QPointF(0, 40 * std::sin(5 * t)), Qt::LeftButton);
+    });
+    mouse(window, QEvent::MouseButtonRelease, at);
 }
 
 } // namespace
@@ -310,42 +259,30 @@ int main(int argc, char *argv[])
     parser.addOption({ "size", "Window size.", "WxH", "1920x1080" });
     parser.addOption({ "link", "Link the main outputs and some others." });
     parser.addOption({ "mix", "Selected mix, from 1.", "n", "1" });
-    parser.addOption({ "double", "Double speed: 14 channels." });
     parser.addOption({ "solo", "Solo a channel." });
-    parser.addOption({ "masters-off", "Without the effect of mutes and solos." });
     parser.addOption({ "matrix", "Show the matrix instead of the mixer." });
     parser.addOption({ "madi", "A card with 64 channels of each kind." });
-    parser.addOption({ "limited", "Click a cell of the matrix whose pair has not enough room." });
-    parser.addOption({ "starting", "While the service is being started." });
     parser.addOption({ "failed", "After it could not be started." });
     parser.addOption({ "warning", "With the warning about the old hdspmixer." });
     parser.addOption({ "roles", "With Main, speaker B, two pairs of phones and a talkback mic." });
-    parser.addOption({ "no-phones", "Without the phones of --roles." });
     parser.addOption({ "monitor", "What is on, with --roles: any of dim, mono, speakerB, talk.", "list" });
     parser.addOption({ "folded", "With the control panel folded." });
     parser.addOption({ "menu", "Right-click a strip or a snapshot, e.g. output/3 or snapshot/2.", "strip" });
     parser.addOption({ "output-menu", "Click the output of an odd strip, with --look perStripOutputs=true.", "strip" });
     parser.addOption({ "snapshots", "With some snapshots, one of them edited." });
-    parser.addOption({ "ask", "Ask before a snapshot is cleared, with --snapshots.", "slot" });
     parser.addOption({ "groups", "With some groups, the first of them shown." });
     parser.addOption({ "midi", "With MIDI mappings, and: learning, learned, waiting or none.", "what" });
-    parser.addOption({ "learn-menu", "Right-click a control by its name, e.g. dim.", "name" });
-    parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
     parser.addOption({ "settings", "Show the settings page." });
     parser.addOption({ "meters", "Show the view with large meters." });
     parser.addOption({ "mini", "Show the mini window." });
     parser.addOption({ "hide", "Hide these pairs, as input/5,output/9, counting from 1.", "pairs" });
-    parser.addOption({ "reveal", "Show the hidden inputs dimmed." });
     parser.addOption({ "card", "Show the card page; with analog, for a card with those levels.", "what" });
-    parser.addOption({ "info", "Show the help page." });
     parser.addOption({ "osc", "With OSC: ask, on, or fail, at the end of the settings page.", "what" });
     parser.addOption({ "login", "With the question about starting at login: ask, fail, or on without it.", "what" });
-    parser.addOption({ "over", "With over lights." });
     parser.addOption({ "still", "Meters that stand still, for pictures to compare." });
     parser.addOption({ "scale", "Draw the picture so many times larger. QT_SCALE_FACTOR does not work offscreen.", "n", "1" });
     parser.addOption({ "film", "Make a video by a script instead, see film.h.", "script" });
-    parser.addOption({ "fold", "Fold a row, from 1. May be repeated.", "n" });
     parser.addOption({ "bench", "Measure frame times instead.", "seconds" });
     parser.addPositionalArgument("file", "Picture to write.");
     parser.process(app);
@@ -355,19 +292,15 @@ int main(int argc, char *argv[])
     if (!login.isEmpty())
         rig.putSystemd(login == "on" ? "enabled" : "disabled",
                        login == "fail" ? "[ $2 = enable ] && echo 'Access denied' >&2 && exit 1" : "");
-    const bool noService = parser.isSet("starting") || parser.isSet("failed");
+    const bool noService = parser.isSet("failed");
     if (noService) {
-        rig.putProgram(parser.isSet("failed")
-                           ? "echo 'hdspmixerd: Cannot use the socket /run/user/1000/hdspmixer-ng.sock: "
-                             "Permission denied' >&2; exit 1"
-                           : "exec sleep 1");
+        rig.putProgram("echo 'hdspmixerd: Cannot use the socket /run/user/1000/hdspmixer-ng.sock: "
+                       "Permission denied' >&2; exit 1");
         LauncherForeign::instance->start();
     } else {
         rig.setOtherMixer(parser.isSet("warning"));
         parser.isSet("madi") ? rig.startMadi() : parser.value("card") == "analog" ? rig.startAnalog() : rig.start();
     }
-    if (parser.isSet("double"))
-        rig.setDoubleSpeed(true);
     MixerClient &client = rig.client();
     QQmlApplicationEngine engine;
     engine.loadFromModule("Hdspmixer", "Main");
@@ -384,15 +317,10 @@ int main(int argc, char *argv[])
     window.resize(size.value(0).toInt(), size.value(1).toInt());
     while (!client.connected() && !noService)
         wait(20);
-    if (parser.isSet("software"))
-        window.setProperty("canDraw", false);
     setScene(client);
     client.setSelectedPair(parser.value("mix").toInt() - 1);
     if (parser.isSet("solo"))
         client.set(QStringLiteral("/input/1/solo"), 1);
-    if (parser.isSet("masters-off"))
-        for (const char *master : { "/master/mute", "/master/solo" })
-            client.set(QString::fromLatin1(master), 0);
     if (parser.isSet("matrix"))
         window.setProperty("matrixShown", true);
     if (parser.isSet("meters"))
@@ -400,19 +328,14 @@ int main(int argc, char *argv[])
     for (const QString &pair : parser.value("hide").split(u',', Qt::SkipEmptyParts))
         client.setPairHidden(int(QStringList{ "input", "playback", "output" }.indexOf(pair.section(u'/', 0, 0))),
                              pair.section(u'/', 1).toInt() - 1, true);
-    if (parser.isSet("reveal"))
-        findItem(window.contentItem(), QStringLiteral("inputs"))->setProperty("revealed", true);
     if (parser.isSet("link"))
         for (const char *link : { "/output/1/link", "/input/3/link", "/playback/3/link" })
             client.set(QString::fromLatin1(link), 1);
-    if (parser.isSet("over"))
-        for (int ch : { 3, 5 })
-            client.set(path("playback", ch, QStringLiteral("send/1/level")), 2);
     // The offscreen screen is small, so the panel starts folded in any case.
     findItem(window.contentItem(), QStringLiteral("panel"))->setProperty("expanded", !parser.isSet("folded"));
     if (parser.isSet("roles")) {
         const char *const roles[] = { "main", "speakerB", "phones1", "phones2" };
-        for (int pair = 0; pair < (parser.isSet("no-phones") ? 2 : 4); ++pair)
+        for (int pair = 0; pair < 4; ++pair)
             client.setRole(pair, QString::fromLatin1(roles[pair]));
         client.setTalkInput(1);
         while (client.talkInput() < 0)
@@ -473,7 +396,7 @@ int main(int argc, char *argv[])
             again->start(100);
         }
     }
-    wait(noService ? 400 : parser.isSet("over") ? 5000 : 1500);
+    wait(noService ? 400 : 1500);
     if (parser.isSet("still")) {
         client.setMetersWanted(false);
         wait(200); // for the last ones from the service
@@ -487,8 +410,6 @@ int main(int argc, char *argv[])
     findItem(window.contentItem(), QStringLiteral("settingsPage"))->setProperty("trayFound", true);
     if (parser.isSet("settings"))
         QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("settingsPage")), "show");
-    if (parser.isSet("info"))
-        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("helpPage")), "show");
     if (const QString osc = parser.value("osc"); !osc.isEmpty()) {
         QQuickItem *const part = findItem(window.contentItem(), QStringLiteral("oscSetting"));
         if (osc == "ask") {
@@ -506,9 +427,6 @@ int main(int argc, char *argv[])
         QMetaObject::invokeMethod(part, "unfolded");
         wait(300);
     }
-    for (const QString &row : parser.values("fold"))
-        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("mixer")), "toggleRow",
-                                  Q_ARG(int, row.toInt() - 1));
     if (login == "fail")
         LoginStart::instance->answer(true);
     if (parser.isSet("settings") && parser.isSet("midi")) {
@@ -519,13 +437,8 @@ int main(int argc, char *argv[])
         QMetaObject::invokeMethod(&window, "setMini", Q_ARG(bool, true));
         wait(400);
     }
-    if (parser.isSet("settings") || parser.isSet("card") || parser.isSet("info") || parser.isSet("fold") || login == "fail")
+    if (parser.isSet("settings") || parser.isSet("card") || login == "fail")
         wait(400);
-    if (parser.isSet("ask")) {
-        QMetaObject::invokeMethod(findItem(window.contentItem(), "snapshot" + parser.value("ask")), "ask",
-                                  Q_ARG(QString, QStringLiteral("clear")));
-        wait(300);
-    }
     const bool ofOutputs = parser.isSet("output-menu");
     if (ofOutputs || parser.isSet("menu")) {
         const QStringList at = parser.value(ofOutputs ? "output-menu" : "menu").split(u'/');
@@ -566,27 +479,6 @@ int main(int argc, char *argv[])
             QCoreApplication::sendEvent(&window, &event);
         }
         wait(300);
-    }
-    if (parser.isSet("learn-menu")) {
-        QQuickItem *const target = findItem(window.contentItem(), parser.value("learn-menu"));
-        if (!target)
-            qFatal("There is no such control.");
-        const QPointF where = target->mapToScene(QPointF(10, 10));
-        for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease }) {
-            QMouseEvent event(type, where, where, Qt::RightButton,
-                              type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
-            QCoreApplication::sendEvent(&window, &event);
-        }
-        wait(300);
-    }
-    if (parser.isSet("limited")) {
-        client.setCell(0, 3, 0, 1.6);
-        client.setCell(0, 3, 1, 0);
-        const QPointF at = cellAt(*window.findChild<MatrixItem *>(), 3, 1);
-        mouse(window, QEvent::MouseMove, at);
-        mouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton);
-        mouse(window, QEvent::MouseButtonRelease, at);
-        wait(400);
     }
 
     const QSGRendererInterface::GraphicsApi api = window.rendererInterface()->graphicsApi();

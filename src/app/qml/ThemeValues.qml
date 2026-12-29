@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import QtQuick
 
-// What makes a theme. Each has to give every value; Theme hands out those of the
-// chosen one.
+// What makes a theme. Each has to give every value that is required here; the others are
+// what most themes have. Theme hands out those of the chosen one.
 QtObject {
     required property string name // for Look
     required property string title
@@ -18,16 +18,15 @@ QtObject {
     required property color popup
     required property color popupHover
     required property color popupLine
-    required property color outputsGround
+    required property color outputsGround // also of the control panel
     required property color outputStrip
-    required property color panel
-    required property color page // the settings
-    required property color statusBar
+    property color page: strip // the settings
+    property color statusBar: well
     required property color badge
-    required property color badgeInk
+    property color badgeInk: ink
     // Between two neighbours
-    required property color split
-    required property color outputSplit
+    property color split: ground
+    property color outputSplit: outputsGround
     // Around them; none if transparent
     required property color stripLine
     required property color buttonLine
@@ -58,10 +57,10 @@ QtObject {
     required property color soloIdle
     required property color soloIdleInk
     // Dim, mono and speaker B while they are on
-    required property color monitorOn
+    property color monitorOn: ink
     required property color monitorInk
-    required property color groupOn // a group that is in use
-    required property color groupInk
+    property color groupOn: badge // a group that is in use
+    property color groupInk: badgeInk
     required property color chosen // one of several
     required property color chosenInk
     required property color switchOn
@@ -71,7 +70,7 @@ QtObject {
     required property real selectedTint
     required property real selectedHotTint
     required property int selectedLine // around it, or 0
-    required property int selectedOutset // how far that is outside of it, up to 2
+    property int selectedOutset: 0 // how far that is outside of it, up to 2
 
     // --- Faders
 
@@ -85,34 +84,34 @@ QtObject {
     required property color capMark // at off
     required property color ticks // of its scale
     required property real grooveTint // of the hue below the cap
-    required property int grooveWidth
-    required property color groove
-    required property color grooveEdge // its right half, or transparent
-    required property color panMark // the accent if transparent
+    property int grooveWidth: 4
+    property color groove: well
+    property color grooveEdge: "transparent" // its right half, or transparent
+    property color panMark: "transparent" // the accent if transparent
     // The level below it
-    required property color levelGround
-    required property color levelInk
-    required property color levelOff
+    property color levelGround: "transparent"
+    property color levelInk: ink
+    property color levelOff: faint
 
     // --- Shapes
 
     required property int stripRadius
     required property int buttonRadius
     required property int capRadius
-    required property bool square // no round corners on displays, lights and badges
-    required property int meterWidth // or 0: what the strip has room for
-    required property int meterGap // between the two of a stereo strip
+    property bool square: false // no round corners on displays, lights and badges
+    property int meterWidth: 0 // or 0: what the strip has room for
+    property int meterGap: 2 // between the two of a stereo strip
     // Each of these is null in a theme that has none.
-    required property BevelValues bevel // raised edges of buttons and boxes
-    required property PlateValues plate // names stand on plates
-    required property CapValues cap // a fader cap of its own shape
+    property BevelValues bevel: null // raised edges of buttons and boxes
+    property PlateValues plate: null // names stand on plates
+    property CapValues cap: null // a fader cap of its own shape
 
     // --- Text
 
-    required property string font // its file
-    required property string strongFont
-    required property int strongWeight // of names and of what is on buttons
-    required property int controlFontSize // on them
+    property string font: "Medium" // its file
+    property string strongFont: "SemiBold"
+    property int strongWeight: Font.DemiBold // of names and of what is on buttons
+    property int controlFontSize: 13 // on them
 
     // One for each output pair, over and over. The same place has about the same
     // hue in every theme.

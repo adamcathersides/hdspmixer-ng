@@ -114,7 +114,7 @@ public:
     const Groups &groups() const { return groupsHere_; } // of the present layout
 
     // A snapshot holds the mix controls of one or more speeds.
-    std::array<SnapshotInfo, Snapshots::kSlots> snapshots() const;
+    std::array<SnapshotEntry, kSnapshotSlots> snapshots() const;
     // Last stored or recalled in this layout, -1 for none
     int activeSnapshot() const { return snapshots_.active(); }
     // Whether a mix control has changed since

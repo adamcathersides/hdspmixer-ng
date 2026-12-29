@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "osc/address.h"
 
+#include "core/control_value.h"
 #include "core/gain.h"
 
 #include <algorithm>
@@ -14,52 +15,10 @@ constexpr double kOffDb = -144.0;
 constexpr double kPositionMargin = 0.001, kDbMargin = 0.05; // for rounding
 constexpr std::string_view kDbEnd = "/db", kSend = "/send/";
 
-constexpr std::string_view kSendRange = "0 to 1; 1 is +6 dB, 0.785 is 0 dB";
-constexpr std::string_view kOutputRange = "0 to 1; 1 is 0 dB";
-constexpr std::string_view kSendDb = "-144 (off) to 6", kOutputDb = "-144 (off) to 0";
-constexpr std::string_view kPanRange = "0 left, 0.5 centre, 1 right", kSwitchRange = "0 or 1";
-
-constexpr Entry kTable[] = {
-    { Kind::SendLevel, Unit::Position, "/input/<n>/send/<pair>/level", kSendRange, "Level of an input in an output pair" },
-    { Kind::SendLevel, Unit::Db, "/input/<n>/send/<pair>/level/db", kSendDb, "The same in dB" },
-    { Kind::SendPan, Unit::Pan, "/input/<n>/send/<pair>/pan", kPanRange, "Pan of an input in an output pair" },
-    { Kind::Mute, Unit::Switch, "/input/<n>/mute", kSwitchRange, "Mute an input" },
-    { Kind::Solo, Unit::Switch, "/input/<n>/solo", kSwitchRange, "Solo an input" },
-    { Kind::Link, Unit::Switch, "/input/<n>/link", kSwitchRange, "Link an input with its partner" },
-    { Kind::SendLevel, Unit::Position, "/playback/<n>/send/<pair>/level", kSendRange, "Level of a playback in an output pair" },
-    { Kind::SendLevel, Unit::Db, "/playback/<n>/send/<pair>/level/db", kSendDb, "The same in dB" },
-    { Kind::SendPan, Unit::Pan, "/playback/<n>/send/<pair>/pan", kPanRange, "Pan of a playback in an output pair" },
-    { Kind::Mute, Unit::Switch, "/playback/<n>/mute", kSwitchRange, "Mute a playback" },
-    { Kind::Solo, Unit::Switch, "/playback/<n>/solo", kSwitchRange, "Solo a playback" },
-    { Kind::Link, Unit::Switch, "/playback/<n>/link", kSwitchRange, "Link a playback with its partner" },
-    { Kind::OutputLevel, Unit::Position, "/output/<n>/level", kOutputRange, "Level of an output" },
-    { Kind::OutputLevel, Unit::Db, "/output/<n>/level/db", kOutputDb, "The same in dB" },
-    { Kind::Link, Unit::Switch, "/output/<n>/link", kSwitchRange, "Link an output with its partner" },
-    { Kind::MuteMaster, Unit::Switch, "/master/mute", kSwitchRange, "Whether mutes count" },
-    { Kind::SoloMaster, Unit::Switch, "/master/solo", kSwitchRange, "Whether solos count" },
-    { Kind::Dim, Unit::Switch, "/master/dim", kSwitchRange, "Dim Main and Speaker B" },
-    { Kind::DimLevel, Unit::Position, "/master/dimLevel", kOutputRange, "How loud they are then" },
-    { Kind::DimLevel, Unit::Db, "/master/dimLevel/db", kOutputDb, "The same in dB" },
-    { Kind::Mono, Unit::Switch, "/master/mono", kSwitchRange, "Main and Speaker B in mono" },
-    { Kind::SpeakerB, Unit::Switch, "/master/speakerB", kSwitchRange, "Speaker B in place of Main" },
-    { Kind::Talkback, Unit::Switch, "/talkback/on", kSwitchRange, "Talk to the phones" },
-    { Kind::TalkbackLevel, Unit::Position, "/talkback/level", kOutputRange, "How loud talkback is" },
-    { Kind::TalkbackLevel, Unit::Db, "/talkback/level/db", kOutputDb, "The same in dB" },
-    { Kind::FaderGroup, Unit::Switch, "/group/fader/<n>", kSwitchRange, "Whether a fader group is on" },
-    { Kind::MuteGroup, Unit::Switch, "/group/mute/<n>", kSwitchRange, "Mutes the channels of a mute group" },
-    { Kind::SoloGroup, Unit::Switch, "/group/solo/<n>", kSwitchRange, "Whether a solo group is on" },
-};
-
 Unit mainUnit(Kind kind)
 {
-    switch (kind) {
-    case Kind::SendLevel:
-    case Kind::OutputLevel:
-    case Kind::DimLevel:
-    case Kind::TalkbackLevel: return Unit::Position;
-    case Kind::SendPan: return Unit::Pan;
-    default: return Unit::Switch;
-    }
+    const ControlShape shape = shapeOf(kind);
+    return shape == ControlShape::Level ? Unit::Position : shape == ControlShape::Pan ? Unit::Pan : Unit::Switch;
 }
 
 int pairWithRole(std::string_view name, const Roles &roles)
@@ -74,11 +33,6 @@ int pairWithRole(std::string_view name, const Roles &roles)
 }
 
 } // namespace
-
-std::span<const Entry> table()
-{
-    return kTable;
-}
 
 std::optional<Address> parseAddress(std::string_view address, const Roles &roles)
 {
@@ -112,8 +66,7 @@ std::string addressOf(const Address &target)
 Argument toArgument(const Address &target, double value)
 {
     switch (target.unit) {
-    case Unit::Position:
-        return float(target.id.kind == Kind::SendLevel ? levelToPos(value) : outputToPos(value));
+    case Unit::Position: return float(positionOf(target.id, value));
     case Unit::Db: return float(std::max(levelToDb(value), kOffDb));
     case Unit::Pan: return float(value);
     case Unit::Switch: break;

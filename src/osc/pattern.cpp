@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "osc/pattern.h"
 
+#include "core/param.h"
 #include "osc/packet.h"
 
 #include <bitset>
@@ -86,15 +87,6 @@ bool matchesSegment(std::string_view pattern, std::string_view text)
         pattern.remove_prefix(length);
     }
     return places[text.size()];
-}
-
-// Removes and returns the text up to the next '/', which goes too.
-std::string_view takeSegment(std::string_view &rest)
-{
-    const size_t slash = rest.find('/');
-    const std::string_view segment = rest.substr(0, slash);
-    rest = slash == std::string_view::npos ? std::string_view() : rest.substr(slash + 1);
-    return segment;
 }
 
 bool matchesPath(std::string_view pattern, std::string_view address, bool parentsToo)

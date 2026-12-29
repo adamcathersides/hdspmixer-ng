@@ -28,8 +28,6 @@ public:
     // there is a bad file that cannot be renamed.
     bool save(QJsonObject);
 
-    const QString &path() const { return path_; }
-
 private:
     bool keepBad(QString *name = nullptr); // true once it is out of the way
 

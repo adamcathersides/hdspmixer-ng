@@ -18,13 +18,7 @@ ThemeValues {
     popupLine: "#586e75"
     outputsGround: "#00212a"
     outputStrip: "#042f3a"
-    panel: "#00212a"
-    page: "#073642"
-    statusBar: "#001f27"
     badge: "#1d4a55"
-    badgeInk: "#eee8d5"
-    split: "#002b36"
-    outputSplit: "#00212a"
     stripLine: "transparent"
     buttonLine: "#1d4a55"
     shadow: "transparent"
@@ -49,9 +43,6 @@ ThemeValues {
     soloIdle: "#4a4415"
     soloIdleInk: "#ecdc9c"
     monitorInk: "#001f27"
-    monitorOn: "#eee8d5"
-    groupOn: "#1d4a55"
-    groupInk: "#eee8d5"
     chosen: "#586e75"
     chosenInk: "#ffffff"
     switchOn: "#586e75"
@@ -60,7 +51,6 @@ ThemeValues {
     selectedTint: 0.24
     selectedHotTint: 0.32
     selectedLine: 1
-    selectedOutset: 0
 
     capTop: "#eee8d5"
     capAbove: "#eee8d5"
@@ -71,28 +61,11 @@ ThemeValues {
     capMark: "#93a1a1"
     ticks: "#28ffffff"
     grooveTint: 1.0
-    grooveWidth: 4
-    groove: "#001f27"
-    grooveEdge: "transparent"
-    panMark: "transparent"
-    levelGround: "transparent"
-    levelInk: "#eee8d5"
-    levelOff: "#93a1a1"
 
     stripRadius: 3
     buttonRadius: 2
     capRadius: 2
-    square: false
-    meterWidth: 0
-    meterGap: 2
-    bevel: null
-    plate: null
-    cap: null
 
-    font: "Medium"
-    strongFont: "SemiBold"
-    strongWeight: Font.DemiBold
-    controlFontSize: 13
     hues: ["#268bd2", "#6c71c4", "#cb4b16", "#2aa198", "#d33682", "#859900", "#b58900",
         "#6798b5", "#8089b2", "#2896b5", "#b86a68", "#6f9f5a", "#839496"]
 

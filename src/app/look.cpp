@@ -97,41 +97,6 @@ void Look::set(const Meters &meters)
     emit changed();
 }
 
-void Look::setMeterShows(const QString &shows)
-{
-    Meters m = meters_;
-    m.shows = shows;
-    set(m);
-}
-
-void Look::setMeterRange(int range)
-{
-    Meters m = meters_;
-    m.range = range;
-    set(m);
-}
-
-void Look::setMeterFall(const QString &fall)
-{
-    Meters m = meters_;
-    m.fall = fall;
-    set(m);
-}
-
-void Look::setMeterHold(double hold)
-{
-    Meters m = meters_;
-    m.hold = hold;
-    set(m);
-}
-
-void Look::setMeterRmsPlus3(bool plus3)
-{
-    Meters m = meters_;
-    m.rmsPlus3 = plus3;
-    set(m);
-}
-
 void Look::setMeterSegments(bool segments)
 {
     Meters m = meters_;
@@ -140,78 +105,16 @@ void Look::setMeterSegments(bool segments)
     set(m);
 }
 
-void Look::setPeakReadout(bool shown)
-{
-    Meters m = meters_;
-    m.peakReadout = shown;
-    set(m);
-}
-
-void Look::setOverSamples(int samples)
-{
-    Meters m = meters_;
-    m.overSamples = samples;
-    set(m);
-}
-
-void Look::setOverHold(const QString &hold)
-{
-    Meters m = meters_;
-    m.overHold = hold;
-    set(m);
-}
-
-void Look::setFaderDoubleClick(bool resets)
-{
-    if (resets == faderDoubleClick_)
-        return;
-    faderDoubleClick_ = resets;
-    emit changed();
-}
-
-void Look::setPerStripOutputs(bool on)
-{
-    if (std::exchange(perStripOutputs_, on) != on)
-        emit changed();
-}
-
-void Look::setViewButtons(bool shown)
-{
-    if (std::exchange(viewButtons_, shown) != shown)
-        emit changed();
-}
-
-void Look::setInputsPostFader(bool post)
-{
-    if (std::exchange(inputsPostFader_, post) != post)
-        emit changed();
-}
-
-void Look::setPlaybacksPostFader(bool post)
-{
-    if (std::exchange(playbacksPostFader_, post) != post)
-        emit changed();
-}
-
 void Look::setSizing(const QString &sizing)
 {
     QString now = sizing;
     keepOneOf(now, kSizings, QStringLiteral("traditional"));
-    if (std::exchange(sizing_, now) != now)
-        emit changed();
+    change(sizing_, now);
 }
 
 void Look::setZoom(int percent)
 {
-    const int now = percent < kLeastZoom || percent > kMostZoom ? 100 : percent;
-    if (std::exchange(zoom_, now) != now)
-        emit changed();
-}
-
-void Look::setTrayIcon(bool on)
-{
-    if (std::exchange(trayIcon_, on) != on)
-        emit changed();
+    change(zoom_, percent < kLeastZoom || percent > kMostZoom ? 100 : percent);
 }
 
 void Look::resetMeters()

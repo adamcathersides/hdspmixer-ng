@@ -9,6 +9,15 @@ Window {
     property bool matrixShown: false
     property bool metersShown: false // never both
     readonly property Item view: metersShown ? meters : matrixShown ? matrix : mixer
+    readonly property list<SidePage> pages: [settings, card, help] // one at a time
+    function pagesOver(view: Item): real {
+        return Math.max(...pages.map(page => page.overlap(view)));
+    }
+    function closePages(but: SidePage) {
+        for (const page of pages)
+            if (page !== but)
+                page.close();
+    }
 
     property bool wasReady: false
     readonly property bool tight: stage.width < 800 // too narrow for all of the header
@@ -523,7 +532,7 @@ Window {
                             anchors.rightMargin: panel.width
                             focus: true
                             visible: root.view === mixer
-                            covered: Math.max(settings.overlap(mixer), card.overlap(mixer), help.overlap(mixer))
+                            covered: root.pagesOver(mixer)
                             enabled: root.ready && visible
                         }
                         MatrixView {
@@ -532,7 +541,7 @@ Window {
                             anchors.fill: parent
                             anchors.rightMargin: panel.width
                             visible: root.matrixShown
-                            covered: Math.max(settings.overlap(matrix), card.overlap(matrix), help.overlap(matrix))
+                            covered: root.pagesOver(matrix)
                             enabled: root.ready && visible
                         }
                         MeterView {
@@ -543,7 +552,7 @@ Window {
                             mixer: mixer
                             canDraw: root.canDraw
                             visible: root.metersShown
-                            covered: Math.max(settings.overlap(meters), card.overlap(meters), help.overlap(meters))
+                            covered: root.pagesOver(meters)
                             enabled: root.ready && visible
                         }
                         // Beside the panel, so that it hides none of it, and Talk can be reached.
@@ -558,10 +567,7 @@ Window {
                             fullscreen: root.fullscreen
                             trayFound: root.trayFound
                             onFullscreenWanted: on => root.setFullscreen(on)
-                            onOpened: {
-                                card.close();
-                                help.close();
-                            }
+                            onOpened: root.closePages(settings)
                             view: root.view
                         }
                         CardPage {
@@ -572,10 +578,7 @@ Window {
                             accent: mixer.accent
                             usable: root.ready
                             opener: cardButton
-                            onOpened: {
-                                settings.close();
-                                help.close();
-                            }
+                            onOpened: root.closePages(card)
                             view: root.view
                         }
                         ControlPanel {
@@ -619,10 +622,7 @@ Window {
                     accent: mixer.accent
                     opener: helpButton
                     view: root.view
-                    onOpened: {
-                        settings.close();
-                        card.close();
-                    }
+                    onOpened: root.closePages(help)
                 }
             }
 

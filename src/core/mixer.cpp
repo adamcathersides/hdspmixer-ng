@@ -61,7 +61,7 @@ void Mixer::resetMix()
     sends_.clear();
     for (Row row : { Row::Input, Row::Playback }) {
         const int offset = row == Row::Playback ? layout_.playbackOffset : 0;
-        const std::vector<Channel> &channels = strips(row);
+        const std::vector<Channel> &channels = layout_.channels(row);
         for (size_t ch = 0; ch < channels.size(); ++ch) {
             sources_.push_back({ offset + channels[ch].hw });
             sends_.insert(sends_.end(), pairs, Send{ 0.0, defaultPan(int(ch)) });
@@ -69,18 +69,8 @@ void Mixer::resetMix()
     }
     outputs_.assign(layout_.outputs.size(), kMaxOutput);
     for (Row row : { Row::Input, Row::Playback, Row::Output })
-        links_[size_t(row)].assign(strips(row).size() / 2, 0.0);
+        links_[size_t(row)].assign(layout_.channels(row).size() / 2, 0.0);
     muteMaster_ = soloMaster_ = 1.0;
-}
-
-const std::vector<Channel> &Mixer::strips(Row row) const
-{
-    switch (row) {
-    case Row::Input: return layout_.inputs;
-    case Row::Playback: return layout_.playbacks;
-    case Row::Output: break;
-    }
-    return layout_.outputs;
 }
 
 size_t Mixer::sourceIndex(Row row, int ch) const
@@ -107,7 +97,7 @@ const double *Mixer::find(const ParamId &id) const
     case Kind::SoloGroup: return &monitor_.soloGroups[size_t(id.ch)];
     default: break; // a strip's, below
     }
-    if (size_t(id.ch) >= strips(id.row).size() || size_t(id.pair) >= layout_.pairs.size())
+    if (size_t(id.ch) >= layout_.channels(id.row).size() || size_t(id.pair) >= layout_.pairs.size())
         return nullptr;
 
     if (id.kind == Kind::OutputLevel)
@@ -307,7 +297,7 @@ bool Mixer::audible(size_t source, bool anySolo) const
 
 bool Mixer::audible(Row row, int ch) const
 {
-    if (ch < 0 || size_t(ch) >= strips(row).size())
+    if (ch < 0 || size_t(ch) >= layout_.channels(row).size())
         return false;
     return row == Row::Output || audible(sourceIndex(row, ch), anySolo());
 }
@@ -560,7 +550,7 @@ std::vector<Change> Mixer::all() const
             values.push_back({ id, *value });
     };
     for (Row row : { Row::Input, Row::Playback }) {
-        for (int ch = 0; ch < int(strips(row).size()); ++ch) {
+        for (int ch = 0; ch < int(layout_.channels(row).size()); ++ch) {
             for (int pair = 0; pair < int(layout_.pairs.size()); ++pair) {
                 add({ Kind::SendLevel, row, ch, pair });
                 add({ Kind::SendPan, row, ch, pair });

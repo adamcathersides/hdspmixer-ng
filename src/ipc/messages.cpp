@@ -702,6 +702,11 @@ QString defaultSocketPath(bool simulated)
         + QLatin1String(simulated ? "/hdspmixer-ng-sim.sock" : "/hdspmixer-ng.sock");
 }
 
+QString channelKey(Row row, const Channel &channel)
+{
+    return QString::fromStdString(std::string(rowName(row)) + '/' + channel.id);
+}
+
 QString cardTypeName(CardType type) { return nameOf(kCardTypes, type); }
 QString speedName(Speed speed) { return nameOf(kSpeeds, speed); }
 QString roleName(Role role) { return nameOf(kRoles, role); }
