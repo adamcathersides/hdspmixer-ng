@@ -330,6 +330,7 @@ int main(int argc, char *argv[])
     parser.addOption({ "software", "As without a graphics driver." });
     parser.addOption({ "look", "Something that Look has, like meterRange=40. May be repeated.", "name=value" });
     parser.addOption({ "settings", "Show the settings page." });
+    parser.addOption({ "meters", "Show the view with large meters." });
     parser.addOption({ "hide", "Hide these pairs, as input/5,output/9, counting from 1.", "pairs" });
     parser.addOption({ "reveal", "Show the hidden inputs dimmed." });
     parser.addOption({ "card", "Show the card page; with analog, for a card with those levels.", "what" });
@@ -390,6 +391,8 @@ int main(int argc, char *argv[])
             client.set(QString::fromLatin1(master), 0);
     if (parser.isSet("matrix"))
         window.setProperty("matrixShown", true);
+    if (parser.isSet("meters"))
+        window.setProperty("metersShown", true);
     for (const QString &pair : parser.value("hide").split(u',', Qt::SkipEmptyParts))
         client.setPairHidden(int(QStringList{ "input", "playback", "output" }.indexOf(pair.section(u'/', 0, 0))),
                              pair.section(u'/', 1).toInt() - 1, true);

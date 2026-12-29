@@ -109,6 +109,7 @@ SidePage {
         Repeater {
             model: [
                 { keys: "X", does: qsTr("Switch between mixer and matrix") },
+                { keys: "V", does: qsTr("Switch between mixer and meters") },
                 { keys: "M", does: qsTr("Mixer") },
                 { keys: "1, 2, 3", does: qsTr("Show or hide a mixer row") },
                 { keys: "\u2190 \u2192, Tab", does: qsTr("Next strip, next control in it") },

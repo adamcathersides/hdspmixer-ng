@@ -21,7 +21,8 @@ class WindowMemory : public QObject {
     Q_PROPERTY(QSize size MEMBER size_ NOTIFY changed) // empty if not known
     Q_PROPERTY(bool maximized MEMBER maximized_ NOTIFY changed)
     Q_PROPERTY(bool fullscreen MEMBER fullscreen_ NOTIFY changed) // then maximized is for afterwards
-    Q_PROPERTY(bool matrix MEMBER matrix_ NOTIFY changed)
+    Q_PROPERTY(bool matrix MEMBER matrix_ NOTIFY changed) // that view, or
+    Q_PROPERTY(bool meters MEMBER meters_ NOTIFY changed) // that; else the mixer
     Q_PROPERTY(QList<int> hiddenRows MEMBER hiddenRows_ NOTIFY changed)
     Q_PROPERTY(bool panel MEMBER panel_ NOTIFY changed) // the control panel, unfolded
     Q_PROPERTY(int mix MEMBER mix_ NOTIFY changed) // the output pair, from 0
@@ -42,7 +43,7 @@ private:
     QVariantMap saved_; // the values that this window has read or saved
     QTimer saveTimer_;
     QSize size_;
-    bool maximized_ = false, fullscreen_ = false, matrix_ = false;
+    bool maximized_ = false, fullscreen_ = false, matrix_ = false, meters_ = false;
     QList<int> hiddenRows_;
     bool panel_ = true;
     int mix_ = 0;
