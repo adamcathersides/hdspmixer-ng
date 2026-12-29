@@ -123,10 +123,12 @@ add_library(client STATIC
     src/client/control_names.cpp
     src/client/meter_store.cpp
     src/client/midi_model.cpp
+    src/client/network_model.cpp
     src/client/osc_model.cpp
     src/client/mixer_client.cpp
     src/client/snapshot_model.cpp
     src/client/strip_model.cpp
+    src/client/web_model.cpp
 )
 target_link_libraries(client PUBLIC core ipc Qt6::Core Qt6::Network)
 
@@ -143,7 +145,8 @@ set(ui_components
     ToggleButton ViewButtons ViewSwitch
     CardPage ChoiceGrid ClickGuard
     HelpButton HelpPage PageAction PagePart SettingsButton SettingsPage SidePage ThemePreview ThemeValues
-    LoginQuestion LoginSetting NoticeAction NoticeBar OscSetting SettingSwitch
+    LoginQuestion LoginSetting NoticeAction NoticeBar NetworkSetting OscSetting WebSetting SettingSwitch
+    Heading Note PortField
     LearnArea LearnBar LearnEntries LearnMenu
     ChoiceRow MidiSettings
     Bevel Box ButtonGround HeaderBox Light PeakBox RibbedCap Ridge SectionTitle TickBox

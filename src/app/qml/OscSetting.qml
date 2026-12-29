@@ -2,218 +2,28 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// The part of the settings page about remote control over the network. Off until the
-// user has said on which network.
-PagePart {
+// The part of the settings page about remote control by OSC applications.
+NetworkSetting {
     id: root
-    objectName: "oscSetting"
     title: qsTr("Remote control (OSC)")
 
-    property bool open: false // the page
-    property color accent: Theme.ink
-    property bool choosing: false // the network
     readonly property OscModel osc: Mixer.osc
-    readonly property bool shown: osc.on || choosing
 
-    signal unfolded // there is more to see now
-
-    function choose() {
-        osc.refresh();
-        choosing = true;
-        unfolded();
-    }
-    // What had the focus is about to go.
-    function focusSwitch() {
-        power.forceActiveFocus(Qt.TabFocusReason);
-    }
-
-    onOpenChanged: {
-        choosing = false;
-        if (open)
-            osc.refresh();
-    }
-    Keys.onEscapePressed: event => {
-        event.accepted = choosing;
-        if (!choosing)
-            return;
-        focusSwitch();
-        choosing = false;
-    }
-
-    component Note: Label {
-        width: parent?.width ?? 0
-        wrapMode: Text.Wrap
-        color: Theme.dim
-        visible: text !== ""
-    }
-    // On a dark ground: on the page, some themes' red is hard to read.
-    component Problem: Rectangle {
-        property alias text: words.text
-        width: parent?.width ?? 0
-        height: words.height + 12
-        radius: Theme.corner(4)
-        color: Theme.well
-        visible: text !== ""
-        Label {
-            id: words
-            x: 8
-            y: 6
-            width: parent.width - 16
-            wrapMode: Text.Wrap
-            color: Theme.error
-        }
-    }
-    component Heading: Label {
-        color: Theme.dim
-        Accessible.role: Accessible.Heading
-        Accessible.name: text
-    }
-    component Action: PageAction {
-        accent: root.accent
-    }
-    component Radio: ToggleButton {
-        implicitHeight: 28
-        accent: root.accent
-        Accessible.role: Accessible.RadioButton
-    }
-    component Tick: SettingSwitch {
-        accent: root.accent
-    }
-    // Nothing but digits; what is out of range is not taken.
-    component PortField: EditableText {
-        id: field
-        property int port: 0
-        signal chosen(port: int)
-        text: port > 0 ? port : ""
-        width: 64
-        height: 28
-        maximumLength: 5
-        color: Theme.square ? Theme.levelInk : Theme.ink
-        bold: true
-        accent: root.accent
-        Accessible.role: Accessible.EditableText
-        Accessible.description: text
-        onPressed: edit()
-        onCommitted: typed => {
-            const trimmed = typed.trim();
-            if (/^\d*$/.test(trimmed))
-                chosen(Number(trimmed));
-        }
-        background: Rectangle {
-            radius: Theme.corner(3)
-            color: Theme.well
-        }
-    }
-
-    Column {
-        width: parent.width
-        spacing: 4
-
-        Tick {
-            id: power
-            objectName: "oscOn"
-            on: root.shown
-            text: qsTr("Enable network remote control")
-            tip: qsTr("A network must be selected before remote control starts")
-            onActivated: {
-                if (root.osc.on)
-                    root.osc.turnOff();
-                else if (!root.choosing)
-                    return root.choose();
-                root.choosing = false;
-            }
-        }
-        Note {
-            text: root.shown ? qsTr("OSC does not support authentication. An allowed device, or one impersonating it, can change any level.")
-                             : qsTr("Allows applications such as TouchOSC and Open Stage Control to operate the mixer.")
-            color: root.shown ? Theme.ink : Theme.dim
-        }
-        Problem {
-            objectName: "oscProblem"
-            // Also one about the file, whatever the state
-            text: root.osc.state === "waiting" && root.osc.on ? "" : root.osc.problem
-        }
-    }
-
-    // --- Which network
-
-    Column {
-        objectName: "oscChoices"
-        width: parent.width
-        spacing: 4
-        visible: root.choosing
-
-        Heading { text: qsTr("Select a network") }
-        Repeater {
-            model: root.osc.choices
-            Radio {
-                required property var modelData
-                required property int index
-                objectName: "oscChoice" + index
-                width: root.width
-                on: modelData.chosen
-                text: modelData.loopback ? qsTr("This computer only") : qsTr("%1 (%2)").arg(modelData.address).arg(modelData.interface)
-                Accessible.name: text
-                onActivated: {
-                    const osc = root.osc, choice = modelData; // this button goes
-                    root.focusSwitch();
-                    root.choosing = false;
-                    osc.listenOn(choice.interface, choice.network);
-                    root.unfolded();
-                }
-            }
-        }
-    }
-
-    Column {
-        width: parent.width
-        spacing: 6
-        visible: root.osc.on && !root.choosing
-
-        Note {
-            objectName: "oscState"
-            color: Theme.ink
-            text: root.osc.state === "listening" ? qsTr("Listening on %1, port %2 only. Enter these values in the remote application.").arg(root.osc.address).arg(root.osc.port)
-                                                 : root.osc.state === "waiting" ? root.osc.problem : ""
-        }
-        Note {
-            objectName: "oscSilence"
-            text: root.osc.state === "listening" && !root.osc.heard ? qsTr("No messages received. If this persists, check the firewall settings of this computer.") : ""
-        }
-        Row {
-            spacing: 6
-            Action {
-                objectName: "oscOtherNetwork"
-                text: qsTr("Change network")
-                tip: qsTr("Select a different network")
-                onActivated: {
-                    root.focusSwitch();
-                    root.choose();
-                }
-            }
-            Label {
-                height: 28
-                leftPadding: 10
-                verticalAlignment: Text.AlignVCenter
-                color: Theme.dim
-                text: qsTr("Port")
-            }
-            PortField {
-                objectName: "oscPort"
-                port: root.osc.port
-                tip: qsTr("The port to which the application sends")
-                Accessible.name: qsTr("Port")
-                onChosen: port => root.osc.setPort(port)
-            }
-        }
-    }
+    key: "osc"
+    network: osc
+    switchText: qsTr("Enable network remote control")
+    offText: qsTr("Allows applications such as TouchOSC and Open Stage Control to operate the mixer.")
+    onText: qsTr("OSC does not support authentication. An allowed device, or one impersonating it, can change any level.")
+    listeningText: qsTr("Listening on %1, port %2 only. Enter these values in the remote application.").arg(osc.address).arg(osc.port)
+    hint: osc.heard ? "" : qsTr("No messages received. If this persists, check the firewall settings of this computer.")
+    portTip: qsTr("The port to which the application sends")
 
     // --- Who
 
     Column {
-        width: parent.width
+        width: parent?.width ?? 0
         spacing: 6
-        visible: root.osc.on && !root.choosing
+        visible: root.running
 
         Repeater {
             model: root.osc.strangers
@@ -228,7 +38,8 @@ PagePart {
                     font.weight: Font.DemiBold
                     text: qsTr("%1 requests access").arg(stranger.modelData)
                 }
-                Action {
+                PageAction {
+                    accent: root.accent
                     objectName: "oscAllow " + stranger.modelData
                     anchors.right: parent.right
                     text: qsTr("Allow")
@@ -274,6 +85,7 @@ PagePart {
                 }
                 PortField {
                     id: feedback
+                    accent: root.accent
                     objectName: "oscFeedback " + device.modelData.address
                     anchors.right: removal.left
                     anchors.rightMargin: 6
@@ -283,8 +95,9 @@ PagePart {
                     Accessible.name: qsTr("Port that %1 receives on").arg(device.modelData.address)
                     onChosen: port => root.osc.setFeedbackPort(device.modelData.address, port)
                 }
-                Action {
+                PageAction {
                     id: removal
+                    accent: root.accent
                     objectName: "oscRemove " + device.modelData.address
                     anchors.right: parent.right
                     text: qsTr("Remove")
@@ -298,7 +111,8 @@ PagePart {
                 }
             }
         }
-        Tick {
+        SettingSwitch {
+            accent: root.accent
             objectName: "oscAny"
             on: root.osc.anyDevice
             text: qsTr("Allow any device on this network")
@@ -310,9 +124,9 @@ PagePart {
     // --- How
 
     Column {
-        width: parent.width
+        width: parent?.width ?? 0
         spacing: 4
-        visible: root.osc.on && !root.choosing
+        visible: root.running
 
         Heading {
             id: touchTitle
@@ -343,14 +157,17 @@ PagePart {
             Repeater {
                 id: pickupButtons
                 model: 3
-                Radio {
+                ToggleButton {
                     required property int index
                     objectName: "oscPickup=" + pickups.values[index]
                     width: Math.floor((root.width - 8) / 3)
+                    implicitHeight: 28
+                    accent: root.accent
                     on: root.osc.pickup === pickups.values[index]
                     focusPolicy: on || activeFocus ? Qt.StrongFocus : Qt.ClickFocus // one stop for Tab
                     text: pickups.texts[index]
                     tip: pickups.tips[index]
+                    Accessible.role: Accessible.RadioButton
                     Accessible.name: touchTitle.text + ": " + text
                     onActivated: root.osc.pickup = pickups.values[index]
                 }

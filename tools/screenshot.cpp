@@ -278,7 +278,8 @@ int main(int argc, char *argv[])
     parser.addOption({ "mini", "Show the mini window." });
     parser.addOption({ "hide", "Hide these pairs, as input/5,output/9, counting from 1.", "pairs" });
     parser.addOption({ "card", "Show the card page; with analog, for a card with those levels.", "what" });
-    parser.addOption({ "osc", "With OSC: ask, on, or fail, at the end of the settings page.", "what" });
+    parser.addOption({ "osc", "With OSC: ask, on, or fail, in view on the settings page.", "what" });
+    parser.addOption({ "web", "With the web interface and a browser that wants access, likewise." });
     parser.addOption({ "login", "With the question about starting at login: ask, fail, or on without it.", "what" });
     parser.addOption({ "still", "Meters that stand still, for pictures to compare." });
     parser.addOption({ "scale", "Draw the picture so many times larger. QT_SCALE_FACTOR does not work offscreen.", "n", "1" });
@@ -425,6 +426,14 @@ int main(int argc, char *argv[])
         }
         wait(600);
         QMetaObject::invokeMethod(part, "unfolded");
+        wait(300);
+    }
+    if (parser.isSet("web")) {
+        client.web()->listenOn(QStringLiteral("eth0"), QStringLiteral("127.0.0.0/8"));
+        wait(300);
+        rig.browse(QStringLiteral("0123456789abcdef0123456789abcdef"));
+        wait(600);
+        QMetaObject::invokeMethod(findItem(window.contentItem(), QStringLiteral("webSetting")), "unfolded");
         wait(300);
     }
     if (login == "fail")

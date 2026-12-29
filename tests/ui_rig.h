@@ -16,6 +16,7 @@
 #include "service/osc_service.h"
 #include "service/server.h"
 #include "service/store.h"
+#include "service/web_service.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -28,8 +29,10 @@
 #include <QPointingDevice>
 #include <QStyleHints>
 #include <QTemporaryDir>
+#include <QTcpServer>
 #include <QTouchEvent>
 #include <QUdpSocket>
+#include <QWebSocket>
 #include <QWindow>
 
 #include <memory>
@@ -154,12 +157,24 @@ public:
     }
     // Whether the service listens for OSC, as opposed to what the window shows.
     Q_INVOKABLE bool oscIsOn() const { return osc_->settings().on; }
+    Q_INVOKABLE bool webIsOn() const { return web_->settings().on; }
+    // A browser with this key opens the page.
+    Q_INVOKABLE void browse(const QString &key)
+    {
+        const QString at = QStringLiteral("127.0.0.1:%1").arg(web_->settings().port);
+        auto *const socket = new QWebSocket(QStringLiteral("http://") + at, QWebSocketProtocol::VersionLatest, this);
+        QNetworkRequest request(QUrl(QStringLiteral("ws://%1/socket").arg(at)));
+        request.setRawHeader("Cookie", "hdspmixer=" + key.toLatin1());
+        request.setRawHeader("User-Agent", "Chrome/140 Mobile Safari/537 Android");
+        socket->open(request);
+    }
     Q_INVOKABLE void stop()
     {
         oldServer_.reset();
         server_.reset();
         midi_.reset();
         osc_.reset();
+        web_.reset();
         engine_.reset();
         cardSettings_.reset();
         store_.reset();
@@ -277,31 +292,41 @@ private:
         midi_ = std::make_unique<FakeMappings>(*engine_);
         midi_->connected = { { 1, QStringLiteral("Knob box: MIDI 1"), true, true } };
         server_->setMidi(*midi_);
-        startOsc(config);
+        startRemotes(config);
         server_->setOsc(*osc_);
+        server_->setWeb(*web_);
         listen();
+        web_->start(dir_.filePath(QStringLiteral("ui.sock")));
     }
     // On a port that is free, and with networks that are the loopback.
-    void startOsc(const QString &config)
+    void startRemotes(const QString &config)
     {
-        QUdpSocket probe;
-        probe.bind(QHostAddress(QHostAddress::LocalHost), 0);
-        QDir().mkpath(config);
-        QFile file(config + QStringLiteral("/osc.json"));
-        if (!file.open(QIODevice::WriteOnly))
-            qFatal("%s", qPrintable(file.errorString()));
-        file.write("{\"version\":1,\"port\":" + QByteArray::number(probe.localPort()) + "}");
-        file.close();
-        probe.close();
-        osc_ = std::make_unique<OscService>(config, [] {
+        QUdpSocket udp;
+        udp.bind(QHostAddress(QHostAddress::LocalHost), 0);
+        QTcpServer tcp;
+        tcp.listen(QHostAddress(QHostAddress::LocalHost), 0);
+        const auto write = [&](const char *name, const QByteArray &json) {
+            QDir().mkpath(config);
+            QFile file(config + QLatin1String(name));
+            if (!file.open(QIODevice::WriteOnly))
+                qFatal("%s", qPrintable(file.errorString()));
+            file.write("{\"version\":1," + json + "}");
+        };
+        write("/osc.json", "\"port\":" + QByteArray::number(udp.localPort()));
+        write("/web.json", "\"browsers\":[],\"port\":" + QByteArray::number(tcp.serverPort()));
+        udp.close();
+        tcp.close();
+        const auto choices = [] {
             const QHostAddress here(QHostAddress::LocalHost);
             return std::vector<NetworkChoice>{
                 { QStringLiteral("eth0"), QStringLiteral("127.0.0.0/8"), here, false },
                 { QStringLiteral("wlan0"), QStringLiteral("192.0.2.0/24"), QHostAddress(QStringLiteral("192.0.2.2")), false },
                 { QStringLiteral("lo"), QStringLiteral("127.0.0.0/8"), here, true },
             };
-        });
+        };
+        osc_ = std::make_unique<OscService>(config, choices);
         osc_->setEngine(*engine_);
+        web_ = std::make_unique<WebService>(config, choices);
     }
     void listen()
     {
@@ -320,6 +345,7 @@ private:
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<FakeMappings> midi_;
     std::unique_ptr<OscService> osc_;
+    std::unique_ptr<WebService> web_;
     std::unique_ptr<Server> server_;
     std::unique_ptr<QLocalServer> oldServer_;
     std::unique_ptr<WindowMemory> memory_;

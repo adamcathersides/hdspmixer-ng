@@ -326,4 +326,12 @@ SidePage {
         accent: root.accent
         open: root.open
     }
+    WebSetting {
+        id: webPart
+        onUnfolded: root.showPart(webPart)
+        onHeightChanged: if (root.shownPart === webPart) root.showPart(webPart)
+        width: parent.width
+        accent: root.accent
+        open: root.open
+    }
 }
