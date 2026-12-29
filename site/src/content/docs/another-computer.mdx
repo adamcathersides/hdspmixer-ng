@@ -1,0 +1,71 @@
+---
+title: Another computer
+description: Open the mixer window on a laptop, for the card in the studio computer
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The window can run on another Linux computer than the one with the card. It has everything that the
+window on the studio computer has, with meters, and both can be open at the same time.
+
+The two computers connect through SSH, which encrypts the connection and asks for your login.
+
+:::caution
+This is the real mixer. A fader that you move on the laptop changes the level in the studio.
+:::
+
+## What you need
+
+- hdspmixer-ng on both computers, in the same version. See [Install](/hdspmixer-ng/getting-started/install/).
+- An SSH server on the studio computer. On Ubuntu, Linux Mint and Debian: `sudo apt install openssh-server`.
+- The [mixer service](/hdspmixer-ng/reference/service/) running on the studio computer. It runs if the window has been
+  opened there since you logged in, or with **Start at login**.
+
+The laptop needs no RME card.
+
+## Connect
+
+In these commands, replace `studio` with the name or address of the studio computer. If your user name is
+different there, write `name@studio`.
+
+<Steps>
+1. On the studio computer, run `id -u` in a terminal. It shows your user number, usually 1000. If it is
+   another number, use that in the next step.
+2. On the laptop, open a terminal and run:
+
+   ```sh
+   ssh -N -o StreamLocalBindUnlink=yes -L $XDG_RUNTIME_DIR/studio.sock:/run/user/1000/hdspmixer-ng.sock studio
+   ```
+
+   Enter your password for the studio computer. Nothing more is shown. Leave this terminal open.
+3. In a second terminal on the laptop, open the window:
+
+   ```sh
+   hdspmixer-ng --socket $XDG_RUNTIME_DIR/studio.sock
+   ```
+
+   With the AppImage, use its path in place of `hdspmixer-ng`.
+4. Check the bottom of the window. It shows the card of the studio computer.
+</Steps>
+
+To disconnect, close the window and press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the first terminal.
+
+To connect without a password, run `ssh-copy-id studio` on the laptop once. If it says that there is no key,
+run `ssh-keygen` first.
+
+## What is shared
+
+| Shared by both windows | Separate on each computer |
+|---|---|
+| Levels, mutes, solos, names, groups, snapshots and undo | Theme, size and view |
+| Control room and card settings | Hidden channels and per-strip outputs |
+| MIDI and OSC settings. Controllers connect to the studio computer. | Meter settings |
+
+## If it does not connect
+
+- **The window does not find a service:** check that the first terminal is still open, and that the mixer service runs on the studio computer.
+- **The connection was lost:** run the command of step 2 again. The open window connects by itself.
+- **The window reports another version:** install the same version on both computers.
+
+This has been tried with an HDSP 9652 and a laptop in the same network. For a phone or tablet, see
+[OSC](/hdspmixer-ng/remote-control/osc/).
