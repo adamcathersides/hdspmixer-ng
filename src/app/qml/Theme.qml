@@ -138,7 +138,7 @@ QtObject {
         for (const name of ["ground", "well", "strip", "raised", "hovered", "line", "outputsGround", "outputStrip",
                 "stripLine", "buttonLine", "ink", "dim", "panelInk", "accentInk", "warning", "mute", "muteInk", "solo", "soloInk",
                 "muteIdle", "muteIdleInk", "soloIdle", "soloIdleInk", "monitorOn", "monitorInk", "chosen", "chosenInk", "switchOn",
-                "switchKnob", "capTop", "capAbove", "capBelow", "capBottom", "capLine", "ticks", "groove"])
+                "switchKnob", "popup", "popupHover", "popupLine", "page", "error", "ready", "groupOn", "groupInk", "capTop", "capAbove", "capBelow", "capBottom", "capLine", "ticks", "groove"])
             colors[name] = css(now[name]);
         for (const name of ["Unlit", "Low", "Mid", "High", "Top", "Line", "Over"])
             colors["meter" + name] = css(now.meter[name.toLowerCase()]);

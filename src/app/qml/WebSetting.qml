@@ -13,7 +13,7 @@ NetworkSetting {
     network: web
     switchText: qsTr("Enable the web interface")
     offText: qsTr("Allows a browser on a phone, a tablet or another computer to operate the mixer.")
-    onText: qsTr("The connection is not encrypted. Use a network that you trust.")
+    onText: qsTr("The connection is not encrypted. Use a network that you trust. An allowed browser can change all settings, and allow others.")
     listeningText: qsTr("Open %1 in a browser on this network.").arg(web.url)
     hint: web.browsers.length === 0 && web.waiting.length === 0 ? qsTr("If the page does not open, check the firewall settings of this computer.") : ""
     portTip: qsTr("The number at the end of the address")
@@ -61,7 +61,7 @@ NetworkSetting {
                 state: qsTr("Requests access with the code %1").arg(modelData.code)
                 action.objectName: "webAllow " + modelData.code
                 action.text: qsTr("Allow")
-                action.tip: qsTr("Allow this browser to operate the mixer. Its page must show the same code.")
+                action.tip: qsTr("Allow this browser to operate the mixer and change all settings. Its page must show the same code.")
                 action.Accessible.name: qsTr("Allow %1, code %2").arg(modelData.name).arg(modelData.code)
                 onActivated: {
                     const web = root.web, id = waiting.modelData.id; // this goes

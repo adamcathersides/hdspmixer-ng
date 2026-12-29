@@ -1,18 +1,33 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The mixer in a browser. Speaks as the window does (src/ipc/messages.h); the service
-// decides what a browser may do.
+// The mixer in a browser. It speaks as the window does (src/ipc/messages.h) and can do the
+// same. Here is the mixer itself; menus.js has the menus, pages.js the settings.
 'use strict';
 
 const kMaxSend = 2;       // +6 dB
 const kCurve = Math.expm1(3);
 const kDragStart = 6;     // pixels, until it is no swipe
-const kMeterRange = 60;   // dB
-const kFall = 23.7;       // dB per second
-const kHoldMs = 1500;
 
 const $ = selector => document.querySelector(selector);
 const kRowsArea = $('#rows'), kPanel = $('#panel'), kTalk = $('#talk');
 const kLevel = $('#level'), kSnapshot = $('#snapshot');
+
+// What this browser shows, by the names in the window's Look.
+const kMeterLook = { meterShows: 'both', meterRange: 60, meterFall: 'fast', meterHold: 1.5, overHold: 'click', overSamples: 1,
+                     peakReadout: true, meterSegments: false, meterRmsPlus3: false };
+const look = { theme: 'window', sizing: 'traditional', zoom: 100, faderDoubleClick: true, perStripOutputs: false, viewButtons: false,
+               inputsPostFader: false, playbacksPostFader: false, ...kMeterLook,
+               ...(localStorage.segments && { meterSegments: true }), // of 1.1.0
+               ...JSON.parse(localStorage.look ?? '{}') };
+function setLook(changes) {
+  Object.assign(look, changes);
+  localStorage.look = JSON.stringify(look);
+  localStorage.removeItem('segments');
+  if ('theme' in changes)
+    useTheme();
+  if (state)
+    build();
+}
+const pageZoom = () => look.sizing === 'zoom' ? look.zoom / 100 : 1;
 
 let state = null;         // as the service told it, kept up to date
 let mix = Number(localStorage.mix ?? 0); // the output pair
@@ -67,6 +82,61 @@ function mixName(pair) {
   return !role || name.toLowerCase() === role.toLowerCase() ? name : `${role} (${name})`;
 }
 
+// --- Which output each strip shows, and what is hidden: of no concern to the service
+
+const keyOf = (row, ch) => `${row}.${channels(row)[ch].id}`;
+let stripOutputs = JSON.parse(localStorage.stripOutputs ?? '{}'); // the output's id, by strip
+let stripPairs = {};      // the pair, by strip, for those that nobody has chosen
+let hidden = new Set(JSON.parse(localStorage.hidden ?? '[]')); // the first of each pair
+let revealed = new Set(); // rows that show them for the moment
+
+const plays = (row, ch, pair) => value(`/${row}/${ch + 1}/send/${pair + 1}/level`) > 0;
+// As in MixerClient::placeStrips: its own output, or else one that it plays to
+function shownPair(row, ch) {
+  if (!look.perStripOutputs || row === 'output')
+    return mix;
+  if (isLinked(row, ch))
+    ch &= ~1;
+  const key = keyOf(row, ch), chosen = channels('output').findIndex(({ id }) => id === stripOutputs[key]);
+  if (chosen >= 0)
+    return chosen >> 1;
+  if (stripPairs[key] < pairs())
+    return stripPairs[key];
+  const main = state.roles.main - 1, silent = main >= 0 ? state.roles.speakerB - 1 : -1;
+  let own = Math.min(ch >> 1, pairs() - 1);
+  if (own === silent)
+    own = main;
+  let found = own;
+  if (!plays(row, ch, own)) {
+    const played = [...Array(pairs()).keys()].find(pair => pair !== silent && plays(row, ch, pair));
+    found = played ?? (silent >= 0 && plays(row, ch, silent) ? main : own);
+  }
+  return stripPairs[key] = found;
+}
+function showPair(row, ch, pair) {
+  if (!look.perStripOutputs)
+    return choose(pair);
+  for (const one of isLinked(row, ch) ? [ch & ~1, ch | 1] : [ch])
+    stripOutputs[keyOf(row, one)] = channels('output')[2 * pair].id;
+  localStorage.stripOutputs = JSON.stringify(stripOutputs);
+  build();
+}
+const pairCount = row => channels(row).length + 1 >> 1;
+function hiddenPairs(row) {
+  const all = [...Array(pairCount(row)).keys()].filter(pair => hidden.has(keyOf(row, 2 * pair)) && !(row === 'output' && pair === mix));
+  return all.length === pairCount(row) ? all.slice(1) : all;
+}
+const isHidden = (row, pair) => hiddenPairs(row).includes(pair);
+const canHide = (row, pair) => pairCount(row) - hiddenPairs(row).length > 1 && !isHidden(row, pair);
+function hide(row, pair, on) {
+  if (on && row === 'output' && pair === mix)
+    mix = localStorage.mix = [...Array(pairs()).keys()].filter(other => other !== pair && !isHidden(row, other))
+      .sort((a, b) => Math.abs(a - pair) - Math.abs(b - pair))[0];
+  hidden[on ? 'add' : 'delete'](keyOf(row, 2 * pair));
+  localStorage.hidden = JSON.stringify([...hidden]);
+  build();
+}
+
 // --- What is heard, as in Mixer::audible
 
 const isSource = row => row !== 'output';
@@ -75,6 +145,7 @@ function groupMuted(row, ch) {
   return (state.groups?.mute ?? []).some((strips, i) => value(`/group/mute/${i + 1}`)
     && strips.some(([r, c]) => r === row && both.includes(c)));
 }
+const inGroup = (kind, i, row, ch) => (state.groups[kind][i] ?? []).some(([r, c]) => r === row && c === ch + 1);
 const isMuted = (row, ch) => Boolean(value(`/${row}/${ch + 1}/mute`));
 const isSoloed = (row, ch) => Boolean(value(`/${row}/${ch + 1}/solo`));
 const anySolo = () => ['input', 'playback'].some(row => channels(row).some((_, ch) => isSoloed(row, ch)));
@@ -123,6 +194,8 @@ function set(path, value, e) {
   waiting.set(path, { t: 'set', p: path, v: value, ...(e && { e }) });
   sent.set(path, Infinity);
   show(path);
+  if (path.endsWith('/link'))
+    build();
 }
 function setCell(row, ch, out, gain) {
   const key = `${row}/${ch}/${out}`;
@@ -131,6 +204,7 @@ function setCell(row, ch, out, gain) {
   waiting.set(key, { t: 'cell', row, ch: ch + 1, out: out + 1, v: gain, e: gesture });
 }
 const value = path => state.values[path] ?? 0;
+let asked = null;         // what a cell of the matrix was asked for
 function show(path) {
   shown[path]?.forEach(update => update());
   if (/mute|solo/.test(path))
@@ -147,8 +221,10 @@ function connect() {
     if (typeof data !== 'string')
       return readMeters(data);
     const message = JSON.parse(data);
-    if (message.t === 'colors')
-      return useColors(localStorage.colors = JSON.stringify(message.colors));
+    if (message.t === 'colors') {
+      localStorage.colors = JSON.stringify(message.colors);
+      return useTheme();
+    }
     if (hadState && !known)
       return location.reload(); // the service may be another version, with another page
     known = true;
@@ -163,17 +239,17 @@ function connect() {
     full = false;
   };
 }
-// Those of the window's theme, kept for the next time
-function useColors(json) {
-  const colors = JSON.parse(json), root = document.documentElement.style;
+// The window's theme, kept for the next time, or one of our own
+function useTheme() {
+  const colors = kThemes[look.theme]?.colors ?? JSON.parse(localStorage.colors ?? 'null') ?? kThemes.dark.colors;
+  const root = document.documentElement.style;
   for (const [name, color] of Object.entries(colors))
     root.setProperty(`--${name}`, color);
   const [r, g, b] = [1, 3, 5].map(at => parseInt(colors.ground.slice(at, at + 2), 16));
   root.colorScheme = r + 2 * g + b > 512 ? 'light' : 'dark';
   $('meta[name=theme-color]').content = colors.ground;
 }
-if (localStorage.colors)
-  useColors(localStorage.colors);
+useTheme();
 let hadState = false, full = false;
 
 function receive(message) {
@@ -203,7 +279,9 @@ function receive(message) {
       relinked ||= path.endsWith('/link');
       show(path);
     }
-    return relinked && build();
+    if (relinked)
+      build();
+    return checkLimit(message.c);
   }
   case 'name':
     state.names[`${message.row}/${message.ch}`] = message.v;
@@ -213,10 +291,21 @@ function receive(message) {
     return build();
   case 'groups':
     state.groups = message;
+    showGroups();
     return showDimmed();
+  case 'midi':
+  case 'osc':
+  case 'web':
+  case 'cardSettings':
+    state[message.t] = message;
+    return showPage(message.t);
+  case 'midiLearn':
+    return showLearning(message);
+  case 'midiWait':
+    return showWaiting(message);
   case 'status':
     state.warnings = message.warnings;
-    state.card.present = message.present;
+    state.card.present = message.present ?? state.card.present;
     return showWarnings();
   case 'snapshots':
     state.snapshots = message;
@@ -225,7 +314,7 @@ function receive(message) {
     state.history = message;
     return showHistory();
   case 'error':
-    console.warn(message.m);
+    notify(message.m);
   }
 }
 
@@ -235,8 +324,8 @@ function say(title, code = '', text = '') {
   $('#mixer').inert = Boolean(title);
   if (!title)
     return;
-  kLevel.close();
-  kSnapshot.close();
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+  notify(null);
   $('#message h1').textContent = title;
   $('#message strong').textContent = code;
   $('#message p').textContent = text;
@@ -264,8 +353,12 @@ function makeDraggable(item, options) {
   const step = by => {
     gesture++;
     options.begin?.();
-    options.put(Math.min(Math.max(options.get() + by, 0), 1));
+    if (options.stepDb && Math.abs(by) < 1)
+      options.stepDb(by);
+    else
+      options.put(Math.min(Math.max(options.get() + by, 0), 1));
   };
+  let wheelEnd = 0, wheelTurn = 0;
   item.tabIndex = 0;
   item.setAttribute('role', 'slider');
   item.setAttribute('aria-label', options.label);
@@ -281,24 +374,53 @@ function makeDraggable(item, options) {
   item.addEventListener('pointermove', event => {
     if (event.pointerId !== start?.id)
       return;
-    const along = options.across ? event.clientX - start.x : start.y - event.clientY;
+    if (start.moving && event.shiftKey !== start.fine) // from here on, finer or not
+      Object.assign(start, { x: event.clientX, y: event.clientY, from: options.get(), fine: event.shiftKey });
+    const along = (options.across ? event.clientX - start.x : start.y - event.clientY) * (start.fine ? 0.1 : 1);
     const beside = options.across ? event.clientY - start.y : event.clientX - start.x;
     if (!start.moving) {
       if (Math.abs(along) < kDragStart || Math.abs(along) < Math.abs(beside))
         return;
       gesture++;
       options.begin?.();
-      Object.assign(start, { moving: true, from: options.get() - start.way * along / length() });
+      Object.assign(start, { moving: true, fine: event.shiftKey, from: options.get() - start.way * along / length() });
     }
     options.put(Math.min(Math.max(start.from + start.way * along / length(), 0), 1));
   });
-  const length = () => options.across ? item.clientWidth - options.cap : item.clientHeight - options.cap;
+  const length = () => {
+    const { width, height } = item.getBoundingClientRect();
+    return (options.across ? width : height) - options.cap * pageZoom();
+  };
   for (const end of ['pointerup', 'pointercancel'])
     item.addEventListener(end, event => {
       if (event.pointerId === start?.id)
         start = null;
     });
+  item.addEventListener('dblclick', () => { if (look.faderDoubleClick) options.reset?.(); });
+  item.addEventListener('wheel', event => {
+    if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX))
+      return;
+    event.preventDefault();
+    const now = performance.now(); // turned in one go, it is undone at once
+    if (now - wheelEnd > 600) {
+      gesture++;
+      options.begin?.();
+      wheelTurn = 0;
+    }
+    wheelEnd = now;
+    wheelTurn -= event.deltaMode ? 100 * Math.sign(event.deltaY) : event.deltaY;
+    const notches = Math.trunc(wheelTurn / 100);
+    wheelTurn -= 100 * notches;
+    if (notches && options.stepDb)
+      options.stepDb(notches * (event.shiftKey ? 0.001 : 0.005));
+    else if (notches)
+      options.put(Math.min(Math.max(options.get() + notches * (event.shiftKey ? 0.002 : 0.01), 0), 1));
+  }, { passive: false });
   item.addEventListener('keydown', event => {
+    if (event.key === 'Home' && options.reset) {
+      event.preventDefault();
+      return options.reset();
+    }
     const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[event.key];
     if (!by)
       return;
@@ -312,6 +434,11 @@ function makeDraggable(item, options) {
   };
 }
 function makeFader(item, max, options) {
+  // The keys and the wheel step in dB, of which one is a hundredth here
+  options.stepDb ??= by => {
+    const level = toLevel(options.get(), max), db = Math.max(toDb(level), -60) + 100 * by;
+    options.put(db < -60.001 || !level && by < 0 ? 0 : toPos(Math.min(10 ** (db / 20), max), max));
+  };
   const ticks = element('div', 'ticks', item);
   for (const db of [0, -6, -12, -20, -30])
     element('i', '', ticks).style.setProperty('--at', toPos(10 ** (db / 20), max));
@@ -329,10 +456,14 @@ const hold = path => {
 function makeStrip(parent, row, ch, stereo) {
   const isOutput = row === 'output', base = `/${row}/${ch + 1}`, pair = ch >> 1;
   const name = stereo ? pairName(pair, row) : nameOf(row, ch), all = stereo ? [ch, ch + 1] : [ch];
-  const level = isOutput ? `${base}/level` : `${base}/send/${mix + 1}/level`;
+  const to = shownPair(row, ch), send = `${base}/send/${to + 1}`, tint = hue(isOutput ? pair : to);
+  const level = isOutput ? `${base}/level` : `${send}/level`;
   const max = isOutput ? 1 : kMaxSend;
   const strip = element('section', 'strip', parent);
   strip.setAttribute('aria-label', name);
+  strip.style.setProperty('--hue', tint);
+  offersMenu(strip, (x, y) => openStripMenu(x, y, { row, ch, stereo, name, level, pan: `${send}/pan` }));
+  dressStrip(strip, row, all);
   const title = element(isOutput ? 'button' : 'h2', 'name', strip, name);
   if (isOutput) {
     title.setAttribute('aria-pressed', pair === mix);
@@ -342,19 +473,23 @@ function makeStrip(parent, row, ch, stereo) {
         choose(pair);
     };
   } else {
-    makePan(strip, base, name, stereo);
+    makePan(strip, send, name, stereo);
   }
+  title.addEventListener('dblclick', () => rename(row, ch));
   const heard = [element('div', 'peaks', strip), element('div', 'travel', strip)];
   const options = {
     label: `Level of ${name}`, text: () => `${dbText(value(level))} dB`,
     get: () => toPos(value(level), max), begin: () => hold(level), put: pos => set(level, toLevel(pos, max), gesture),
+    reset: () => { gesture++; set(level, 1, gesture); },
   };
   whenShown(level, makeFader(element('div', 'fader', heard[1]), max, options));
-  addMeters(heard[1], heard[0], row, all);
+  addMeters(heard[1], heard[0], row, all, level);
+  if (!isOutput)
+    makeRoutes(heard[1], row, ch, to, level);
 
   const readout = element('button', 'level', strip);
   readout.onclick = () => openLevel(name, max, {
-    ...options, path: level, hue: hue(isOutput ? pair : mix), level: () => value(level), set: to => set(level, to, gesture),
+    ...options, path: level, hue: tint, level: () => value(level), set: to => set(level, to, gesture),
   });
   whenShown(level, () => { readout.textContent = dbText(value(level)); });
   if (isOutput) {
@@ -375,6 +510,34 @@ function makeStrip(parent, row, ch, stereo) {
       dimmed.push(() => button.classList.toggle('byGroup', groupMuted(row, ch)));
   }
   dimWhenSilent(heard, row, all);
+  if (!look.perStripOutputs)
+    return;
+  const output = element('button', 'to', strip, pairName(to));
+  output.setAttribute('aria-label', `Output of ${name}: ${mixName(to)}`);
+  output.onclick = event => openOutputMenu(event.clientX, event.clientY, row, ch);
+}
+// The groups of the strip that is pointed at in the panel
+let markGroups = [];
+function dressStrip(strip, row, all) {
+  markGroups.push(() => strip.classList.toggle('member', Boolean(pointed)
+    && all.some(ch => inGroup(pointed.kind, pointed.i, row, ch))));
+}
+// A strip that is off here, but plays elsewhere, says where.
+function makeRoutes(parent, row, ch, to, level) {
+  const mark = element('button', 'routes', parent);
+  let first = 0;
+  const update = () => {
+    const routes = value(level) ? [] : [...Array(pairs()).keys()].filter(pair => pair !== to && plays(row, ch, pair));
+    mark.hidden = !routes.length;
+    if (!routes.length)
+      return;
+    first = routes[0];
+    mark.textContent = routes.length > 1 ? `→ ${routes.length}` : `→ ${pairName(first)}`;
+    mark.title = `Routed to ${routes.map(pair => pairName(pair)).join(', ')}. Click to show the mix to ${pairName(first)}.`;
+  };
+  mark.onclick = () => showPair(row, ch, first);
+  for (let pair = 0; pair < pairs(); ++pair)
+    whenShown(`/${row}/${ch + 1}/send/${pair + 1}/level`, update);
 }
 function dimWhenSilent(items, row, all) {
   if (isSource(row))
@@ -384,8 +547,8 @@ function dimWhenSilent(items, row, all) {
     });
 }
 // Of a linked pair, the width: its two marks move in mirror image.
-function makePan(strip, base, name, stereo) {
-  const pan = `${base}/send/${mix + 1}/pan`, item = element('div', 'pan', strip);
+function makePan(strip, send, name, stereo) {
+  const pan = `${send}/pan`, item = element('div', 'pan', strip);
   const other = stereo ? pan.replace(/\d+/, n => Number(n) + 1) : pan;
   if (stereo) {
     element('b', '', item);
@@ -402,6 +565,7 @@ function makePan(strip, base, name, stereo) {
     text: () => stereo ? `${panText(value(pan))} and ${panText(value(other))}` : panText(value(pan)),
     get: () => value(pan), begin: () => hold(pan),
     put: pos => set(pan, Math.abs(pos - 0.5) < 0.02 ? 0.5 : pos, gesture),
+    reset: stereo ? undefined : () => { gesture++; set(pan, 0.5, gesture); },
     turned: event => {
       const at = (event.clientX - item.getBoundingClientRect().left) / item.clientWidth;
       return stereo && Math.abs(at - value(other)) < Math.abs(at - value(pan));
@@ -413,9 +577,12 @@ function makeMeterStrip(parent, row, ch, stereo) {
   const all = stereo ? [ch, ch + 1] : [ch], strip = element('section', 'strip', parent);
   const name = stereo ? pairName(ch >> 1, row) : nameOf(row, ch);
   strip.setAttribute('aria-label', name);
+  const send = `/${row}/${ch + 1}/send/${shownPair(row, ch) + 1}`, level = isSource(row) ? `${send}/level` : `/${row}/${ch + 1}/level`;
+  offersMenu(strip, (x, y) => openStripMenu(x, y, { row, ch, stereo, name, level, pan: `${send}/pan` }));
+  dressStrip(strip, row, all);
   element('h2', 'name', strip, name);
   const heard = [element('div', 'peaks', strip), element('div', 'travel', strip)];
-  addMeters(heard[1], heard[0], row, all);
+  addMeters(heard[1], heard[0], row, all, level);
   const marks = element('div', 'marks', strip);
   if (!isSource(row))
     return;
@@ -439,10 +606,23 @@ function makeRow(row) {
   title.onclick = () => foldRow(row);
   if (isFolded)
     return;
-  const make = view === 'meters' ? makeMeterStrip : makeStrip, count = channels(row).length;
+  const make = view === 'meters' ? makeMeterStrip : makeStrip, count = channels(row).length, away = hiddenPairs(row);
+  if (away.length) {
+    const more = element('button', 'away', item), all = away.reduce((sum, pair) => sum + Math.min(2, count - 2 * pair), 0);
+    element('span', '', more, revealed.has(row) ? 'Hide again' : `${all} hidden`);
+    more.setAttribute('aria-pressed', revealed.has(row));
+    more.onclick = () => {
+      revealed[revealed.has(row) ? 'delete' : 'add'](row);
+      build();
+    };
+  }
   for (let ch = 0; ch < count; ch += 2) {
+    const isAway = away.includes(ch >> 1);
+    if (isAway && !revealed.has(row))
+      continue;
     const pair = element('div', 'pair', item), stereo = isLinked(row, ch);
     pair.style.setProperty('--hue', hue(row === 'output' ? ch >> 1 : mix));
+    pair.classList.toggle('isAway', isAway);
     pair.classList.toggle('selected', view === 'mixer' && row === 'output' && ch >> 1 === mix);
     make(pair, row, ch, stereo);
     if (!stereo && ch + 1 < count)
@@ -465,9 +645,59 @@ function showPanel() {
   kPanel.classList.toggle('folded', folded.panel);
   $('#panelTitle').setAttribute('aria-expanded', !folded.panel);
 }
-function showSegments() {
-  $('#segments').setAttribute('aria-pressed', segmented);
-  kRowsArea.classList.toggle('segments', segmented);
+function showLook() {
+  $('#segments').setAttribute('aria-pressed', look.meterSegments);
+  $('#inputsPostFader').setAttribute('aria-pressed', look.inputsPostFader);
+  $('#playbacksPostFader').setAttribute('aria-pressed', look.playbacksPostFader);
+  kRowsArea.classList.toggle('segments', look.meterSegments);
+  kRowsArea.classList.toggle('noPeaks', !look.peakReadout);
+  kRowsArea.classList.toggle('scaled', look.sizing === 'scaled');
+  $('#mixer').style.zoom = $('#menu').style.zoom = pageZoom();
+  $('#views').hidden = !look.viewButtons || view === 'matrix';
+  for (const button of document.querySelectorAll('[data-row]'))
+    button.setAttribute('aria-pressed', !folded[view]?.includes(button.dataset.row));
+  $('#submix').setAttribute('aria-pressed', !look.perStripOutputs);
+}
+// The groups: a button of the faders or solos says whether they move together, one of the
+// mutes mutes its group. The one that is pointed at shows its strips.
+let pointed = null;
+function makeGroups() {
+  const kinds = [['fader', 'Faders'], ['mute', 'Mutes'], ['solo', 'Solos']];
+  $('#groups div').replaceChildren(...kinds.map(([kind, title]) => {
+    const line = element('p', '', null, title);
+    for (let i = 0; i < 4; ++i) {
+      const button = element('button', kind, line, i + 1), path = `/group/${kind}/${i + 1}`;
+      button.setAttribute('aria-label', `${title} ${i + 1}`);
+      button.dataset.group = `${kind} ${i}`;
+      button.onclick = () => set(path, value(path) ? 0 : 1);
+      whenShown(path, () => button.setAttribute('aria-pressed', Boolean(value(path))));
+      offersLearn(button, path);
+      const point = to => {
+        pointed = to;
+        markGroups.forEach(update => update());
+      };
+      button.onpointerenter = button.onfocus = () => point({ kind, i });
+      button.onpointerleave = button.onblur = () => point(null);
+    }
+    return line;
+  }));
+}
+function showGroups() {
+  for (const button of document.querySelectorAll('[data-group]')) {
+    const [kind, i] = button.dataset.group.split(' '), filled = state.groups[kind][i].length > 0;
+    button.classList.toggle('empty', !filled);
+    button.title = filled ? '' : 'Empty. Open the menu of a strip to assign it to this group.';
+  }
+  markGroups.forEach(update => update());
+}
+function makePanelLevel(button, path, label) {
+  offersLearn(button, path);
+  const change = to => set(path, to, gesture);
+  button.onclick = () => openLevel(label, 1, {
+    label, path, hue: hue(mix), level: () => value(path), set: change, text: () => `${dbText(value(path))} dB`,
+    get: () => toPos(value(path), 1), put: pos => change(toLevel(pos, 1)),
+  });
+  whenShown(path, () => { button.textContent = `${dbText(value(path))} dB`; });
 }
 // What is on, for when the panel is folded
 function showLights() {
@@ -478,11 +708,20 @@ function makeSwitch(button, path, label) {
   button.setAttribute('aria-label', label);
   button.onclick = () => set(path, value(path) ? 0 : 1);
   whenShown(path, () => button.setAttribute('aria-pressed', Boolean(value(path))));
+  offersLearn(button, path);
 }
 
 // One level with larger controls. control has path, hue, level and set, besides a fader's
 // options.
 let levelPath = '', showLevel = null;
+const typed = kLevel.querySelector('input');
+// "-6", "−6,5 dB" or "off", or null
+function parseLevel(text, max) {
+  const plain = text.trim().toLowerCase().replace('−', '-').replace(',', '.').replace(/\s*db$/, '');
+  if (/^(off|-inf|-∞)$/.test(plain))
+    return 0;
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(plain) ? Math.min(10 ** (plain / 20), max) : null;
+}
 function openLevel(title, max, control) {
   const fader = element('div', 'fader across');
   kLevel.style.setProperty('--hue', control.hue);
@@ -491,7 +730,19 @@ function openLevel(title, max, control) {
   const update = makeFader(fader, max, { ...control, across: true });
   showLevel = () => {
     update();
-    kLevel.querySelector('output').textContent = `${dbText(control.level())} dB`;
+    if (document.activeElement !== typed)
+      typed.value = dbText(control.level());
+  };
+  typed.setAttribute('aria-label', `${title} in dB`);
+  typed.onchange = () => {
+    const level = parseLevel(typed.value, max);
+    typed.blur();
+    if (level !== null) {
+      gesture++;
+      control.begin?.();
+      control.set(level);
+    }
+    showLevel();
   };
   levelPath = control.path;
   for (const button of kLevel.querySelectorAll('[data-step]'))
@@ -512,45 +763,150 @@ function cellGain(row, ch, out) {
   const send = `/${row}/${ch + 1}/send/${(out >> 1) + 1}`, pan = value(`${send}/pan`);
   return value(`${send}/level`) * (out % 2 ? pan : 1 - pan);
 }
+// L and R of a send add up to +6 dB at most, so a cell can get less than it was asked for.
+function checkLimit(changes) {
+  if (!asked || !changes.some(([path]) => path.startsWith(asked.send)))
+    return;
+  const { row, ch, out, gain } = asked, now = cellGain(row, ch, out);
+  clearTimeout(asked.timer);
+  asked.timer = setTimeout(() => {
+    if (asked && now < gain - 1e-4)
+      notify(now ? `Limited to ${dbText(now)} dB: L/R sum maximum +6 dB` : 'No headroom: L/R sum maximum +6 dB', [], 2500);
+    asked = null;
+  }, 200);
+}
+// With the mouse, a click switches a cell between 0 dB and off, and dragging moves its level.
+// A finger opens the larger controls instead.
+function makeCell(cell, row, ch, out) {
+  const title = `${nameOf(row, ch)} → ${nameOf('output', out)}`, tint = hue(out >> 1);
+  const send = `/${row}/${ch + 1}/send/${(out >> 1) + 1}`;
+  let gain = null; // what is asked for, until it is answered
+  const level = () => gain ?? cellGain(row, ch, out);
+  const update = () => {
+    const now = level();
+    cell.textContent = now ? dbText(now) : '';
+    cell.style.setProperty('--at', toPos(now, kMaxSend));
+    cell.setAttribute('aria-label', `${title}: ${now ? `${dbText(now)} dB` : 'off'}`);
+  };
+  const put = to => {
+    gain = Math.min(to, kMaxSend);
+    setCell(row, ch, out, gain);
+    clearTimeout(asked?.timer);
+    asked = { send, row, ch, out, gain };
+    update();
+    if (kLevel.open)
+      showLevel();
+  };
+  const begin = () => { gesture++; };
+  const step = db => {
+    const now = level(), to = Math.max(toDb(now), -60) + db;
+    if (now || db > 0)
+      put(to < -60.001 ? 0 : 10 ** (to / 20));
+  };
+  const answered = () => {
+    if (!start)
+      gain = null;
+    update();
+  };
+  const open = () => openLevel(title, kMaxSend, {
+    path: send, label: title, hue: tint, level, set: put, begin,
+    text: () => `${dbText(level())} dB`, get: () => toPos(level(), kMaxSend), put: pos => put(toLevel(pos, kMaxSend)),
+  });
+  let start = null, moved = false, wheelEnd = 0;
+  cell.style.setProperty('--hue', tint);
+  whenShown(`${send}/level`, answered);
+  whenShown(`${send}/pan`, answered);
+  cell.onpointerdown = event => {
+    moved = false;
+    if (event.pointerType !== 'mouse' || event.button !== 0)
+      return;
+    start = { y: event.clientY, from: toPos(level(), kMaxSend) };
+    cell.setPointerCapture(event.pointerId);
+  };
+  cell.onpointermove = event => {
+    if (!start || !moved && Math.abs(event.clientY - start.y) < kDragStart)
+      return;
+    if (!moved)
+      begin();
+    moved = true;
+    put(toLevel(start.from + (start.y - event.clientY) / (event.shiftKey ? 2000 : 200), kMaxSend));
+  };
+  cell.onpointerup = cell.onpointercancel = () => { start = null; };
+  cell.onclick = event => {
+    if (moved)
+      return;
+    if (event.pointerType === 'touch' || event.pointerType === 'pen')
+      return open();
+    begin();
+    put(level() ? 0 : 1);
+  };
+  // Only one that is on: the others are in the way of scrolling.
+  cell.addEventListener('wheel', event => {
+    if (event.ctrlKey || !level() || Math.abs(event.deltaY) <= Math.abs(event.deltaX))
+      return;
+    event.preventDefault();
+    if (performance.now() - wheelEnd > 600)
+      begin();
+    wheelEnd = performance.now();
+    step(-Math.sign(event.deltaY) * (event.shiftKey ? 0.1 : 0.5));
+  }, { passive: false });
+  cell.onkeydown = event => {
+    if (event.ctrlKey || event.altKey || event.metaKey)
+      return;
+    const way = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[event.key];
+    if (way) {
+      const line = cell.parentElement.parentElement, lines = [...line.parentElement.children].filter(one => one.querySelector('button'));
+      const column = [...line.children].indexOf(cell.parentElement) + way[1];
+      lines[lines.indexOf(line) + way[0]]?.children[column]?.querySelector('button')?.focus();
+    } else if (/^[0-9+−-]$/.test(event.key) || event.key === 'F2') {
+      open();
+      if (event.key !== 'F2')
+        typed.value = event.key;
+      typed.focus();
+      if (event.key === 'F2')
+        typed.select();
+    } else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      begin();
+      step(event.key === 'PageUp' ? 3 : -3);
+    } else if (event.key === 'Delete') {
+      begin();
+      put(0);
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation(); // 1 to 3 are for the rows otherwise
+  };
+  offersMenu(cell, (x, y) => openMenu(x, y, title, [{ text: 'Set level…', act: open },
+    ...learnEntries([{ path: `${send}/level`, text: 'Learn MIDI for the fader',
+                       also: isLinked(row, ch) && `/${row}/${(ch ^ 1) + 1}/send/${(out >> 1) + 1}/level` }])]));
+}
 function buildMatrix() {
   const table = $('#matrix table');
-  table.replaceChildren();
-  const head = element('tr', '', element('thead', '', table)), outputs = channels('output');
+  const head = element('tr', '', element('thead', '', table)), gone = hiddenPairs('output');
+  const outputs = channels('output').map((_, out) => out).filter(out => !gone.includes(out >> 1));
   element('td', '', head);
-  outputs.forEach((_, out) => {
-    element('th', '', head, nameOf('output', out)).style.setProperty('--hue', hue(out >> 1));
+  const heads = outputs.map(out => {
+    const title = element('th', '', head, nameOf('output', out));
+    title.style.setProperty('--hue', hue(out >> 1));
+    return title;
   });
   const body = element('tbody', '', table);
-  for (const [row, title] of [['input', 'Inputs'], ['playback', 'Playback']]) {
-    element('th', '', element('tr', 'part', body), title);
+  for (const row of ['input', 'playback']) {
+    const away = hiddenPairs(row), count = channels(row).length;
+    const missing = away.reduce((sum, pair) => sum + Math.min(2, count - 2 * pair), 0);
+    element('th', '', element('tr', 'part', body), kTitles[row] + (missing ? `, ${missing} hidden` : ''));
     channels(row).forEach((_, ch) => {
-      const line = element('tr', '', body);
-      element('th', '', line, nameOf(row, ch));
-      outputs.forEach((_, out) => {
+      if (away.includes(ch >> 1))
+        return;
+      const line = element('tr', '', body), name = element('th', '', line, nameOf(row, ch));
+      dimWhenSilent([line], row, [ch]);
+      name.ondblclick = () => rename(row, ch);
+      outputs.forEach((out, i) => {
         const cell = element('button', '', element('td', '', line));
-        const title = `${nameOf(row, ch)} → ${nameOf('output', out)}`;
-        const send = `/${row}/${ch + 1}/send/${(out >> 1) + 1}`;
-        cell.style.setProperty('--hue', hue(out >> 1));
-        const update = () => {
-          const gain = cellGain(row, ch, out);
-          cell.textContent = gain ? dbText(gain) : '';
-          cell.style.setProperty('--at', toPos(gain, kMaxSend));
-          cell.setAttribute('aria-label', `${title}: ${gain ? `${dbText(gain)} dB` : 'off'}`);
-        };
-        whenShown(`${send}/level`, update);
-        whenShown(`${send}/pan`, update);
-        cell.onclick = () => {
-          let gain = cellGain(row, ch, out); // what is asked for, until it is answered
-          const put = to => {
-            gain = to;
-            setCell(row, ch, out, to);
-            showLevel();
-          };
-          openLevel(title, kMaxSend, {
-            path: send, label: title, hue: hue(out >> 1), level: () => gain, set: put,
-            text: () => `${dbText(gain)} dB`, get: () => toPos(gain, kMaxSend), put: pos => put(toLevel(pos, kMaxSend)),
-          });
-        };
+        makeCell(cell, row, ch, out);
+        cell.onpointerenter = cell.onfocus = () => heads[i].classList.add('here');
+        cell.onpointerleave = cell.onblur = () => heads[i].classList.remove('here');
       });
     });
   }
@@ -567,29 +923,41 @@ function readMeters(data) {
   for (const meter of meters) {
     if (meter.index >= n)
       continue;
-    const peak = levels.getFloat32(4 * meter.index, true);
+    const gain = meter.gain(), over = levels.getUint8(8 * n + meter.index);
+    const peak = gain * levels.getFloat32(4 * meter.index, true);
     meter.peak = Math.max(meter.peak, peak);
     meter.top = Math.max(meter.top, peak);
-    meter.rms = levels.getFloat32(4 * (n + meter.index), true);
-    meter.over ||= Boolean(levels.getUint8(8 * n + meter.index));
+    meter.rms = gain * levels.getFloat32(4 * (n + meter.index), true);
+    if (over && over >= look.overSamples) {
+      meter.over = true;
+      meter.overAt = performance.now();
+    }
   }
 }
-const fraction = level => level > 0 ? Math.min(Math.max(1 + toDb(level) / kMeterRange, 0), 1) : 0;
+const fraction = (level, more = 0) => level > 0 ? Math.min(Math.max(1 + (toDb(level) + more) / look.meterRange, 0), 1) : 0;
+const kFalls = { slow: 8.3, medium: 15, fast: 23.7 }; // dB per second
 
 let tops = [];            // highest peak and over of each channel since the last reset, by index
-function addMeters(travel, peaks, row, all) {
+function clearHeld() {
+  tops = [];
+  for (const meter of meters)
+    Object.assign(meter, { top: 0, over: false, held: 0 });
+}
+function clearOvers() {
+  tops.forEach(top => { top.over = false; });
+  meters.forEach(meter => { meter.over = false; });
+}
+function addMeters(travel, peaks, row, all, level) {
+  const isPost = isSource(row) && look[`${row}sPostFader`];
   const both = element('div', 'meters', travel);
   both.title = peaks.title = 'Reset peaks and overs';
-  both.onclick = peaks.onclick = () => {
-    tops = [];
-    for (const meter of meters)
-      Object.assign(meter, { top: 0, over: false, held: 0 });
-  };
+  both.onclick = peaks.onclick = clearHeld;
   for (const ch of all) {
     const item = element('div', 'meter', both), number = element('span', '', peaks);
     const index = ch + (row === 'input' ? 0 : channels('input').length)
       + (row === 'output' ? channels('playback').length : 0);
-    const meter = { item, number, index, peak: 0, rms: 0, bar: 0, held: 0, heldAt: 0, top: 0, over: false,
+    const own = level.replace(/\d+/, ch + 1), gain = () => isPost ? (isAudible(row, ch) ? value(own) : 0) : 1;
+    const meter = { gain, item, number, index, peak: 0, rms: 0, bar: 0, held: 0, heldAt: 0, top: 0, over: false,
                     ...tops[index], hasRms: row !== 'output' || state.card.outputRms !== false,
                     cover: element('b', '', item), line: element('i', '', item) };
     meter.line.hidden = true;
@@ -599,9 +967,8 @@ function addMeters(travel, peaks, row, all) {
 const topText = ({ top, over }) => over ? 'Ovr' : top > 1e-5 ? dbText(Math.min(top, 1)) : '−∞';
 // Whole segments, or as it is. A line is within the last one that is lit.
 const kSegment = 4;       // pixels, with the gap; as in mixer.css
-let segmented = Boolean(localStorage.segments);
 function inSteps(meter, part, less = 0) {
-  if (!segmented || !part)
+  if (!look.meterSegments || !part)
     return part;
   meter.length ??= meter.item.clientHeight;
   const steps = Math.round(part * Math.floor((meter.length + 1) / kSegment));
@@ -610,14 +977,20 @@ function inSteps(meter, part, less = 0) {
 addEventListener('resize', () => meters.forEach(meter => { delete meter.length; }));
 let lastFrame = 0;
 function drawMeters(now) {
-  const fall = Math.min(now - lastFrame, 100) / 1000 * kFall / kMeterRange;
+  const { meterShows: shows, meterHold: hold, overHold } = look, more = look.meterRmsPlus3 ? 3 : 0;
+  const fall = Math.min(now - lastFrame, 100) / 1000 * kFalls[look.meterFall] / look.meterRange;
+  let someOver = false;
   lastFrame = now;
   for (const meter of meters) {
-    const peak = fraction(meter.peak), bar = Math.max(meter.hasRms ? fraction(meter.rms) : peak, meter.bar - fall);
+    const peak = fraction(meter.peak), isPeak = shows === 'peak' || !meter.hasRms;
+    const bar = Math.max(isPeak ? peak : fraction(meter.rms, more), meter.bar - fall);
+    if (overHold === '3' && meter.over && now - meter.overAt > 3000)
+      meter.over = false;
+    someOver ||= meter.over;
     if (peak >= meter.held) {
       meter.heldAt = now;
       meter.held = peak;
-    } else if (now - meter.heldAt > kHoldMs) {
+    } else if (hold >= 0 && now - meter.heldAt > 1000 * hold) {
       meter.held = Math.max(peak, meter.held - fall);
     }
     meter.peak = 0;
@@ -625,7 +998,7 @@ function drawMeters(now) {
     if (drawnBar !== meter.drawnBar)
       meter.cover.style.transform = `scaleY(${1 - drawnBar})`;
     if (drawnLine !== meter.drawnLine) {
-      meter.line.hidden = !meter.held;
+      meter.line.hidden = !meter.held || shows === 'rms' || shows === 'peak' && !hold;
       meter.line.style.transform = `translateY(${-100 * drawnLine}%)`;
     }
     Object.assign(meter, { drawnBar, drawnLine });
@@ -638,6 +1011,7 @@ function drawMeters(now) {
     }
     meter.bar = bar;
   }
+  $('#clearOvers').hidden = !someOver && !tops.some(top => top?.over);
   requestAnimationFrame(drawMeters);
 }
 
@@ -679,7 +1053,6 @@ kTalk.addEventListener('keyup', event => { if (event.key === ' ') release(); });
 kTalk.addEventListener('blur', () => { if (talking === 'key') release(); });
 addEventListener('blur', release);
 addEventListener('pagehide', release);
-addEventListener('contextmenu', event => event.preventDefault());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden)
     release();
@@ -692,8 +1065,10 @@ document.addEventListener('visibilitychange', () => {
 function build() {
   shown = {};
   dimmed = [];
-  for (const { index, top, over } of meters)
-    tops[index] = { top, over };
+  markGroups = [];
+  pointed = null;
+  for (const { index, top, over, overAt } of meters)
+    tops[index] = { top, over, overAt };
   meters = [];
   const { scrollLeft, scrollTop } = kRowsArea;
   kRowsArea.replaceChildren();
@@ -703,7 +1078,7 @@ function build() {
   kRowsArea.hidden = view === 'matrix';
   $('#matrix').hidden = view !== 'matrix';
   kRowsArea.classList.toggle('large', view === 'meters');
-  kRowsArea.style.setProperty('--pairs', Math.max(...Object.keys(kRows).map(row => channels(row).length + 1 >> 1), 1));
+  kRowsArea.style.setProperty('--pairs', Math.max(...Object.keys(kRows).map(row => pairCount(row) - (revealed.has(row) ? 0 : hiddenPairs(row).length)), 1));
   document.documentElement.style.setProperty('--hue', hue(mix));
   if (view === 'matrix')
     buildMatrix();
@@ -720,8 +1095,24 @@ function build() {
     makeSwitch(button, button.dataset.switch, button.textContent);
     whenShown(button.dataset.switch, showLights);
   }
-  $('#speakerB').hidden = !state.roles.speakerB;
-  kTalk.disabled = !state.roles.main || !state.roles.talkInput;
+  const { main, speakerB, talkInput } = state.roles;
+  $('#monitor').hidden = $('#dimLevel').hidden = !main;
+  $('#noMain').hidden = Boolean(main);
+  $('#speakerB').hidden = !speakerB;
+  kTalk.disabled = !main || !talkInput;
+  $('#talkLevel').hidden = kTalk.disabled;
+  makePanelLevel($('#dimLevel button'), '/master/dimLevel', 'Dim level');
+  makePanelLevel($('#talkLevel button'), '/talkback/level', 'Talk level');
+  offersLearn(kTalk, '/talkback/on');
+  offersLearn($('#undo'), '/undo');
+  offersLearn($('#redo'), '/redo');
+  makeGroups();
+  showGroups();
+  dimmed.push(() => {
+    const count = ['input', 'playback'].reduce((sum, row) => sum + channels(row).filter((_, ch) => isSoloed(row, ch)).length, 0);
+    $('#clearSolos').hidden = !count;
+    $('#clearSolos').textContent = count === 1 ? 'Clear solo' : `Clear ${count} solos`;
+  });
   whenShown('/talkback/on', () => {
     kTalk.setAttribute('aria-pressed', Boolean(value('/talkback/on')));
     if (!value('/talkback/on'))
@@ -729,7 +1120,8 @@ function build() {
   });
   showDimmed();
   showPanel();
-  showSegments();
+  showLook();
+  showPage();
   showHistory();
   showWarnings();
   showSnapshots();
@@ -765,6 +1157,10 @@ function showSnapshots() {
     const more = element('button', 'more', item, '⋯');
     more.setAttribute('aria-label', `Store, rename or clear ${name}`);
     more.onclick = () => openSnapshot(slot);
+    const path = `/snapshot/${slot}`;
+    offersMenu(item, (x, y) => openMenu(x, y, name, [
+      filled && { text: 'Recall', act: () => act(slot, 'recall') }, { text: 'Store, rename or clear…', act: () => openSnapshot(slot) },
+      ...learnEntries([{ path: `${path}/recall`, text: 'Learn MIDI to recall' }, { path: `${path}/store`, text: 'Learn MIDI to store' }])]));
     return item;
   }));
   if (kSnapshot.open)
@@ -776,15 +1172,16 @@ function openSnapshot(slot) {
   snapshotSlot = slot;
   kSnapshot.querySelector('h2').textContent = name;
   for (const button of kSnapshot.querySelectorAll('[data-do]')) {
-    button.disabled = !filled && button.dataset.do !== 'store';
-    button.onclick = () => {
+    button.disabled = !filled && button.dataset.do === 'rename'; // it may have a mix for another sample rate
+    button.onclick = async () => {
       const what = button.dataset.do;
       kSnapshot.close();
       if (what === 'rename') {
-        const typed = prompt('Name of the snapshot', name);
-        if (typed !== null)
-          act(slot, what, { name: typed.slice(0, 100) }); // the service shortens it further
-      } else if (!filled || confirm(what === 'store' ? `Replace “${name}” with the present mix?` : `Clear “${name}”?`)) {
+        const title = await ask('Name of the snapshot', name);
+        if (title !== null)
+          act(slot, what, { name: title });
+      } else if (!filled || await (what === 'store' ? ask(`Replace “${name}” with the present mix?`, undefined, '', 'Store')
+                                                    : ask(`Clear “${name}”?`, undefined, '', 'Clear'))) {
         act(slot, what);
       }
     };
@@ -792,37 +1189,3 @@ function openSnapshot(slot) {
   if (!kSnapshot.open)
     kSnapshot.showModal();
 }
-
-for (const button of document.querySelectorAll('[data-view]'))
-  button.onclick = () => choose(mix, button.dataset.view);
-$('#mix').onchange = event => choose(Number(event.target.value));
-$('#undo').onclick = () => send({ t: 'undo' });
-$('#redo').onclick = () => send({ t: 'redo' });
-$('#panelTitle').onclick = foldPanel;
-$('#segments').onclick = () => {
-  segmented = !segmented;
-  localStorage.segments = segmented ? 'yes' : '';
-  showSegments();
-};
-for (const dialog of [kLevel, kSnapshot]) {
-  dialog.querySelector('.close').onclick = () => dialog.close();
-  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
-}
-// The keys of the window
-addEventListener('keydown', event => {
-  if (!state || event.repeat || event.ctrlKey || event.altKey || event.metaKey || $('dialog[open]')
-      || event.target.matches('select'))
-    return;
-  const key = event.key.toLowerCase(), row = Object.keys(kRows)[Number(key) - 1];
-  const toggle = other => choose(mix, view === other ? 'mixer' : other);
-  if (row && view !== 'matrix')
-    foldRow(row);
-  else if (key === 'c')
-    foldPanel();
-  else if (key === 'x')
-    toggle('matrix');
-  else if (key === 'v')
-    toggle('meters');
-});
-connect();
-requestAnimationFrame(drawMeters);

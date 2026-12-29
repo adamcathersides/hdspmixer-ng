@@ -3,6 +3,7 @@
 
 #include "ipc/frame.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,7 +13,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <type_traits>
 #include <utility>
 
 namespace hdsp {
@@ -55,42 +55,23 @@ QString nameOf(const QString &agent, const QHostAddress &address)
     return find(programs) + find(systems) + QStringLiteral(", ") + QHostAddress(address.toIPv4Address()).toString();
 }
 
-bool isForBrowsers(Kind kind)
-{
-    constexpr Kind kinds[] = { Kind::SendLevel, Kind::SendPan, Kind::Mute, Kind::Solo, Kind::OutputLevel,
-                               Kind::MuteMaster, Kind::SoloMaster, Kind::Dim, Kind::Mono, Kind::SpeakerB, Kind::Talkback };
-    return std::find(std::begin(kinds), std::end(kinds), kind) != std::end(kinds);
-}
-
+// An allowed browser can do what the window can. But its connection is greeted here, and
+// the colours are those of the window's theme.
 bool isForBrowsers(const Request &request)
 {
-    return std::visit(
-        []<typename T>(const T &message) {
-            if constexpr (std::is_same_v<T, SetParam> || std::is_same_v<T, Hold>)
-                return isForBrowsers(message.id.kind);
-            else
-                return std::is_same_v<T, SetCell> || std::is_same_v<T, SubscribeMeters>
-                    || std::is_same_v<T, SnapshotAction> || std::is_same_v<T, Undo> || std::is_same_v<T, Redo>;
-        },
-        request);
+    return !std::holds_alternative<Hello>(request) && !std::holds_alternative<SetWebColors>(request);
 }
 
-// What browsers are told of an event, or nothing.
+// The help shows the version. Nothing else is parsed: levels come often.
 QByteArray forBrowsers(const QByteArray &payload)
 {
-    static const QStringList events{ "changed", "name", "status", "error", "roles", "groups", "snapshots", "history" };
-    static const QStringList ofState{ "t", "v", "g", "ack", "card", "layout", "names", "values",
-                                      "warnings", "roles", "groups", "snapshots", "history" };
-    const QJsonObject event = QJsonDocument::fromJson(payload).object();
-    const QString type = event[QLatin1String("t")].toString();
-    if (events.contains(type))
+    if (!payload.contains(R"("t":"state")"))
         return payload;
-    if (type != QLatin1String("state"))
-        return {};
-    QJsonObject state;
-    for (const QString &member : ofState)
-        state[member] = event[member];
-    return QJsonDocument(state).toJson(QJsonDocument::Compact);
+    QJsonObject event = QJsonDocument::fromJson(payload).object();
+    if (event[QLatin1String("t")] != QLatin1String("state"))
+        return payload;
+    event[QStringLiteral("version")] = QCoreApplication::applicationVersion();
+    return QJsonDocument(event).toJson(QJsonDocument::Compact);
 }
 
 } // namespace
@@ -311,8 +292,8 @@ void WebService::fromServer(Browser &browser)
         } else if (frame->type == quint8(FrameType::Meters)) {
             if (socket.bytesToWrite() <= kMaxQueuedForMeters)
                 socket.sendBinaryMessage(frame->payload);
-        } else if (const QByteArray event = forBrowsers(frame->payload); !event.isEmpty()) {
-            socket.sendTextMessage(QString::fromUtf8(event));
+        } else {
+            socket.sendTextMessage(QString::fromUtf8(forBrowsers(frame->payload)));
         }
     }
     browser.passing = false;

@@ -212,7 +212,7 @@ private slots:
         QVERIFY(!first.isEmpty() && !second.isEmpty() && first != second);
         QVERIFY(rig.get("/", {}, "Cookie: hdspmixer=" + kKey + "\r\n").contains("hdspmixer=" + kKey + ";"));
         QVERIFY(!rig.get("/", {}, "Cookie: hdspmixer=x\r\n").contains("hdspmixer=x"));
-        for (const char *file : { "/mixer.js", "/mixer.css", "/font.ttf", "/icon.svg" }) {
+        for (const char *file : { "/mixer.js", "/menus.js", "/pages.js", "/themes.js", "/mixer.css", "/font.ttf", "/icon.svg" }) {
             const QByteArray answer = rig.get(file);
             QVERIFY2(answer.startsWith("HTTP/1.1 200") && !answer.contains("Set-Cookie"), file);
         }
@@ -283,8 +283,8 @@ private slots:
 
             const QJsonObject state = browser.hear("state");
             QCOMPARE(state["layout"]["inputs"].toArray().size(), 26);
-            for (const char *secret : { "osc", "web", "midi", "cardSettings" })
-                QVERIFY2(!state.contains(QLatin1String(secret)), secret);
+            for (const char *member : { "osc", "web", "midi", "cardSettings", "version" })
+                QVERIFY2(state.contains(QLatin1String(member)), member);
             QVERIFY(window->seesWaiting(1));
             QVERIFY(window->web->browsers.size() == 1 && window->web->browsers[0].present);
             QCOMPARE(other.messages.size(), 1); // the code
@@ -358,6 +358,43 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(mutesAreOff(), kPatience);
     }
 
+    // An allowed browser is as good as a window, and what it does is told to others.
+    void settingsFromBrowsers()
+    {
+        Rig rig;
+        Window window(rig.path);
+        window.send(SetWeb{ settings(rig.port) });
+        QVERIFY(window.shows(WebEvent::Listening));
+        Browser browser(rig.port), other(rig.port, kOtherKey);
+        const QString code = browser.hear("wait")["code"].toString();
+        QVERIFY(window.seesWaiting(2));
+        const auto &waiting = window.web->waiting;
+        window.send(WebAllow{ (waiting[0].code == code ? waiting[0] : waiting[1]).id });
+        const QJsonObject state = browser.hear("state");
+        const QByteArray g = QByteArray::number(state["g"].toInt());
+        QVERIFY(window.seesWaiting(1));
+
+        browser.say("{'t':'name','row':'input','ch':1,'v':' Vox ','g':" + g + "}");
+        QCOMPARE(browser.hear("name")["v"].toString(), QStringLiteral("Vox")); // as it is stored
+        browser.say("{'t':'role','pair':2,'role':'main','g':" + g + "}");
+        QCOMPARE(browser.hear("roles")["main"].toInt(), 2);
+        browser.say("{'t':'group','kind':'fader','group':1,'row':'input','ch':1,'on':true,'g':" + g + "}");
+        QCOMPARE(browser.hear("groups")["fader"][0][0][1].toInt(), 1);
+        browser.say("{'t':'set','p':'/input/1/link','v':1,'g':" + g + "}");
+        QVERIFY(!browser.hear("changed").isEmpty());
+        browser.say("{'t':'getOsc'}");
+        QVERIFY(browser.hear("osc")["choices"].isArray());
+        browser.say("{'t':'midiCancel'}");
+        QVERIFY(!browser.hear("error").isEmpty()); // MIDI is off here, and the service says so
+
+        browser.say("{'t':'webAllow','id':" + QByteArray::number(window.web->waiting[0].id) + "}");
+        QVERIFY(!other.hear("state").isEmpty());
+        QVERIFY(window.seesWaiting(0));
+        browser.say("{'t':'setWeb','on':false}");
+        QVERIFY(window.shows(WebEvent::Off));
+        QVERIFY(browser.isCutOff() && other.isCutOff());
+    }
+
     // The page has those of the window's theme, also after a restart and without a window.
     void colors()
     {
@@ -399,11 +436,7 @@ private slots:
     {
         QTest::addColumn<QByteArray>("request");
         for (const char *request :
-             { "{'t':'hello','v':8}", "{'t':'getOsc'}", "{'t':'getWeb'}", "{'t':'webAllow','id':1}", "{'t':'webRemove','id':1}",
-               "{'t':'setWeb','on':false}", "{'t':'webColors','colors':{'ground':'#123456'}}", "{'t':'setOsc','on':false}", "{'t':'name','row':'input','ch':1,'v':'x'}",
-               "{'t':'role','pair':1,'role':'main'}", "{'t':'group','kind':'fader','group':1,'row':'input','ch':1,'on':true}",
-               "{'t':'midiCancel'}", "{'t':'set','p':'/input/1/link','v':1}", "{'t':'set','p':'/master/dimLevel','v':0}",
-               "{'t':'cardForget'}", "{'t':'nonsense'}", "nonsense", "" })
+             { "{'t':'hello','v':8}", "{'t':'webColors','colors':{'ground':'#123456'}}", "{'t':'nonsense'}", "nonsense", "" })
             QTest::newRow(request) << QByteArray(request);
         QTest::newRow("too long") << "{'t':'undo','x':'" + QByteArray(5000, 'x') + "'}";
     }

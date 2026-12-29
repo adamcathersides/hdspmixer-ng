@@ -30,7 +30,10 @@ struct Page {
 constexpr Page kPages[] = {
     { "/", "src/web/index.html", "text/html; charset=utf-8" },
     { "/mixer.css", "src/web/mixer.css", "text/css; charset=utf-8" },
+    { "/themes.js", "src/web/themes.js", "text/javascript; charset=utf-8" },
     { "/mixer.js", "src/web/mixer.js", "text/javascript; charset=utf-8" },
+    { "/menus.js", "src/web/menus.js", "text/javascript; charset=utf-8" },
+    { "/pages.js", "src/web/pages.js", "text/javascript; charset=utf-8" },
     { "/font.ttf", "src/app/fonts/BarlowSemiCondensed-Medium.ttf", "font/ttf" },
     { "/icon.svg", "data/hdspmixerng.svg", "image/svg+xml" },
 };

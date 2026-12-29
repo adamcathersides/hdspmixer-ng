@@ -8,13 +8,20 @@
 <title>hdspmixer-ng</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="mixer.css">
+<script src="themes.js" defer></script>
 <script src="mixer.js" defer></script>
+<script src="menus.js" defer></script>
+<script src="pages.js" defer></script>
 </head>
 <body>
 <noscript>The mixer needs JavaScript.</noscript>
 <div id="mixer" hidden>
   <header>
     <label id="mixOf"><i></i><span>Mix to</span> <select id="mix" aria-label="Mix"></select></label>
+    <div id="clear">
+      <button id="clearOvers" hidden>Clear overs</button>
+      <button id="clearSolos" hidden>Clear solo</button>
+    </div>
     <div id="masters">
       <button data-switch="/master/mute">Mutes</button>
       <button data-switch="/master/solo">Solos</button>
@@ -28,6 +35,12 @@
       <button role="tab" data-view="matrix">Matrix</button>
       <button role="tab" data-view="meters">Meters</button>
     </nav>
+    <div id="pages">
+      <button data-page="card">Card</button>
+      <button data-page="settings">Settings</button>
+      <button data-page="help" aria-label="Help">?</button>
+    </div>
+    <button id="more" aria-label="Card, settings and help">☰</button>
   </header>
   <p id="warnings" role="status" hidden></p>
   <main>
@@ -40,18 +53,53 @@
         <button data-switch="/master/mono">Mono</button>
         <button data-switch="/master/speakerB" id="speakerB">Speaker B</button>
       </div>
+      <p id="noMain" class="note dim">To enable dim, mono and talkback, open the menu of an output and select Main.</p>
       <button id="talk">Talk</button>
+      <p id="dimLevel" class="line">Dim level <button></button></p>
+      <p id="talkLevel" class="line">Talk level <button></button></p>
       <section id="snapshots">
         <h2>Snapshots</h2>
         <ol></ol>
       </section>
+      <section id="groups">
+        <h2>Groups</h2>
+        <div></div>
+      </section>
       <section id="display">
         <h2>Meters</h2>
         <button id="segments">Segments</button>
+        <p>Post-fader
+          <button id="inputsPostFader" aria-label="Post-fader meters: inputs">Inputs</button>
+          <button id="playbacksPostFader" aria-label="Post-fader meters: playback">Playback</button>
+        </p>
       </section>
+      <section id="views">
+        <h2>View</h2>
+        <button data-row="input">Inputs</button>
+        <button data-row="playback">Playbacks</button>
+        <button data-row="output">Outputs</button>
+        <button id="submix">Submix</button>
+      </section>
+    </aside>
+    <aside id="page" hidden>
+      <header><h1></h1><button class="close" aria-label="Close">✕</button></header>
+      <div></div>
     </aside>
   </main>
 </div>
+<div id="notice" role="status" hidden><span></span><p></p></div>
+<dialog id="menu"><h2></h2><div></div></dialog>
+<dialog id="ask">
+  <form method="dialog">
+    <h2></h2>
+    <p class="note"></p>
+    <input maxlength="100" autocomplete="off">
+    <p>
+      <button class="yes" value="yes">OK</button>
+      <button class="close" type="button">Cancel</button>
+    </p>
+  </form>
+</dialog>
 <dialog id="snapshot">
   <h2></h2>
   <p>
@@ -63,7 +111,7 @@
 </dialog>
 <dialog id="level">
   <h2></h2>
-  <output></output>
+  <label><input inputmode="text" autocomplete="off"> dB</label>
   <div class="fader across"></div>
   <p>
     <button data-step="-1">−1 dB</button>

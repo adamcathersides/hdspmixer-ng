@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(hdspmixer-ng VERSION 1.1.0 LANGUAGES CXX)
+project(hdspmixer-ng VERSION 1.2.0 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, Debug or RelWithDebInfo" FORCE)
@@ -112,7 +112,8 @@ add_library(service STATIC
 )
 # What browsers get. The names are those in web_server.cpp.
 qt_add_resources(service web PREFIX /web FILES
-    src/web/index.html src/web/mixer.css src/web/mixer.js
+    src/web/index.html src/web/mixer.css src/web/themes.js src/web/mixer.js
+    src/web/menus.js src/web/pages.js
     data/hdspmixerng.svg src/app/fonts/BarlowSemiCondensed-Medium.ttf
 )
 target_link_libraries(service PUBLIC core card midi osc ipc Qt6::Core Qt6::Network Qt6::WebSockets)

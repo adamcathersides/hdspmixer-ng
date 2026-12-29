@@ -111,6 +111,7 @@ Item {
             compare(message.title, "Starting the mixer service");
             tryVerify(() => message.reason.includes("was not found"));
             // With the keyboard, too
+            Rig.putProgram("exec sleep 1");
             action.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Return);
             verify(Launcher.starting);
