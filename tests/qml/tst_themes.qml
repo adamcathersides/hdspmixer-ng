@@ -231,6 +231,7 @@ Item {
             const strips = [mixer.stripOf(0, 4), mixer.stripOf(2, 3)];
             const fader = findChild(strips[0], "fader"), meter = findChild(strips[0], "meter");
             fader.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => Qt.colorEqual(mixer.accent, Theme.hue(1))); // has faded
             wait(300);
             const writes = Rig.cardWrites(), place = strips[0].mapToItem(null, 0, 0);
             const before = JSON.stringify([mixer.scrollX, mixer.scrollY, fader.position]), height = meter.height;

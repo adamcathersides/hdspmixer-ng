@@ -66,17 +66,19 @@ built with `dpkg-buildpackage` alone, because `debian/changelog` is made by
 `container-build.sh`.
 
 With `HDSPMIXER_CCACHE=1`, what the compiler makes is kept in `build/ccache-TARGET/`, and
-the next build of the same target compiles only what has changed.
+the next build of the same target compiles only what has changed. `HDSPMIXER_JOBS` is how many
+compilers run at a time, and `HDSPMIXER_TEST_JOBS` how many tests.
 
 ## On GitHub
 
-The workflow `packages.yml` builds and checks all targets for each pull request and each
-push to `main`, with a compiler cache for each target. A new push to a pull request ends
-the run before it. If only documentation has changed, nothing is built, and the four checks
-pass at once: `.github/scripts/changes.sh` has the list.
+The workflow `packages.yml` builds and checks all targets for each pull request, with a
+compiler cache for each target. A new push to a pull request ends the run before it.
 
-For a pull request, the programs for Fedora are linked without LTO (`HDSPMIXER_QUICK_LINK=1`),
-which saves some minutes. `main` has it, and so has a pull request that changes the version.
+Nothing is built twice from the same files. `.github/scripts/inputs.sh` makes a hash of all
+files but the documentation, and a run with the same hash and all four packages is used
+instead of a new build. The four checks then pass at once. So `main` builds only if it has
+changed since the pull request was built, and otherwise takes over its compiler cache, for the
+next pull requests. To build all the same, start the workflow by hand.
 
 ## Release
 
@@ -86,8 +88,8 @@ commit, and push a tag with the same number, such as `v0.2.0`. The workflow
 
 The packages are not built again if there are any of the same files:
 
-1. Those of the pull request that changed the version, if nothing else was merged in between. The
-   tag can be pushed right after the merge. Pull requests from forks do not count.
+1. Those of a pull request, if nothing else was merged in between. The tag can be pushed right
+   after the merge. Pull requests from forks do not count.
 2. Else those of `main` for that commit. The release waits for them if necessary.
 3. If there are none, or a build failed, it builds them.
 

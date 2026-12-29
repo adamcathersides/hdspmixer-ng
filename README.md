@@ -10,16 +10,17 @@ room, snapshots, groups, undo and themes.
 
 ## Control it from anywhere in the studio
 
-| From | How |
+| With | How |
 |---|---|
-| A **MIDI controller** | Faders, knobs and buttons, assigned by moving them. Motor faders and lights follow the mixer. [MIDI](https://adamcathersides.github.io/hdspmixer-ng/remote-control/midi/) |
-| A **phone or tablet** | Any app that sends OSC, such as TouchOSC. The app follows the mixer, and can show its meters (next release). [OSC](https://adamcathersides.github.io/hdspmixer-ng/remote-control/osc/) |
-| **Open Stage Control** | A mixer page that is ready to use, with faders, talkback, and meters (next release). [Open Stage Control](https://adamcathersides.github.io/hdspmixer-ng/remote-control/open-stage-control/) |
+| A **MIDI controller** | Assign MIDI CC to multiple parameters to control them in realtime. [MIDI](https://adamcathersides.github.io/hdspmixer-ng/remote-control/midi/) |
+| **OSC** (Open Sound Control) | Any app that sends/receives OSC, such as TouchOSC or Open Stage Control. There is an Open Stage Control example in this repo: [open-stage-control.json](data/open-stage-control.json). [OSC](https://adamcathersides.github.io/hdspmixer-ng/remote-control/osc/) |
+| **Web interface** (next release) | The mixer in any browser, with nothing to install: levels, pan, meters, matrix, snapshots, monitor controls and talkback. |
 | **Another Linux computer** | The complete mixer window on a laptop, encrypted through SSH. [Another computer](https://adamcathersides.github.io/hdspmixer-ng/another-computer/) |
 
-They can all be used at the same time. OSC is off until you enable it, and asks before it lets a device in.
+They can all be used at the same time. OSC and the web interface are off until you
+enable them, and ask before they let a device in.
 
-<img src="site/src/assets/pictures/open-stage-control.png" width="760" alt="The mixer page in Open Stage Control: inputs with faders and meters">
+<img src="site/src/assets/pictures/open-stage-control.png" width="760" alt="The example page in Open Stage Control: inputs with faders and meters">
 
 ## One program for the mix and the card
 
