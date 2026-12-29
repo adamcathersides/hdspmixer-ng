@@ -58,15 +58,20 @@ StripScene {
             verify(left.visible && right.visible && left.x + left.width < right.x);
         }
 
-        function test_noPeakBoxInOtherThemes_data() { return others.map(name => ({ tag: name })); }
-        function test_noPeakBoxInOtherThemes(data) {
-            const height = control(0, 0, "fader").height;
+        // In every theme, unless it is switched off
+        function test_peakReadout_data() { return ["classic", ...others].map(name => ({ tag: name })); }
+        function test_peakReadout(data) {
             Look.theme = data.tag;
+            tryVerify(() => control(0, 0, "peakBox") !== null);
+            verify(!control(0, 0, "meter").overLight);
+            const height = control(0, 0, "fader").height;
+            Look.peakReadout = false;
             tryVerify(() => control(0, 0, "peakBox") === null);
             verify(control(0, 0, "meter").overLight);
             verify(control(0, 0, "fader").height > height);
-            Look.theme = "classic";
+            Look.peakReadout = true;
             verify(control(0, 0, "peakBox") !== null);
+            Look.theme = "classic";
         }
 
         // There the over light is on the meter, and a fader is as long as in any theme.

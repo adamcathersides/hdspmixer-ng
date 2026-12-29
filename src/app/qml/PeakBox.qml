@@ -8,6 +8,7 @@ Rectangle {
     property alias index: level.index
     readonly property alias text: label.text
     readonly property alias over: level.over
+    property color offInk: Theme.levelOff
 
     implicitHeight: 15
     color: Theme.levelGround
@@ -25,7 +26,7 @@ Rectangle {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: Theme.controlFontSize
-        color: level.over || level.text !== "" ? Theme.levelInk : Theme.levelOff
+        color: level.over || level.text !== "" ? Theme.levelInk : root.offInk
         text: level.over ? qsTr("Ovr") : level.text !== "" ? level.text : "-\u221e"
     }
     Rectangle {

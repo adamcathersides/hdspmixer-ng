@@ -268,6 +268,11 @@ SidePage {
         Column {
             width: parent.width
             Switch {
+                setting: "peakReadout"
+                text: qsTr("Peak readout")
+                tip: qsTr("The highest peak in dB above each fader, where there is room")
+            }
+            Switch {
                 setting: "meterSegments"
                 text: qsTr("Segments")
                 tip: qsTr("Segmented meter display")

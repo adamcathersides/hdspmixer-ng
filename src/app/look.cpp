@@ -140,6 +140,13 @@ void Look::setMeterSegments(bool segments)
     set(m);
 }
 
+void Look::setPeakReadout(bool shown)
+{
+    Meters m = meters_;
+    m.peakReadout = shown;
+    set(m);
+}
+
 void Look::setOverSamples(int samples)
 {
     Meters m = meters_;
@@ -248,6 +255,7 @@ void Look::load()
     const bool byTheme = flag("segmentsByTheme");
     m.segments = flag("meterSegments") && (!byTheme || theme_ == u"classic");
     m.segmentsByTheme = m.segments && byTheme;
+    m.peakReadout = text("peakReadout") != u"false";
     m.overSamples = settings_->value("overSamples").toInt();
     m.overHold = text("overHold");
     meters_ = valid(m);
@@ -278,6 +286,7 @@ QVariantMap Look::values() const
         { "meterRmsPlus3", meters_.rmsPlus3 },
         { "meterSegments", meters_.segments },
         { "segmentsByTheme", meters_.segmentsByTheme },
+        { "peakReadout", meters_.peakReadout },
         { "overSamples", meters_.overSamples },
         { "overHold", meters_.overHold },
         { "faderDoubleClick", faderDoubleClick_ },

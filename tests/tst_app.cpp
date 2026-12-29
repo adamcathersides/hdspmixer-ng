@@ -554,6 +554,7 @@ private slots:
         QCOMPARE(look.meterHold(), 1.5);
         QCOMPARE(look.meterRmsPlus3(), false);
         QCOMPARE(look.meterSegments(), false);
+        QCOMPARE(look.peakReadout(), true);
         QCOMPARE(look.overSamples(), 1);
         QCOMPARE(look.overHold(), "click");
         QCOMPARE(look.theme(), "dark");
@@ -577,7 +578,7 @@ private slots:
             { "faderDoubleClick", false }, { "perStripOutputs", true }, { "viewButtons", true },
             { "inputsPostFader", true }, { "playbacksPostFader", true },
             { "sizing", "scaled" },      { "zoom", 170 },
-            { "trayIcon", true },
+            { "trayIcon", true },       { "peakReadout", false },
         };
         {
             WindowMemory memory(file);

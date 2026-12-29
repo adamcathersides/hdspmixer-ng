@@ -32,6 +32,7 @@ class Look : public QObject {
     Q_PROPERTY(double meterHold READ meterHold WRITE setMeterHold NOTIFY changed)
     Q_PROPERTY(bool meterRmsPlus3 READ meterRmsPlus3 WRITE setMeterRmsPlus3 NOTIFY changed)
     Q_PROPERTY(bool meterSegments READ meterSegments WRITE setMeterSegments NOTIFY changed)
+    Q_PROPERTY(bool peakReadout READ peakReadout WRITE setPeakReadout NOTIFY changed) // the highest peak in dB, above a fader
     Q_PROPERTY(int overSamples READ overSamples WRITE setOverSamples NOTIFY changed) // 1..15
     Q_PROPERTY(QString overHold READ overHold WRITE setOverHold NOTIFY changed) // "click", or "3" seconds
     Q_PROPERTY(bool faderDoubleClick READ faderDoubleClick WRITE setFaderDoubleClick NOTIFY changed) // sets 0 dB
@@ -63,6 +64,7 @@ public:
     double meterHold() const { return meters_.hold; }
     bool meterRmsPlus3() const { return meters_.rmsPlus3; }
     bool meterSegments() const { return meters_.segments; }
+    bool peakReadout() const { return meters_.peakReadout; }
     int overSamples() const { return meters_.overSamples; }
     QString overHold() const { return meters_.overHold; }
     bool faderDoubleClick() const { return faderDoubleClick_; }
@@ -83,6 +85,7 @@ public:
     void setMeterHold(double);
     void setMeterRmsPlus3(bool);
     void setMeterSegments(bool);
+    void setPeakReadout(bool);
     void setOverSamples(int);
     void setOverHold(const QString &);
     void setFaderDoubleClick(bool);
@@ -106,7 +109,7 @@ private:
         int range = 60;
         QString fall = QStringLiteral("fast");
         double hold = 1.5;
-        bool rmsPlus3 = false, segments = false;
+        bool rmsPlus3 = false, segments = false, peakReadout = true;
         int overSamples = 1;
         QString overHold = QStringLiteral("click");
         bool segmentsByTheme = false; // they are on because of the theme

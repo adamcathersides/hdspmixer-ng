@@ -86,7 +86,6 @@ ThemeValues {
     square: true
     meterWidth: 17
     meterGap: 4
-    peakBoxes: true
     bevel: BevelValues {
         light: "#6a6a80"
         shade: "#3f3f49"
