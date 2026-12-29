@@ -11,6 +11,7 @@
 #include "service/osc_service.h"
 #include "service/server.h"
 #include "service/store.h"
+#include "service/web_service.h"
 
 #include <QObject>
 #include <QString>
@@ -62,6 +63,7 @@ private:
     std::optional<MappingFile> mappings_;
     std::unique_ptr<MidiControl> midi_;
     OscService osc_;
+    WebService web_;
     Server server_;
 };
 

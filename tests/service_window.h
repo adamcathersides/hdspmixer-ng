@@ -16,6 +16,7 @@ struct ServiceWindow {
     QLocalSocket socket;
     FrameReader reader;
     std::optional<OscEvent> osc;
+    std::optional<WebEvent> web;
     std::optional<CardSettingsEvent> settings;
     std::optional<State> state;
     QStringList errors;
@@ -34,18 +35,25 @@ struct ServiceWindow {
             QVERIFY(event);
             if (const auto *message = std::get_if<OscEvent>(&*event))
                 osc = *message;
+            if (const auto *message = std::get_if<WebEvent>(&*event))
+                web = *message;
             if (const auto *message = std::get_if<CardSettingsEvent>(&*event))
                 settings = *message;
             if (const auto *message = std::get_if<State>(&*event)) {
                 state = *message;
                 osc = message->osc;
+                web = message->web;
                 settings = message->cardSettings;
             }
             if (const auto *message = std::get_if<Error>(&*event))
                 errors.append(message->text);
         }
     }
-    void send(const Request &request) { socket.write(encodeFrame(FrameType::Json, buildRequest(request))); }
+    void send(const Request &request)
+    {
+        const Numbers numbers{ .g = state ? state->g : 0 };
+        socket.write(encodeFrame(FrameType::Json, buildRequest(request, numbers)));
+    }
 };
 
 } // namespace hdsp

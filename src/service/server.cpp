@@ -6,6 +6,7 @@
 #include "service/card_settings.h"
 #include "service/midi_clients.h"
 #include "service/osc_service.h"
+#include "service/web_service.h"
 
 #include <QElapsedTimer>
 #include <QLocalSocket>
@@ -196,6 +197,12 @@ void Server::setOsc(OscService &osc)
     connect(osc_, &OscService::metersWanted, this, &Server::updateMeterTimer);
 }
 
+void Server::setWeb(WebService &web)
+{
+    web_ = &web;
+    connect(web_, &WebService::changed, this, [this] { broadcast(web_->event()); });
+}
+
 void Server::setCardSettings(CardSettings &settings)
 {
     cardSettings_ = &settings;
@@ -340,11 +347,33 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
         send(client, osc_->event());
         return;
     }
+    if (web_ && std::holds_alternative<GetWeb>(request)) {
+        send(client, web_->event());
+        return;
+    }
+    QString error;
+    // With the present settings: it may show what it asked for already.
+    const auto refuseIt = [&](const Event &present) {
+        send(client, Error{ error });
+        send(client, present);
+    };
     if (const SetOsc *osc = std::get_if<SetOsc>(&request); osc && osc_) {
-        if (QString error; !osc_->set(osc->settings, &error)) {
-            send(client, Error{ error });
-            send(client, osc_->event()); // it may show what it asked for already
-        }
+        if (!osc_->set(osc->settings, &error))
+            refuseIt(osc_->event());
+        return;
+    }
+    if (const SetWeb *web = std::get_if<SetWeb>(&request); web && web_) {
+        if (!web_->set(web->settings, &error))
+            refuseIt(web_->event());
+        return;
+    }
+    if (const WebAllow *browser = std::get_if<WebAllow>(&request); browser && web_) {
+        if (!web_->allow(browser->id, &error))
+            refuseIt(web_->event());
+        return;
+    }
+    if (const WebRemove *browser = std::get_if<WebRemove>(&request); browser && web_) {
+        web_->remove(browser->id);
         return;
     }
     if (!engine_) {
@@ -352,7 +381,7 @@ void Server::handle(Client &client, const Request &request, Numbers numbers)
         return;
     }
     if (const SetCardControl *control = std::get_if<SetCardControl>(&request)) {
-        if (QString error; !cardSettings_ || !cardSettings_->set(control->name, control->value, &error))
+        if (!cardSettings_ || !cardSettings_->set(control->name, control->value, &error))
             send(client, Error{ error });
         return;
     }
@@ -669,16 +698,17 @@ void Server::refuse(Client &client, const QString &reason, std::optional<int> ve
 State Server::state() const
 {
     const OscEvent osc = osc_ ? osc_->event() : OscEvent();
+    const WebEvent web = web_ ? web_->event() : WebEvent();
     if (!engine_)
         return { .card = { std::nullopt, {}, {}, {}, false }, .layout = {}, .names = {},
                  .values = {}, .warnings = { noCardReason_ }, .g = g_, .snapshots = snapshots(),
-                 .midi = midi(), .osc = osc };
+                 .midi = midi(), .osc = osc, .web = web };
 
     const Layout &layout = engine_->mixer().layout();
     State state{ { card_->type(), engine_->speed(), engine_->expansion(), card_->displayName(),
                    engine_->cardPresent() },
                  layout, {}, engine_->mixer().all(), engine_->warnings(), g_,
-                 engine_->mixer().roles(), engine_->groups(), snapshots(), history(), midi(), osc };
+                 engine_->mixer().roles(), engine_->groups(), snapshots(), history(), midi(), osc, web };
     if (cardSettings_)
         state.cardSettings = cardSettings_->event();
     state.card.outputRms = card_->hasOutputRms();

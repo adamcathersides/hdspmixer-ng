@@ -3,7 +3,6 @@
 
 #include "midi/ports.h"
 
-#include <algorithm>
 #include <utility>
 
 namespace hdsp {
@@ -21,9 +20,9 @@ bool isGood(const QJsonObject &json)
 
 } // namespace
 
-OscService::OscService(const QString &configDir, std::function<std::vector<NetworkChoice>()> choices)
-    : choices_(std::move(choices)), file_(configDir + QStringLiteral("/osc.json"), kVersion, isGood),
-      socket_(choices_)
+OscService::OscService(const QString &configDir, NetworkChoices choices)
+    : file_(configDir + QStringLiteral("/osc.json"), kVersion, isGood),
+      socket_(std::move(choices))
 {
     if (const auto json = file_.load(&fileProblem_))
         settings_ = oscFromJson(*json);
@@ -67,19 +66,12 @@ void OscService::setEngine(Engine &engine)
 
 bool OscService::set(const OscSettings &settings, QString *error)
 {
-    const bool sameNetwork =
-        settings.interface == settings_.interface && settings.network == settings_.network;
-    const std::vector<NetworkChoice> choices = choices_();
-    const bool isHere = std::any_of(choices.begin(), choices.end(), [&](const NetworkChoice &choice) {
-        return choice.interface == settings.interface && choice.network == settings.network;
-    });
-    if (settings.on && !sameNetwork && !isHere) {
-        *error = QStringLiteral("This computer is not on the network %1 at %2.")
-                     .arg(settings.network, settings.interface);
+    if (!socket_.canUse(settings, settings_, error))
         return false;
-    }
     if (settings == settings_)
         return true;
+    const bool sameNetwork =
+        settings.interface == settings_.interface && settings.network == settings_.network;
     if (!settings.on || !sameNetwork || settings.port != settings_.port)
         forgetPeers();
     settings_ = settings;
@@ -120,24 +112,12 @@ void OscService::onReceived(const QByteArray &data, const QHostAddress &from, qu
 
 OscEvent OscService::event() const
 {
-    OscEvent event;
-    event.settings = settings_;
-    event.problem = socket_.problem();
-    event.choices = choices_();
-    event.heard = heard_;
-    switch (socket_.state()) {
-    case OscSocket::Off: break;
-    case OscSocket::Waiting: event.state = OscEvent::Waiting; break;
-    case OscSocket::Failed: event.state = OscEvent::Failed; break;
-    case OscSocket::Listening: {
-        event.state = OscEvent::Listening;
-        event.at = QStringLiteral("%1:%2").arg(socket_.address().toString()).arg(socket_.port());
+    OscEvent event{ socket_.event(), settings_, heard_, {} };
+    if (event.state == OscEvent::Listening) {
         const auto network = QHostAddress::parseSubnet(settings_.network);
         for (const QHostAddress &stranger : remote_->strangers())
             if (stranger.isInSubnet(network))
                 event.strangers.push_back(stranger);
-        break;
-    }
     }
     if (settings_.on && !remote_) {
         event.state = OscEvent::Waiting;
