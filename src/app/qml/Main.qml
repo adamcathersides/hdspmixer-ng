@@ -80,6 +80,7 @@ Window {
             for (const row of memory.hiddenRows)
                 mixer.rows[row].expanded = false;
             matrixShown = memory.matrix;
+            Mixer.hiddenStrips = memory.hiddenStrips;
         }
         panel.expanded = (memory?.panel ?? true) && (Look.sizing === "scaled" || (memory?.maximized || memory?.fullscreen ? Screen.width : width) >= panelFoldsBelow);
         remembering = true;
@@ -125,6 +126,10 @@ Window {
         function onChosenPairChanged() {
             if (root.memory && root.wasReady)
                 root.memory.mix = Mixer.chosenPair;
+        }
+        function onHiddenStripsChanged() {
+            if (root.memory && root.remembering)
+                root.memory.hiddenStrips = Mixer.hiddenStrips;
         }
         function onStripOutputsChanged() {
             if (root.memory && root.wasReady)

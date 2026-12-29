@@ -186,8 +186,9 @@ public:
     // Shows a strip's send to that pair: selects the pair, or with perStrip chooses it for
     // the strip and a linked partner.
     Q_INVOKABLE void showPair(int row, int ch, int pair);
-    // The pair counts within its row. The selected output cannot be hidden, nor the last
-    // pair of a row. If either comes about later, it is shown for as long.
+    // The pair counts within its row. The last one shown of a row cannot be hidden. In
+    // place of a selected output, the one before it is selected, or else the nearest. If a
+    // hidden one is selected later, it is shown for as long.
     Q_INVOKABLE void setPairHidden(int row, int pair, bool hidden);
     Q_INVOKABLE bool canHide(int row, int pair) const;
     // The gain from a strip to one output; see Mixer::setCell.
@@ -345,6 +346,7 @@ private:
     QString cardName_, sampleSpeed_;
     QStringList warnings_, pairNames_;
     int selectedPair_ = 0, chosenPair_ = 0;
+    int previousPair_ = -1; // that was selected before
     bool perStrip_ = false;
     std::map<QString, QString> stripOutputs_; // see stripKey
     std::set<QString> hiddenStrips_; // the first of each pair, by stripKey

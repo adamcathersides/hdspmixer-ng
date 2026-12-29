@@ -736,7 +736,7 @@ Item {
 
         function test_menuOfAnOutput() {
             openMenu(2, 5);
-            compare(entries().map(entry => entry.text).join(), "Reset to 0 dB,Rename,Fader group,None,Main,Speaker B,Phones 1,Phones 2,Phones 3,Phones 4,Learn MIDI for the fader");
+            compare(entries().map(entry => entry.text).join(), "Reset to 0 dB,Rename,Hide,Fader group,None,Main,Speaker B,Phones 1,Phones 2,Phones 3,Phones 4,Learn MIDI for the fader");
             verify(findChild(mixer().stripMenu.contentItem, "useAs").visible);
             compare(entry("Speaker B").note, "Receives the Main mix when enabled, otherwise silent");
             compare(chosen(), "None");
@@ -754,7 +754,7 @@ Item {
             wait(250);
             openMenu(2, 4);
             compare(chosen(), "Phones 3");
-            for (let i = 0; i < 4; ++i) // Reset, Rename, Fader group, None: the heading is none
+            for (let i = 0; i < 5; ++i) // Reset, Rename, Hide, Fader group, None: the heading is none
                 keyClick(Qt.Key_Down);
             keyClick(Qt.Key_Return);
             tryVerify(() => Mixer.phonesPairs[2] === -1);
@@ -762,7 +762,7 @@ Item {
 
         function test_menuOfAnInput() {
             openMenu(0, 3);
-            compare(entries().map(entry => entry.text).join(), "Reset to 0 dB,Rename,Fader group,Mute group,Solo group,Use as talkback mic,Learn MIDI for the fader");
+            compare(entries().map(entry => entry.text).join(), "Reset to 0 dB,Rename,Hide,Fader group,Mute group,Solo group,Use as talkback mic,Learn MIDI for the fader");
             compare(chosen(), "");
             mouseClick(entry("Use as talkback mic"));
             tryCompare(Mixer, "talkInput", 3);
@@ -782,7 +782,7 @@ Item {
 
         function test_menuOfAPlayback() {
             openMenu(1, 3);
-            compare(entries().map(entry => entry.text).join(), "Reset to 0 dB,Rename,Fader group,Mute group,Solo group,Learn MIDI for the fader");
+            compare(entries().map(entry => entry.text).join(), "Reset to 0 dB,Rename,Hide,Fader group,Mute group,Solo group,Learn MIDI for the fader");
             closeMenu();
         }
     }

@@ -21,7 +21,45 @@ Item {
     // The channel where the keyboard was last. Tab goes through the controls of this strip
     // only, and then on to the next row: the arrows go to the other strips.
     property int visited: 0
-    readonly property int current: Math.max(0, Math.min(visited, model.count - 1))
+    readonly property int current: Math.max(0, near(Math.min(visited, model.count - 1)))
+    // Hidden pairs are left out, but not while they are revealed.
+    property bool revealed: false
+    readonly property int hiddenCount: model.hiddenPairs.reduce((sum, pair) => sum + Math.min(2, model.count - 2 * pair), 0)
+    onHiddenCountChanged: if (hiddenCount === 0) revealed = false
+    property list<int> shown // pairs
+    signal rearranging // now they get other places
+    function arrange() {
+        const pairs = [];
+        for (let pair = 0; 2 * pair < model.count; ++pair)
+            if (revealed || !model.hiddenPairs.includes(pair))
+                pairs.push(pair);
+        if (pairs.length === shown.length && pairs.every((pair, i) => pair === shown[i]))
+            return;
+        rearranging();
+        shown = pairs;
+    }
+    Component.onCompleted: arrange()
+    onRevealedChanged: arrange()
+    Connections {
+        target: root.model
+        function onCountChanged() { root.arrange(); }
+        function onHiddenPairsChanged() { root.arrange(); }
+    }
+    // The place of a channel's pair among those shown, or -1
+    function placeOf(channel: int): int {
+        return shown.indexOf(channel >> 1);
+    }
+    // The channel itself, or if it is hidden the next one shown: to the right, to the left
+    // or, without a direction, whichever there is. -1 if there is none.
+    function near(channel: int, direction = 0): int {
+        if (placeOf(channel) >= 0)
+            return channel;
+        const after = shown.find(pair => pair > channel >> 1), before = shown.filter(pair => pair < channel >> 1).pop();
+        if (direction >= 0 && after !== undefined)
+            return 2 * after;
+        return direction <= 0 && before !== undefined ? 2 * before + 1 : -1;
+    }
+    signal revealRequested(real x, real y)
     readonly property bool output: row === 2
     // Space above and below the strips
     readonly property int margin: output ? 6 : 0
@@ -104,6 +142,43 @@ Item {
         }
     }
 
+    // How many are hidden. A click shows them, until the next.
+    T.AbstractButton {
+        id: hiddenButton
+        objectName: "hiddenChannels"
+        visible: root.expanded && root.hiddenCount > 0
+        width: 26
+        height: 20
+        x: label.middle - width / 2
+        y: root.height - height - root.margin - 4
+        focusPolicy: Qt.StrongFocus
+        text: "+" + root.hiddenCount
+        onClicked: root.revealRequested(x + pressX, y + pressY)
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
+        readonly property string tip: (root.revealed ? qsTr("Hide %1 channels again") : qsTr("Show %1 hidden channels")).arg(root.hiddenCount)
+            + (root.model.hiddenSoloed ? "\n" + qsTr("One of them is soloed") : "")
+        onHoveredChanged: hovered ? Tips.show(hiddenButton, tip) : Tips.hideAny()
+        Accessible.name: tip
+        Accessible.checkable: true
+        Accessible.checked: root.revealed
+        background: Rectangle {
+            radius: 4
+            color: root.model.hiddenSoloed ? Theme.solo : root.revealed || hiddenButton.hovered ? Theme.raised : "transparent"
+        }
+        contentItem: Label {
+            text: hiddenButton.text
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            font.pixelSize: Theme.noteFontSize
+            color: root.model.hiddenSoloed ? Theme.soloInk : hiddenButton.hovered || hiddenButton.visualFocus || root.revealed ? Theme.ink : Theme.dim
+        }
+        FocusRing {
+            accent: root.accent
+            visible: hiddenButton.visualFocus
+        }
+    }
+
     // Leaves room for the frame around the selected output.
     Item {
         id: view
@@ -140,7 +215,7 @@ Item {
             }
             onOriginXChanged: Qt.callLater(place)
             onContentWidthChanged: Qt.callLater(place)
-            model: Math.ceil(root.model.count / 2)
+            model: root.shown
             delegate: PairStrip {
                 width: root.pairWidth
                 height: list.height

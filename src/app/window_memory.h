@@ -26,6 +26,7 @@ class WindowMemory : public QObject {
     Q_PROPERTY(bool panel MEMBER panel_ NOTIFY changed) // the control panel, unfolded
     Q_PROPERTY(int mix MEMBER mix_ NOTIFY changed) // the output pair, from 0
     Q_PROPERTY(QStringList stripOutputs MEMBER stripOutputs_ NOTIFY changed) // see MixerClient
+    Q_PROPERTY(QStringList hiddenStrips MEMBER hiddenStrips_ NOTIFY changed) // likewise
 public:
     explicit WindowMemory(const QString &file);
     ~WindowMemory() override; // saves
@@ -45,7 +46,7 @@ private:
     QList<int> hiddenRows_;
     bool panel_ = true;
     int mix_ = 0;
-    QStringList stripOutputs_;
+    QStringList stripOutputs_, hiddenStrips_;
 };
 
 } // namespace hdsp

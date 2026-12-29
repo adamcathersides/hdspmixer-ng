@@ -34,6 +34,7 @@ TestCase {
         Rig.stop();
         tryCompare(Mixer, "connected", false);
         Mixer.selectedPair = 0;
+        Mixer.hiddenStrips = [];
     }
 
     function child(name) { return findChild(main.contentItem, name); }

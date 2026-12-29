@@ -60,7 +60,7 @@ FocusScope {
     }
 
     readonly property int barSpace: 14
-    readonly property int columns: Math.max(1, cells.matrix.columns)
+    readonly property int columns: Math.max(1, cells.matrix.shownColumns)
     // What the cells do not get: a line after each, and the gaps between pairs
     readonly property int between: columns + Math.floor((columns - 1) / 2) * cells.matrix.pairGap
     readonly property int cellWidth: Math.max(38, Math.min(64, Math.floor((width - headerWidth - barSpace - between) / columns)))
@@ -114,7 +114,8 @@ FocusScope {
             onItemAdded: ++root.namesMade
             MatrixColumnHeader {
                 z: linked && index % 2 === 0 ? 1 : 0 // for the sign, which is on both
-                x: cells.matrix.x + (cells.matrix.cellSize.width > 0 ? cells.matrix.columnX(index) : 0)
+                visible: !Mixer.outputs.hiddenPairs.includes(index >> 1)
+                x: cells.matrix.x + (cells.matrix.cellSize.width > 0 && cells.matrix.shownColumns > 0 ? cells.matrix.columnX(index) : 0)
                 // The two of a pair are joined
                 width: cells.matrix.cellSize.width + (index % 2 ? 0 : 1)
                 height: root.headerHeight
@@ -146,7 +147,8 @@ FocusScope {
             MatrixRowHeader {
                 z: linked && index % 2 === 0 ? 1 : 0
                 x: root.titleWidth
-                y: cells.matrix.y + (cells.matrix.cellSize.height > 0 ? cells.matrix.rowY(index) : 0)
+                visible: !strips.hiddenPairs.includes(stripIndex >> 1)
+                y: cells.matrix.y + (cells.matrix.cellSize.height > 0 && cells.matrix.rows > 0 ? cells.matrix.rowY(index) : 0)
                 width: root.headerWidth - root.titleWidth
                 height: cells.matrix.cellSize.height + (index % 2 ? 0 : 1)
                 inputRows: cells.matrix.inputRows
@@ -166,8 +168,12 @@ FocusScope {
         component Title: Label {
             property int first
             property int last
+            property StripModel strips
+            property string kind
+            readonly property int hiddenCount: strips.hiddenPairs.length * 2
+            text: hiddenCount > 0 ? qsTr("%1, %2 hidden").arg(kind).arg(hiddenCount) : kind
             readonly property real from: Math.max(0, cells.matrix.y + (cells.matrix.rows > 0 ? cells.matrix.rowY(first) : 0))
-            readonly property real to: Math.min(sources.height, cells.matrix.y + (cells.matrix.rows > 0 ? cells.matrix.rowY(last) + 25 : 0))
+            readonly property real to: Math.min(sources.height, cells.matrix.y + (cells.matrix.rows > 0 ? cells.matrix.rowY(cells.matrix.nearRow(last, -1)) + 25 : 0))
             visible: to - from > width + 8
             x: (root.titleWidth - width) / 2
             y: Math.round((from + to - height) / 2)
@@ -175,11 +181,13 @@ FocusScope {
             color: Theme.dim
         }
         Title {
-            text: qsTr("Inputs")
+            kind: qsTr("Inputs")
+            strips: Mixer.inputs
             last: cells.matrix.inputRows - 1
         }
         Title {
-            text: qsTr("Playback")
+            kind: qsTr("Playback")
+            strips: Mixer.playbacks
             first: cells.matrix.inputRows
             last: cells.matrix.rows - 1
         }

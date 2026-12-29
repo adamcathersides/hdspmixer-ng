@@ -641,8 +641,10 @@ void MixerClient::setSelectedPair(int pair)
     pair = std::min(pair, pairs - 1);
     if (isNew)
         emit chosenPairChanged();
-    if (std::exchange(selectedPair_, pair) == pair)
+    const int before = std::exchange(selectedPair_, pair);
+    if (before == pair)
         return;
+    previousPair_ = before;
     for (Row row : kRows)
         model(int(row))->refresh(mixer_, selectedPair_, StripModel::Report::AsOne);
     updateHiddenPairs();
@@ -770,6 +772,16 @@ void MixerClient::setPairHidden(int row, int pair, bool hidden)
     if (!model(row) || pair < 0 || 2 * pair >= model(row)->count() || (hidden && !canHide(row, pair)))
         return;
     const QString key = stripKey(Row(row), channelsOf(mixer_.layout(), Row(row))[size_t(2 * pair)]);
+    if (hidden && Row(row) == Row::Output && pair == selectedPair_) {
+        const int pairs = model(row)->count() / 2;
+        const auto shown = [&](int other) {
+            return other >= 0 && other < pairs && other != pair && !model(row)->hiddenPairs().contains(other);
+        };
+        int next = previousPair_;
+        for (int away = 1; !shown(next) && away < pairs; ++away)
+            next = shown(pair + away) ? pair + away : pair - away;
+        setSelectedPair(next);
+    }
     if (hidden ? !hiddenStrips_.insert(key).second : hiddenStrips_.erase(key) == 0)
         return;
     updateHiddenPairs();
@@ -781,7 +793,7 @@ bool MixerClient::canHide(int row, int pair) const
     const StripModel *const strips = model(row);
     const int pairs = strips ? (strips->count() + 1) / 2 : 0;
     return pair >= 0 && pair < pairs && !strips->hiddenPairs().contains(pair)
-        && !(Row(row) == Row::Output && pair == selectedPair_) && pairs - strips->hiddenPairs().size() > 1;
+        && pairs - strips->hiddenPairs().size() > 1;
 }
 
 void MixerClient::setHiddenStrips(const QStringList &all)

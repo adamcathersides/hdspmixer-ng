@@ -43,7 +43,7 @@ FocusScope {
 
     // --- Widths. Whole pixels, so that every strip is sharp.
 
-    readonly property int pairs: Math.max(1, Math.ceil(Math.max(Mixer.inputs.count, Mixer.playbacks.count, Mixer.outputs.count) / 2))
+    readonly property int pairs: Math.max(1, inputs.shown.length, playbacks.shown.length, outputs.shown.length)
     // Room for the scroll bar, decided without the other one's to avoid a loop.
     readonly property int rightMargin: viewHeight < contentHeight ? 14 : 8
     readonly property int gaps: (pairs - 1) * Theme.pairGap
@@ -111,6 +111,20 @@ FocusScope {
         onToggled: (x, y) => {
             guard.cover(this, x, y);
             root.toggleRow(row);
+        }
+        onRevealRequested: (x, y) => {
+            guard.cover(this, x, y);
+            revealed = !revealed;
+        }
+        // Nothing goes on with a strip that is another one now.
+        onRearranging: {
+            closeMenus();
+            root.endDrags();
+            root.endWheelRun();
+            const pair = focusedPair();
+            if (pair)
+                root.letGo(pair);
+            root.checkFocus();
         }
         onYChanged: root.checkFocus()
         onHeightChanged: root.checkFocus()
@@ -238,6 +252,7 @@ FocusScope {
     StripMenu {
         id: menu
         onUsed: (entry, x, y) => guard.cover(entry, x, y)
+        onHideRequested: (row, pair, hidden) => Mixer.setPairHidden(row, pair, hidden)
         onRenameRequested: (row, channel) => root.stripOf(row, channel)?.editName()
     }
 
@@ -359,22 +374,25 @@ FocusScope {
                 if (strip.controls.includes(i))
                     return { row: strip.row, channel: strip.strip.channel, control: strip.controls.indexOf(i) };
         const pair = item instanceof LinkButton ? item.parent as PairStrip : null;
-        return pair ? { row: pair.row, channel: 2 * pair.index, control: 4 } : null;
+        return pair ? { row: pair.row, channel: 2 * pair.number, control: 4 } : null;
     }
 
     // The strip that shows a channel, or null if it is not in view.
     function stripOf(row: int, channel: int): Strip {
-        const pair = rows[row].list.itemAtIndex(channel >> 1) as PairStrip;
+        const pair = rows[row].list.itemAtIndex(rows[row].placeOf(channel)) as PairStrip;
         return pair ? pair.stripOf(channel & 1) : null;
     }
 
     // Focuses a control of the channel, by its place in Strip.controls, or the
     // nearest that this strip has.
-    function focusControl(row: int, channel: int, control: int): bool {
+    function focusControl(row: int, channel: int, control: int, direction = 0): bool {
         const target = rows[row];
         if (!target.expanded || channel < 0 || channel >= target.model.count)
             return false;
-        scroll.reveal((channel >> 1) * (pairWidth + Theme.pairGap), pairWidth, target.y + scrollY, target.height);
+        channel = target.near(channel, direction);
+        if (channel < 0)
+            return false;
+        scroll.reveal(target.placeOf(channel) * (pairWidth + Theme.pairGap), pairWidth, target.y + scrollY, target.height);
         target.list.forceLayout();
         const strip = stripOf(row, channel);
         if (!strip)
@@ -410,7 +428,7 @@ FocusScope {
         if (!row)
             return;
         // A header is beside the strips, wherever those are scrolled to.
-        const x = place ? (place.channel >> 1) * (pairWidth + Theme.pairGap) : scrollX;
+        const x = place ? row.placeOf(place.channel) * (pairWidth + Theme.pairGap) : scrollX;
         scroll.reveal(x, place ? pairWidth : 0, row.y + scrollY, row.height);
     }
 
@@ -436,7 +454,7 @@ FocusScope {
         }
         const channel = strip.strip.channel, at = strip.controls.indexOf(focusItem);
         if (horizontal) {
-            focusControl(strip.row, channel + (horizontal > 0 && strip.stereo ? 2 : horizontal), at);
+            focusControl(strip.row, channel + (horizontal > 0 && strip.stereo ? 2 : horizontal), at, horizontal);
             return;
         }
         if (!(event.modifiers & Qt.ControlModifier))

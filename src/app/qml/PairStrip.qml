@@ -8,7 +8,9 @@ import QtQuick.Templates as T
 Item {
     id: root
 
-    required property int index // of the pair
+    required property int modelData
+    readonly property int number: modelData // of the pair, in its row
+    readonly property bool hidden: model.hiddenPairs.includes(number) // and shown for the moment
     required property int row
     required property StripModel model
     property color mixAccent: Theme.ink // for inputs and playbacks
@@ -16,17 +18,18 @@ Item {
     property int badgeRoom: 0 // see Strip
     property bool peakBoxes: false
     property int current: 0 // see MixerRow
-    readonly property bool holdsCurrent: current >> 1 === index
+    readonly property bool holdsCurrent: current >> 1 === number
     // Whether its frame has room outside
     readonly property bool framed: selected && Theme.selectedOutset > 0
     readonly property string role: output ? left.role : ""
     readonly property bool output: row === 2
-    readonly property color accent: output ? Theme.hue(index) : mixAccent
-    readonly property bool selected: output && Mixer.selectedPair === index
+    readonly property color accent: output ? Theme.hue(number) : mixAccent
+    readonly property bool selected: output && Mixer.selectedPair === number
     readonly property bool joined: left.linked && right.valid
     function accentOf(strip: StripData): color {
         return Mixer.perStrip && !output ? Theme.hue(strip.pair) : accent;
     }
+    opacity: hidden ? 0.45 : 1
     signal menuRequested(Strip strip, real x, real y, string part)
     // Whatever refers to these strips must let go of them: they will show other
     // channels.
@@ -75,12 +78,12 @@ Item {
     StripData {
         id: left
         model: root.model
-        channel: 2 * root.index
+        channel: 2 * root.number
     }
     StripData {
         id: right
         model: root.model
-        channel: 2 * root.index + 1
+        channel: 2 * root.number + 1
     }
 
     Rectangle {
@@ -176,7 +179,7 @@ Item {
 
     function select() {
         if (output)
-            Mixer.selectedPair = index;
+            Mixer.selectedPair = number;
     }
 
     LinkButton {

@@ -1943,15 +1943,31 @@ private slots:
         QCOMPARE(next.playbacks()->hiddenPairs().size(), 12);
     }
 
-    void selectedOutputIsNotHidden()
+    void hidingTheSelectedOutput()
     {
         Rig rig;
         MixerClient client(rig.path);
         CONNECT(client);
+        // Back to the one before
+        client.setSelectedPair(7);
+        client.setSelectedPair(4);
+        client.setPairHidden(kOutput, 4, true);
+        QCOMPARE(client.selectedPair(), 7);
+        QCOMPARE(client.outputs()->hiddenPairs(), QList<int>{ 4 });
+        // Or if that is hidden, to the nearest
+        client.setPairHidden(kOutput, 7, true);
+        QCOMPARE(client.selectedPair(), 8);
+        client.setPairHidden(kOutput, 8, true);
+        QCOMPARE(client.selectedPair(), 9);
+        client.setPairHidden(kOutput, 12, true);
+        client.setSelectedPair(11);
+        client.setPairHidden(kOutput, 9, true);
+        client.setPairHidden(kOutput, 11, true);
+        QCOMPARE(client.selectedPair(), 10);
+        for (int pair : { 4, 7, 8, 9, 11, 12 })
+            client.setPairHidden(kOutput, pair, false);
+
         client.setSelectedPair(2);
-        QVERIFY(!client.canHide(kOutput, 2));
-        client.setPairHidden(kOutput, 2, true);
-        QCOMPARE(client.outputs()->hiddenPairs(), QList<int>());
         client.setPairHidden(kOutput, 3, true);
         QCOMPARE(client.outputs()->hiddenPairs(), QList<int>{ 3 });
         // Shown for as long as it is selected

@@ -21,6 +21,7 @@ class StripModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     // The pairs that the user does not want to see, in order; see MixerClient::setPairHidden
     Q_PROPERTY(QList<int> hiddenPairs READ hiddenPairs NOTIFY hiddenPairsChanged)
+    Q_PROPERTY(bool hiddenSoloed READ hiddenSoloed NOTIFY hiddenSoloedChanged) // any of them
 public:
     enum Role {
         NameRole = Qt::UserRole, // "name": the user's, or else the original
@@ -57,6 +58,7 @@ public:
 
     int count() const { return int(strips_.size()); }
     QList<int> hiddenPairs() const { return hiddenPairs_; }
+    bool hiddenSoloed() const { return hiddenSoloed_; }
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -85,6 +87,7 @@ public:
 signals:
     void countChanged();
     void hiddenPairsChanged();
+    void hiddenSoloedChanged();
 
 private:
     struct Strip {
@@ -103,11 +106,13 @@ private:
     Roles update(Strip &, int ch, const Mixer &, int pair) const;
     void report(const std::vector<Roles> &, Report); // by strip
     void report(int first, int last, Roles);
+    void updateHiddenSoloed();
 
     const Row row_;
     std::vector<Strip> strips_;
     std::vector<int> pairs_;
     QList<int> hiddenPairs_;
+    bool hiddenSoloed_ = false;
 };
 
 } // namespace hdsp
