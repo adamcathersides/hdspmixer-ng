@@ -15,7 +15,8 @@ depends=('alsa-lib' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'qt6-base' 'qt6-decl
 makedepends=('cmake' 'ninja')
 optdepends=('qt6-svg: the icon of the window'
             'qt6-wayland: windows on Wayland')
-options=('!debug')
+# LTO takes minutes for all the test programs, and the other packages do not have it.
+options=('!debug' '!lto')
 
 build() {
     cmake -S "$_tree" -B build -G Ninja \

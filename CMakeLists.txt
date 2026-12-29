@@ -260,7 +260,11 @@ add_test(NAME tst_compat_symbols COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
 # Without that, tst_compat does not run.
 set_tests_properties(tst_compat_symbols PROPERTIES FIXTURES_SETUP alsa_stand_in)
 set_tests_properties(tst_compat PROPERTIES FIXTURES_REQUIRED alsa_stand_in)
-hdsp_add_test(tst_engine service)
+add_executable(tst_engine tests/tst_engine.cpp)
+target_link_libraries(tst_engine PRIVATE Qt6::Test service)
+foreach(part RANGE 1 4)
+    add_test(NAME tst_engine_${part} COMMAND tst_engine --part ${part}/4)
+endforeach()
 hdsp_add_test(tst_osc_remote service)
 hdsp_add_test(tst_osc_service service)
 hdsp_add_test(tst_web_service service)
@@ -312,9 +316,10 @@ foreach(scale IN ITEMS 1 1.25)
 endforeach()
 
 # The long ones first, so that none is left to run alone at the end. In seconds, about.
-foreach(cost IN ITEMS tst_engine=50 tst_qml_control_panel=40 tst_qml_strip_pushed_away=40 tst_qml_strip_tab_order=35
-        tst_qml_matrix=30 tst_client=30 tst_qml_strip_moving=30 tst_qml_matrix_gestures=25 tst_qml_main=25 tst_qml_snapshots=25
-        tst_server=20 tst_app_launch=12 tst_qml_strip=10)
+foreach(cost IN ITEMS tst_qml_talkback=55 tst_qml_midi_learn=47 tst_client=38
+        tst_qml_strip_pushed_away=38 tst_qml_main=34 tst_qml_settings=33 tst_server=33 tst_qml_snapshots=32
+        tst_qml_snapshots_double_click=32 tst_qml_matrix=31 tst_qml_strip_moving=29
+        tst_qml_matrix_gestures=27 tst_qml_strip=24 tst_qml_midi_settings=24 tst_qml_control_panel=20 tst_qml_classic=19 tst_qml_login=18)
     string(REPLACE "=" ";" cost ${cost})
     list(GET cost 0 name)
     list(GET cost 1 seconds)

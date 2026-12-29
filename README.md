@@ -1,11 +1,30 @@
 # hdspmixer-ng
 
 A mixer for RME HDSP and HDSPe sound cards on Linux. It has mixer, matrix and meter views, a control
-room, snapshots, groups, undo, themes, and remote control over MIDI and OSC. The window can also run on
-[another computer](https://adamcathersides.github.io/hdspmixer-ng/another-computer/).
+room, snapshots, groups, undo and themes.
 
-**One program for the mix and the card.** From version 0.5.0, the card is set up here as well: clock
-source, sync, SPDIF and analog levels.
+**[Documentation](https://adamcathersides.github.io/hdspmixer-ng/)** ·
+**[Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/)** ·
+**[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/)** ·
+[All releases](https://github.com/adamcathersides/hdspmixer-ng/releases)
+
+## Control it from anywhere in the studio
+
+| With | How |
+|---|---|
+| A **MIDI controller** | Assign MIDI CC to multiple parameters to control them in realtime. [MIDI](https://adamcathersides.github.io/hdspmixer-ng/remote-control/midi/) |
+| **OSC** (Open Sound Control) | Any app that sends/receives OSC, such as TouchOSC or Open Stage Control. There is an Open Stage Control example in this repo: [open-stage-control.json](data/open-stage-control.json). [OSC](https://adamcathersides.github.io/hdspmixer-ng/remote-control/osc/) |
+| **Web interface** (next release) | The mixer in any browser, with nothing to install: levels, pan, meters, matrix, snapshots, monitor controls and talkback. |
+| **Another Linux computer** | The complete mixer window on a laptop, encrypted through SSH. [Another computer](https://adamcathersides.github.io/hdspmixer-ng/another-computer/) |
+
+They can all be used at the same time. OSC and the web interface are off until you
+enable them, and ask before they let a device in.
+
+<img src="site/src/assets/pictures/open-stage-control.png" width="760" alt="The example page in Open Stage Control: inputs with faders and meters">
+
+## One program for the mix and the card
+
+From version 0.5.0, the card is set up here as well: clock source, sync, SPDIF and analog levels.
 
 | Program from alsa-tools | With hdspmixer-ng |
 |---|---|
@@ -14,11 +33,6 @@ source, sync, SPDIF and analog levels.
 | `hdsploader` | Still needed for a Digiface, Multiface or RPM |
 
 The **Card** page does not support HDSPe cards yet. `hdspconf` does not either.
-
-**[Documentation](https://adamcathersides.github.io/hdspmixer-ng/)** ·
-**[Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/)** ·
-**[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/)** ·
-[All releases](https://github.com/adamcathersides/hdspmixer-ng/releases)
 
 ## Download the latest version
 

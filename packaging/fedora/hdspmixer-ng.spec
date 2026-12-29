@@ -2,6 +2,8 @@
 # packaging/container-build.sh passes app_version, because the version is in
 # CMakeLists.txt.
 %{!?app_version:%{error:app_version is not defined}}
+# LTO takes minutes for all the test programs, and the other packages do not have it.
+%global _lto_cflags %{nil}
 
 Name:           hdspmixer-ng
 Version:        %{app_version}
@@ -48,7 +50,7 @@ and saves the mix. The window starts it when needed.
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/hdspmixer-ng.desktop
-%ctest
+ctest --test-dir %{_vpath_builddir} --output-on-failure
 
 # No scriptlets for the unit on purpose: whether it starts at login is up to the user.
 %files

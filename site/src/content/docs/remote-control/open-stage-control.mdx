@@ -1,0 +1,58 @@
+---
+title: Open Stage Control
+description: An example page, to use or to make your own interface from
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+[Open Stage Control](https://openstagecontrol.ammd.net/) is a free program for making your own control
+pages. It shows them in any browser, and sends and receives OSC messages: a fader on the page moves the mixer, and
+follows it.
+
+The hdspmixer-ng repository has an example page, to help you make an interface of your own. It has faders, pan, mutes,
+solos, meters, the monitor controls and talkback, and can also be used as it is. The meters need a version after 0.6.0.
+
+![The page in a browser: a row of inputs with faders and meters, and above it the mixes, Dim, Mono, Speaker B and Talk](../../../assets/pictures/open-stage-control.png)
+
+## Connect
+
+<Steps>
+1. Install Open Stage Control on a computer in the studio network. It can be the one with the card.
+2. Download the example: [open-stage-control.json](https://github.com/adamcathersides/hdspmixer-ng/blob/main/data/open-stage-control.json).
+3. In the mixer, switch on [OSC](/hdspmixer-ng/remote-control/osc/) and note the address and port, such as `192.168.1.20:8000`.
+   If both programs are on the same computer, select the network `lo`.
+4. In the window with which Open Stage Control starts, set **send** to that address and port, **load** to the file, **port** to `8080` and
+   **osc-port** to `9000`. Click **Start** (▶).
+5. On the tablet, open `http://`, the address of the computer with Open Stage Control, and `:8080`. Tap **Connect**.
+6. In the settings of the mixer, the computer with Open Stage Control appears. Click **Allow**, and enter `9000` in **feedback**.
+7. Tap **Connect** again if the faders are not there yet.
+</Steps>
+
+Anyone in the network can open the page. To ask for a password, set **authentication** to `name:password` in Open Stage
+Control.
+
+## Use
+
+- Select a mix at the top. The faders then show that mix, in its colour. **Main** and **Phones** need outputs with
+  these [roles](/hdspmixer-ng/control-room/monitors/).
+- Drag a fader from anywhere on it. It starts from its present level.
+- Hold **Talk** to speak.
+- If the mixer refuses something, the reason is at the bottom.
+
+OSC has no channel names, so the strips have numbers.
+
+## Make your own
+
+The example is for the 26 channels of an HDSP 9652. For another card, or other mixes, open the menu of Open Stage Control, enable the
+editor, select the root, and change **variables**:
+
+| Variable | Meaning |
+|---|---|
+| `channels` | The number of channels |
+| `mixes` | The names of the mixes, and the output of each: `main`, `phones1` to `phones4`, or the number of the pair |
+| `hues` | The colour of each mix |
+
+To add controls, or to build a page from nothing, see the [OSC addresses](/hdspmixer-ng/reference/osc-addresses/) that the mixer
+understands.
+
+This page has been tried with version 1.29.2 and a simulated card.
