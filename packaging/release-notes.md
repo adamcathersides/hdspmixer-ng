@@ -32,7 +32,7 @@ To update, install the new package, run `hdspmixerd --stop`, and open the window
 - **Card settings:** tried on an HDSP 9652 only: clock source, clock at 44.1 and 48 kHz, and SPDIF input. The analog levels of other cards have not been tried on a card yet.
 - **System tray:** tested with a stand-in for the desktop's tray only.
 - **Not tested on a card yet:** the new views and window sizes, other sample rates, sleep and resume, and most of the control room, snapshots, groups and undo. They are tested with a simulated card.
-- **The AppImage is new.** It has been tried in containers with a simulated card, but not on a real card or on Linux Mint itself. It has no **Start at login** switch; see [how to keep the service running](https://adamcathersides.github.io/hdspmixer-ng/reference/service/#keep-it-running).
+- **AppImage:** it has been tried in containers with a simulated card, but not on a real card or on Linux Mint itself. It has no **Start at login** switch; see [how to keep the service running](https://adamcathersides.github.io/hdspmixer-ng/reference/service/#keep-it-running).
 - **MIDI is experimental.** It has been tried with one controller.
 - **OSC is experimental.** It has not been tried with a real app yet. It has no password, so use it only on a network that you trust.
 - **Close the old `hdspmixer` first.** The two overwrite each other's levels.

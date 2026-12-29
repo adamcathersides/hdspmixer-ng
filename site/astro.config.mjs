@@ -13,7 +13,7 @@ export default defineConfig({
 		starlight({
 			title: 'hdspmixer-ng',
 			description: 'Mixer for RME HDSP and HDSPe sound cards on Linux',
-			logo: { src: './src/assets/icon.svg' },
+			logo: { src: '../data/hdspmixerng.svg' },
 			favicon: '/icon.svg',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/adamcathersides/hdspmixer-ng' }],
 			editLink: { baseUrl: 'https://github.com/adamcathersides/hdspmixer-ng/edit/main/site/' },
