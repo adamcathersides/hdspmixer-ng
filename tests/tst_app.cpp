@@ -577,6 +577,7 @@ private slots:
             { "faderDoubleClick", false }, { "perStripOutputs", true }, { "viewButtons", true },
             { "inputsPostFader", true }, { "playbacksPostFader", true },
             { "sizing", "scaled" },      { "zoom", 170 },
+            { "trayIcon", true },
         };
         {
             WindowMemory memory(file);
@@ -595,7 +596,7 @@ private slots:
         look.resetMeters();
         QCOMPARE(changed.count(), 1);
         for (const auto &[name, value] : chosen.asKeyValueRange())
-            if (name != "theme" && name != "faderDoubleClick" && name != "perStripOutputs" && name != "viewButtons" && name != "sizing" && name != "zoom" && !name.endsWith("PostFader")) // are none of the meters' settings
+            if (name != "theme" && name != "faderDoubleClick" && name != "perStripOutputs" && name != "viewButtons" && name != "sizing" && name != "zoom" && name != "trayIcon" && !name.endsWith("PostFader")) // are none of the meters' settings
                 QCOMPARE(look.property(name.toLatin1()), Look({}).property(name.toLatin1()));
         QCOMPARE(look.theme(), "solarizedLight");
         QCOMPARE(look.faderDoubleClick(), false);

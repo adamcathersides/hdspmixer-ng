@@ -13,6 +13,7 @@ SidePage {
 
     property bool fullscreen: false // the window
     signal fullscreenWanted(bool on)
+    property bool trayFound: false
 
     // --- Parts
 
@@ -114,6 +115,24 @@ SidePage {
             text: qsTr("Fullscreen")
             tip: qsTr("No window border (F11)")
             onActivated: root.fullscreenWanted(!on)
+        }
+        Column {
+            width: parent.width
+            Switch {
+                setting: "trayIcon"
+                enabled: root.trayFound
+                on: Look.trayIcon && enabled
+                text: qsTr("System tray icon")
+                tip: qsTr("Closing the window then hides it. Quit from the icon's menu")
+            }
+            Label {
+                objectName: "trayProblem"
+                width: parent.width
+                wrapMode: Text.Wrap
+                color: Theme.dim
+                visible: !root.trayFound
+                text: qsTr("This desktop has no system tray.")
+            }
         }
     }
 

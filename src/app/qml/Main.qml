@@ -126,6 +126,88 @@ Window {
         }
     }
 
+    // --- System tray
+
+    property Background background: null // likewise
+    property QtObject tray: null // a Tray
+    readonly property bool trayFound: tray?.available ?? false
+    readonly property bool inTray: Look.trayIcon && trayFound
+    onInTrayChanged: if (!inTray && hidden) wake() // nothing else could bring it back
+    Binding { target: root.tray; when: root.tray !== null; property: "shown"; value: root.inTray }
+    Binding { target: root.tray; when: root.tray !== null; property: "title"; value: root.title }
+    Binding {
+        target: root.tray
+        when: root.tray !== null
+        property: "entries"
+        value: [
+            { name: "show", text: root.shown ? qsTr("Hide mixer") : qsTr("Show mixer") },
+            { name: "mini", text: qsTr("Mini window"), enabled: root.ready || root.mini, checked: root.mini },
+            { name: "settings", text: qsTr("Settings"), enabled: root.ready },
+            {},
+            { name: "quit", text: qsTr("Quit") }
+        ]
+    }
+    Connections {
+        target: root.tray
+        function onActivated() { root.toggleShown(); }
+        function onChosen(name: string) {
+            if (name === "show")
+                root.shown ? root.sleep() : root.wake();
+            else if (name === "mini") {
+                root.wake();
+                root.setMini(!root.mini);
+            } else if (name === "settings")
+                root.showSettings();
+            else if (name === "quit")
+                root.quit();
+        }
+    }
+    Binding { target: root.background; when: root.background !== null; property: "on"; value: root.inTray }
+    Connections {
+        target: root.background
+        function onCalled() { root.wake(); }
+    }
+
+    readonly property bool shown: visible && visibility !== Window.Minimized
+    property bool hidden: false // in the tray
+    property int shownAs: Window.Windowed
+    property bool quitting: false
+    function sleep() {
+        endDrags();
+        hidden = true;
+        visible = false;
+    }
+    function wake() {
+        hidden = false;
+        if (!shown) {
+            if (shownAs === Window.FullScreen)
+                showFullScreen();
+            else if (shownAs === Window.Maximized)
+                showMaximized();
+            else
+                showNormal();
+        }
+        raise();
+        requestActivate();
+    }
+    function toggleShown() { shown && active ? sleep() : wake(); }
+    function showSettings() {
+        wake();
+        setMini(false);
+        if (!settings.open)
+            settings.toggle();
+    }
+    function quit() {
+        quitting = true;
+        Qt.quit();
+    }
+    onClosing: close => {
+        if (!inTray || quitting)
+            return;
+        close.accepted = false;
+        sleep();
+    }
+
     // Whatever goes on in the other view ends, because that is hidden and disabled.
     function showView(name: string) {
         matrixShown = name === "matrix";
@@ -203,6 +285,8 @@ Window {
     onWidthChanged: Qt.callLater(rememberSize)
     onHeightChanged: Qt.callLater(rememberSize)
     onVisibilityChanged: {
+        if ([Window.Windowed, Window.Maximized, Window.FullScreen].includes(root.visibility))
+            shownAs = root.visibility;
         Qt.callLater(rememberSize);
         if (mini) // it may only now have a size of its own
             Qt.callLater(fitMini);
@@ -509,6 +593,7 @@ Window {
                             usable: root.ready
                             opener: settingsButton
                             fullscreen: root.fullscreen
+                            trayFound: root.trayFound
                             onFullscreenWanted: on => root.setFullscreen(on)
                             onOpened: {
                                 card.close();

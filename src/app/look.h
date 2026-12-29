@@ -44,6 +44,7 @@ class Look : public QObject {
     // window; or "zoom", by the number of percent
     Q_PROPERTY(QString sizing READ sizing WRITE setSizing NOTIFY changed)
     Q_PROPERTY(int zoom READ zoom WRITE setZoom NOTIFY changed) // 50..300
+    Q_PROPERTY(bool trayIcon READ trayIcon WRITE setTrayIcon NOTIFY changed) // if the desktop has a tray
     Q_PROPERTY(bool metersAreDefault READ metersAreDefault NOTIFY changed)
 public:
     // Without a file nothing is kept.
@@ -71,6 +72,7 @@ public:
     bool playbacksPostFader() const { return playbacksPostFader_; }
     QString sizing() const { return sizing_; }
     int zoom() const { return zoom_; }
+    bool trayIcon() const { return trayIcon_; }
     bool metersAreDefault() const { return meters_ == defaults(theme_); }
 
     // The classic theme has segments as long as the user has not chosen otherwise.
@@ -90,6 +92,7 @@ public:
     void setPlaybacksPostFader(bool);
     void setSizing(const QString &);
     void setZoom(int);
+    void setTrayIcon(bool);
     Q_INVOKABLE void resetMeters();
 
     MeterStyle meterStyle() const;
@@ -127,6 +130,7 @@ private:
     bool inputsPostFader_ = false, playbacksPostFader_ = false;
     QString sizing_ = QStringLiteral("traditional");
     int zoom_ = 100;
+    bool trayIcon_ = false;
 };
 
 } // namespace hdsp
