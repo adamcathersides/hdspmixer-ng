@@ -37,7 +37,7 @@ WindowCase {
     }
     function test_channels() {
         show();
-        for (const [row, ch] of [[0, 0], [0, 5], [1, 25], [2, 3]]) {
+        for (const [row, ch] of [[0, 0], [0, 5], [1, 9], [2, 3]]) {
             compare(part(row, ch, "name").text, strip(row, ch).title);
             compare(part(row, ch, "meter").index, control(row, ch, "meter").index);
         }
