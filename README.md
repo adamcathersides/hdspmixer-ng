@@ -14,7 +14,7 @@ room, snapshots, groups, undo and themes.
 |---|---|
 | A **MIDI controller** | Faders, knobs and buttons, assigned by moving them. Motor faders and lights follow the mixer. [MIDI](https://adamcathersides.github.io/hdspmixer-ng/remote-control/midi/) |
 | A **phone or tablet** | Any app that sends OSC, such as TouchOSC. The app follows the mixer, and can show its meters (next release). [OSC](https://adamcathersides.github.io/hdspmixer-ng/remote-control/osc/) |
-| **Open Stage Control** | A mixer page that is ready to use, with faders, talkback, and meters (next release). [Open Stage Control](https://adamcathersides.github.io/hdspmixer-ng/remote-control/open-stage-control/) |
+| **Open Stage Control** | An example page with faders, talkback, and meters (next release), to use or to make your own interface from. [Open Stage Control](https://adamcathersides.github.io/hdspmixer-ng/remote-control/open-stage-control/) |
 | **Another Linux computer** | The complete mixer window on a laptop, encrypted through SSH. [Another computer](https://adamcathersides.github.io/hdspmixer-ng/another-computer/) |
 
 They can all be used at the same time. OSC is off until you enable it, and asks before it lets a device in.
