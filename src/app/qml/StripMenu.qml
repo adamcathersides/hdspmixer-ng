@@ -17,7 +17,10 @@ PopupMenu {
     readonly property string role: Mixer.mainPair === pair ? "main" : Mixer.speakerBPair === pair ? "speakerB"
         : Mixer.phonesPairs.includes(pair) ? "phones" + (Mixer.phonesPairs.indexOf(pair) + 1) : "none"
     readonly property bool talks: Mixer.talkInput >= 0 && (Mixer.talkInput === channel || stereo && Mixer.talkInput === channel + 1)
+    property bool hidden // and shown for the moment
+    property bool hideable
     signal renameRequested(int row, int channel)
+    signal hideRequested(int row, int pair, bool hidden)
 
     // The part is one of those of Strip.partAt.
     function openFor(strip: Strip, x: real, y: real, part = "level") {
@@ -25,6 +28,8 @@ PopupMenu {
         channel = strip.strip.channel;
         levelPath = strip.levelPath;
         stereo = strip.stereo;
+        hidden = first.model.hiddenPairs.includes(pair);
+        hideable = Mixer.canHide(row, pair);
         const names = { level: qsTr("Learn MIDI for the fader"), pan: qsTr("Learn MIDI for the pan"),
                         mute: qsTr("Learn MIDI for the mute"), solo: qsTr("Learn MIDI for the solo") };
         learn.prepare([{ path: strip.pathOf(part), text: names[part], also: stereo ? strip.pathOf(part, true) : "" }]);
@@ -66,6 +71,12 @@ PopupMenu {
     MenuEntry {
         text: qsTr("Rename")
         onTriggered: root.renameRequested(root.row, root.channel)
+    }
+    MenuEntry {
+        objectName: "hide"
+        text: root.hidden ? qsTr("Show") : qsTr("Hide")
+        usable: root.hidden || root.hideable
+        onTriggered: root.hideRequested(root.row, root.pair, !root.hidden)
     }
     Groups {
         kind: "fader"

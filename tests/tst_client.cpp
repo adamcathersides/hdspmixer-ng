@@ -1894,6 +1894,113 @@ private slots:
     }
 
     // An output that this speed lacks is chosen again when it is back.
+    void hiddenPairs()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        const std::vector<Change> before = rig.engine->mixer().all();
+        QSignalSpy kept(&client, &MixerClient::hiddenStripsChanged);
+        QSignalSpy told(client.inputs(), &StripModel::hiddenPairsChanged);
+        client.setPairHidden(kInput, 4, true);
+        client.setPairHidden(kInput, 4, true);
+        client.setPairHidden(kInput, 1, true);
+        QCOMPARE(client.inputs()->hiddenPairs(), QList<int>({ 1, 4 }));
+        QCOMPARE(client.playbacks()->hiddenPairs(), QList<int>());
+        QCOMPARE(kept.count(), 2);
+        QCOMPARE(told.count(), 2);
+        QCOMPARE(client.inputs()->count(), 26); // the numbers of the channels stay
+
+        // What does not exist
+        for (int pair : { -1, 13 })
+            client.setPairHidden(kInput, pair, true);
+        client.setPairHidden(3, 0, true);
+        client.setPairHidden(-1, 0, true);
+        QVERIFY(!client.canHide(3, 0) && !client.canHide(kInput, 13) && !client.canHide(kInput, -1));
+        QCOMPARE(kept.count(), 2);
+
+        client.setPairHidden(kInput, 1, false);
+        client.setPairHidden(kInput, 1, false);
+        QCOMPARE(client.inputs()->hiddenPairs(), QList<int>{ 4 });
+        QCOMPARE(kept.count(), 3);
+
+        // One is always left.
+        for (int pair = 0; pair < 13; ++pair)
+            client.setPairHidden(kPlayback, pair, true);
+        QCOMPARE(client.playbacks()->hiddenPairs().size(), 12);
+        QVERIFY(!client.canHide(kPlayback, 12));
+
+        // The service knows nothing of it.
+        QTest::qWait(30);
+        for (const Change &was : before)
+            QCOMPARE(rig.engine->mixer().get(was.id), std::optional(was.value));
+
+        // Another window, later
+        MixerClient next(rig.path);
+        next.setHiddenStrips(client.hiddenStrips() + QStringList{ "", "input/none.1", "x" });
+        CONNECT(next);
+        QCOMPARE(next.inputs()->hiddenPairs(), QList<int>{ 4 });
+        QCOMPARE(next.playbacks()->hiddenPairs().size(), 12);
+    }
+
+    void hidingTheSelectedOutput()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        // Back to the one before
+        client.setSelectedPair(7);
+        client.setSelectedPair(4);
+        client.setPairHidden(kOutput, 4, true);
+        QCOMPARE(client.selectedPair(), 7);
+        QCOMPARE(client.outputs()->hiddenPairs(), QList<int>{ 4 });
+        // Or if that is hidden, to the nearest
+        client.setPairHidden(kOutput, 7, true);
+        QCOMPARE(client.selectedPair(), 8);
+        client.setPairHidden(kOutput, 8, true);
+        QCOMPARE(client.selectedPair(), 9);
+        client.setPairHidden(kOutput, 12, true);
+        client.setSelectedPair(11);
+        client.setPairHidden(kOutput, 9, true);
+        client.setPairHidden(kOutput, 11, true);
+        QCOMPARE(client.selectedPair(), 10);
+        for (int pair : { 4, 7, 8, 9, 11, 12 })
+            client.setPairHidden(kOutput, pair, false);
+
+        client.setSelectedPair(2);
+        client.setPairHidden(kOutput, 3, true);
+        QCOMPARE(client.outputs()->hiddenPairs(), QList<int>{ 3 });
+        // Shown for as long as it is selected
+        client.setSelectedPair(3);
+        QCOMPARE(client.outputs()->hiddenPairs(), QList<int>());
+        client.setSelectedPair(2);
+        QCOMPARE(client.outputs()->hiddenPairs(), QList<int>{ 3 });
+    }
+
+    void hiddenPairsAtAnotherSpeed()
+    {
+        Rig rig;
+        MixerClient client(rig.path);
+        CONNECT(client);
+        client.setPairHidden(kInput, 4, true); // ADAT2 1 and 2
+        client.setPairHidden(kInput, 3, true); // ADAT1 7 and 8, which are gone at 96 kHz
+        rig.card.setSpeed(Speed::Double);
+        QTRY_COMPARE(client.sampleSpeed(), "double");
+        QCOMPARE(client.inputs()->hiddenPairs(), QList<int>{ 2 });
+        QCOMPARE(client.inputs()->originalName(4), "ADAT2 1");
+        rig.card.setSpeed(Speed::Single);
+        QTRY_COMPARE(client.sampleSpeed(), "single");
+        QCOMPARE(client.inputs()->hiddenPairs(), QList<int>({ 3, 4 }));
+
+        // All that there are at the other speed: one is shown all the same.
+        for (int pair : { 0, 1, 4, 5, 8, 9, 12 })
+            client.setPairHidden(kInput, pair, true);
+        rig.card.setSpeed(Speed::Double);
+        QTRY_COMPARE(client.sampleSpeed(), "double");
+        QCOMPARE(client.inputs()->hiddenPairs().size(), 6);
+        QVERIFY(!client.inputs()->hiddenPairs().contains(0));
+    }
+
     void perStripAtAnotherSpeed()
     {
         Rig rig;

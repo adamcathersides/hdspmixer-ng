@@ -123,8 +123,11 @@ T.Control {
         scroll.reveal(matrix.columnX(column), matrix.cellSize.width, matrix.rowY(row), matrix.cellSize.height);
     }
     function moveFocus(down: int, right: int) {
-        focusRow = Math.max(0, Math.min(matrix.rows - 1, focusRow + down));
-        focusColumn = Math.max(0, Math.min(matrix.columns - 1, focusColumn + right));
+        const row = matrix.nearRow(focusRow + down, down), column = matrix.nearColumn(focusColumn + right, right);
+        if (row >= 0)
+            focusRow = row;
+        if (column >= 0)
+            focusColumn = column;
         reveal(focusRow, focusColumn);
     }
     // Something else is in view, or in another place: what was begun there ends.
@@ -314,6 +317,10 @@ T.Control {
             root.focusRow = first + Math.max(0, Math.min(root.focusRow - (playback ? before : 0), count - 1));
             root.focusInputs = inputRows;
             root.focusColumn = Math.max(0, Math.min(root.focusColumn, columns - 1));
+            // Not on one that is hidden
+            const shownNear = (near, at) => Math.max(0, near(at, 1) >= 0 ? near(at, 1) : near(at, -1));
+            root.focusRow = shownNear((at, step) => matrix.nearRow(at, step), root.focusRow);
+            root.focusColumn = shownNear((at, step) => matrix.nearColumn(at, step), root.focusColumn);
         }
         // The same drag would move other cells now.
         onLinksChanged: {
@@ -346,7 +353,7 @@ T.Control {
             property int row
             property int column
             // The size is there to be noticed when it changes.
-            x: matrix.cellSize.width > 0 ? matrix.columnX(column) : 0
+            x: matrix.cellSize.width > 0 && matrix.shownColumns > 0 ? matrix.columnX(column) : 0
             y: matrix.rows > 0 ? matrix.rowY(row) : 0
             width: matrix.cellSize.width
             height: matrix.cellSize.height

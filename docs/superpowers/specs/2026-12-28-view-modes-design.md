@@ -47,7 +47,9 @@ remembered.
 laid out in pairs, and only in its row. **(call)** The matrix hides them as well. The title
 of the row says how many are hidden; a click on that shows them, dimmed, until the next
 click, and their menu has *Show*. If a hidden channel is soloed, the count has the solo's
-colour. **(call)** The selected output cannot be hidden. **(call)** Each row keeps at least
+colour. **(call)** If the selected output
+is hidden, the mix from before is selected: a right-click selects an output, so its menu is
+always that of the selected one. **(call)** Each row keeps at least
 one pair. Hidden channels are kept in the window's file by the channel's own id, so that
 they are right at every sample rate. The service knows nothing of it: MIDI, OSC, groups and
 snapshots act on them as before.

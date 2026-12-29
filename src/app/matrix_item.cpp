@@ -269,6 +269,15 @@ void MatrixItem::setMixer(MixerClient *mixer)
                     });
         for (StripModel *strips : { mixer->inputs(), mixer->playbacks(), mixer->outputs() })
             connect(strips, &QAbstractItemModel::modelReset, this, &MatrixItem::readLayout);
+        for (StripModel *strips : { mixer->inputs(), mixer->playbacks(), mixer->outputs() })
+            connect(strips, &StripModel::hiddenPairsChanged, this, [this] {
+                if (!readHidden())
+                    return;
+                resizeToCells();
+                setHover(-1, -1);
+                redrawAll();
+                emit layoutChanged();
+            });
     }
     readLayout();
     emit mixerChanged();
@@ -342,37 +351,88 @@ int indexAt(double at, int count, double size, double pairGap)
 
 double MatrixItem::columnX(int column) const
 {
-    return startOf(column, cellSize_.width(), kPairGap);
+    return startOf(columnPlaces_.placeOf(column), cellSize_.width(), kPairGap);
 }
 
 int MatrixItem::columnAt(double x) const
 {
-    return indexAt(x, columns_, cellSize_.width(), kPairGap);
+    const int place = indexAt(x, columnPlaces_.shown(), cellSize_.width(), kPairGap);
+    return place < 0 ? -1 : columnPlaces_.numbers[size_t(place)];
 }
 
 double MatrixItem::rowY(int row) const
 {
     if (row < inputs_)
-        return startOf(row, cellSize_.height(), kRowPairGap);
+        return startOf(inputPlaces_.placeOf(row), cellSize_.height(), kRowPairGap);
     const double divider =
-        inputs_ > 0 ? startOf(inputs_ - 1, cellSize_.height(), kRowPairGap) + cellSize_.height() + 1 + kSectionGap : 0;
-    return divider + startOf(row - inputs_, cellSize_.height(), kRowPairGap);
+        inputs_ > 0 ? startOf(inputPlaces_.shown() - 1, cellSize_.height(), kRowPairGap) + cellSize_.height() + 1 + kSectionGap : 0;
+    return divider + startOf(playbackPlaces_.placeOf(row - inputs_), cellSize_.height(), kRowPairGap);
 }
 
 int MatrixItem::rowAt(double y) const
 {
-    const int input = indexAt(y, inputs_, cellSize_.height(), kRowPairGap);
+    const int input = indexAt(y, inputPlaces_.shown(), cellSize_.height(), kRowPairGap);
     if (input >= 0)
-        return input;
-    const int playback = indexAt(y - rowY(inputs_), playbacks_, cellSize_.height(), kRowPairGap);
-    return playback >= 0 ? inputs_ + playback : -1;
+        return inputPlaces_.numbers[size_t(input)];
+    const int playback = indexAt(y - rowY(inputs_), playbackPlaces_.shown(), cellSize_.height(), kRowPairGap);
+    return playback >= 0 ? inputs_ + playbackPlaces_.numbers[size_t(playback)] : -1;
 }
 
 void MatrixItem::resizeToCells()
 {
     const bool none = rows() == 0 || columns_ == 0;
     setSize(none ? QSizeF()
-                 : QSizeF(columnX(columns_ - 1) + cellSize_.width(), rowY(rows() - 1) + cellSize_.height()));
+                 : QSizeF(columnX(nearColumn(columns_ - 1, -1)) + cellSize_.width(),
+                          rowY(nearRow(rows() - 1, -1)) + cellSize_.height()));
+}
+
+void MatrixItem::Places::set(int count, const QList<int> &hiddenPairs)
+{
+    numbers.clear();
+    places.clear();
+    visible.clear();
+    for (int i = 0; i < count; ++i) {
+        places.push_back(shown());
+        visible.push_back(!hiddenPairs.contains(i / 2));
+        if (visible.back())
+            numbers.push_back(i);
+    }
+}
+
+int MatrixItem::Places::placeOf(int number) const
+{
+    const int count = int(places.size());
+    return number < 0 ? number : number < count ? places[size_t(number)] : shown() + number - count;
+}
+
+bool MatrixItem::readHidden()
+{
+    const Places before[] = { inputPlaces_, playbackPlaces_, columnPlaces_ };
+    const auto hidden = [&](StripModel *strips) { return strips ? strips->hiddenPairs() : QList<int>(); };
+    inputPlaces_.set(inputs_, hidden(mixer_ ? mixer_->inputs() : nullptr));
+    playbackPlaces_.set(playbacks_, hidden(mixer_ ? mixer_->playbacks() : nullptr));
+    columnPlaces_.set(columns_, hidden(mixer_ ? mixer_->outputs() : nullptr));
+    return before[0].visible != inputPlaces_.visible || before[1].visible != playbackPlaces_.visible
+        || before[2].visible != columnPlaces_.visible;
+}
+
+bool MatrixItem::showsRow(int row) const
+{
+    return row < inputs_ ? inputPlaces_.shows(row) : playbackPlaces_.shows(row - inputs_);
+}
+
+int MatrixItem::nearRow(int row, int direction) const
+{
+    while (row >= 0 && row < rows() && !showsRow(row))
+        row += direction < 0 ? -1 : 1;
+    return row < rows() ? std::max(row, -1) : -1;
+}
+
+int MatrixItem::nearColumn(int column, int direction) const
+{
+    while (column >= 0 && column < columns_ && !columnPlaces_.shows(column))
+        column += direction < 0 ? -1 : 1;
+    return column < columns_ ? std::max(column, -1) : -1;
 }
 
 void MatrixItem::readLayout()
@@ -383,6 +443,7 @@ void MatrixItem::readLayout()
     playbacks_ = int(layout.playbacks.size());
     columns_ = 2 * int(layout.pairs.size());
     cells_.assign(size_t(rows() * columns_), Cell{ NAN, true, {} });
+    readHidden();
     resizeToCells();
     setHover(-1, -1);
     redrawAll();
@@ -508,6 +569,11 @@ QSGNode *MatrixItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
 
     const auto write = [&](int i) {
         const Look &look = cells_[size_t(i)].look;
+        if (!showsRow(i / columns_) || !columnPlaces_.shows(i % columns_)) {
+            node->fills->set(i, {}, 0);
+            node->texts->set(i, {}, {}, false);
+            return;
+        }
         const QRectF at(QPointF(columnX(i % columns_), rowY(i / columns_)), cellSize_);
         node->fills->set(i, at, look.fill);
         node->texts->set(i, at, look.text, look.silenced);

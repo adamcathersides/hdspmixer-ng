@@ -37,6 +37,8 @@ class MatrixItem : public QQuickItem {
     Q_PROPERTY(int rows READ rows NOTIFY layoutChanged)
     Q_PROPERTY(int inputRows READ inputRows NOTIFY layoutChanged)
     Q_PROPERTY(int columns READ columns NOTIFY layoutChanged)
+    // Hidden rows and columns keep their numbers, but take no room.
+    Q_PROPERTY(int shownColumns READ shownColumns NOTIFY layoutChanged)
     Q_PROPERTY(int pairGap READ pairGap CONSTANT) // between two pairs of columns
     // The cell under the pointer, or -1.
     Q_PROPERTY(int hoverRow READ hoverRow NOTIFY hoverChanged)
@@ -62,10 +64,15 @@ public:
     int rows() const { return inputs_ + playbacks_; }
     int inputRows() const { return inputs_; }
     int columns() const { return columns_; }
+    int shownColumns() const { return columnPlaces_.shown(); }
     int pairGap() const { return kPairGap; }
     int hoverRow() const { return hoverRow_; }
     int hoverColumn() const { return hoverColumn_; }
 
+    // The row or column itself, or if it is hidden the next one in that direction, 1 or -1.
+    // -1 if there is none.
+    Q_INVOKABLE int nearRow(int row, int direction) const;
+    Q_INVOKABLE int nearColumn(int column, int direction) const;
     // -1 in the gaps between pairs and outside. The line after a cell is its own.
     Q_INVOKABLE int rowAt(double y) const;
     Q_INVOKABLE int columnAt(double x) const;
@@ -115,7 +122,21 @@ private:
         Look look;
     };
 
+    // Which of the numbers from 0 are shown, and where among those
+    struct Places {
+        std::vector<int> numbers; // of those shown
+        std::vector<int> places;  // of each number; of a hidden one that of the next
+        std::vector<bool> visible;
+
+        void set(int count, const QList<int> &hiddenPairs);
+        int shown() const { return int(numbers.size()); }
+        int placeOf(int number) const;
+        bool shows(int number) const { return number >= 0 && number < int(visible.size()) && visible[size_t(number)]; }
+    };
+
     void onData(const QList<int> &roles);
+    bool readHidden(); // whether that is new
+    bool showsRow(int row) const;
     void readLayout();
     void refresh(); // at the next frame, and only if it is in view
     void resizeToCells();
@@ -131,6 +152,7 @@ private:
     QPointer<MatrixColors> colors_;
     double zoom_ = 1.0;
     int inputs_ = 0, playbacks_ = 0, columns_ = 0;
+    Places inputPlaces_, playbackPlaces_, columnPlaces_;
     int hoverRow_ = -1, hoverColumn_ = -1;
 
     std::vector<Cell> cells_; // by row

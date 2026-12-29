@@ -15,12 +15,15 @@ Rectangle {
     readonly property int padding: 8
     readonly property int linkSpace: 12 // for the sign between two rows
 
+    readonly property StripModel strips: index < inputRows ? Mixer.inputs : Mixer.playbacks
+    readonly property int stripIndex: index < inputRows ? index : index - inputRows
+
     color: Theme.plate ? (hot ? Theme.plate.hot : Theme.plate.ground) : hot ? Theme.raised : Theme.ground
 
     StripData {
         id: source
-        model: root.index < root.inputRows ? Mixer.inputs : Mixer.playbacks
-        channel: root.index < root.inputRows ? root.index : root.index - root.inputRows
+        model: root.strips
+        channel: root.stripIndex
     }
     Label {
         id: name

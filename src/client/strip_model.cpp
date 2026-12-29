@@ -4,6 +4,7 @@
 #include "core/gain.h"
 #include "ipc/messages.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace hdsp {
@@ -141,6 +142,23 @@ void StripModel::setName(int ch, const QString &name)
     report(ch, ch, bit(NameRole));
 }
 
+void StripModel::setHiddenPairs(const QList<int> &pairs)
+{
+    if (std::exchange(hiddenPairs_, pairs) != pairs)
+        emit hiddenPairsChanged();
+    updateHiddenSoloed();
+}
+
+void StripModel::updateHiddenSoloed()
+{
+    const bool soloed = std::any_of(hiddenPairs_.begin(), hiddenPairs_.end(), [&](int pair) {
+        const auto on = [&](int ch) { return ch < count() && strips_[size_t(ch)].soloed; };
+        return on(2 * pair) || on(2 * pair + 1);
+    });
+    if (std::exchange(hiddenSoloed_, soloed) != soloed)
+        emit hiddenSoloedChanged();
+}
+
 void StripModel::setGroups(const Groups &groups)
 {
     std::vector<Roles> changed(strips_.size());
@@ -162,6 +180,7 @@ void StripModel::refresh(const Mixer &mixer, int pair, Report how)
     for (size_t i = 0; i < strips_.size(); ++i)
         changed[i] = update(strips_[i], int(i), mixer, pair);
     report(changed, how);
+    updateHiddenSoloed();
 }
 
 // To be called once all strips are up to date, for whoever is told looks at them.

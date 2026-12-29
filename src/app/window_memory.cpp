@@ -32,6 +32,7 @@ WindowMemory::WindowMemory(const QString &file)
     panel_ = settings_.value("panel", true).toBool();
     mix_ = std::max(settings_.value("mix", 1).toInt() - 1, 0);
     stripOutputs_ = settings_.value("stripOutputs").toString().split(u' ', Qt::SkipEmptyParts);
+    hiddenStrips_ = settings_.value("hiddenStrips").toString().split(u' ', Qt::SkipEmptyParts);
 
     saved_ = values();
 
@@ -61,6 +62,7 @@ QVariantMap WindowMemory::values() const
         { "panel", panel_ },
         { "mix", mix_ + 1 },
         { "stripOutputs", stripOutputs_.join(u' ') },
+        { "hiddenStrips", hiddenStrips_.join(u' ') },
     };
 }
 

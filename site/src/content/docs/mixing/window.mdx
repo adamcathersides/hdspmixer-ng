@@ -28,7 +28,7 @@ The bar at the bottom shows the card, its sample rate and its clock.
 6. **M** and **S**: [mute and solo](/hdspmixer-ng/mixing/mute-solo-link/).
 7. Link: makes one stereo strip of two channels.
 
-Right-click a strip for **Reset to 0 dB**, **Rename**, the [groups](/hdspmixer-ng/sessions/groups/)
+Right-click a strip for **Reset to 0 dB**, **Rename**, [**Hide**](#hide-channels), the [groups](/hdspmixer-ng/sessions/groups/)
 and [Learn MIDI](/hdspmixer-ng/remote-control/midi/).
 
 ## Moving a fader
@@ -49,6 +49,23 @@ to reset it.
   <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>. Do the same to show it again.
 - Click **Control room** to fold the panel, or press <kbd>C</kbd>. In a narrow window it
   starts folded.
+
+## Hide channels
+
+Right-click a strip and click **Hide**. The strip and its neighbour, which form a pair, disappear from
+that row and from the matrix. The other strips get the room.
+
+![The left end of the inputs, with +4 below the title of the row](../../../assets/pictures/hidden-channels.png)
+
+The number below the title of the row says how many channels are hidden. Click it to show them, dimmed. To
+bring one back, right-click it and click **Show**. Click the number again to hide the rest.
+
+- **Hidden channels still play.** Mutes, groups, snapshots, MIDI and OSC act on them as before.
+- If a hidden channel is soloed, the number has the colour of the solo buttons.
+- If the output is hidden whose mix is shown, the mix from before is shown again.
+- One pair of each row always stays.
+
+The window remembers what is hidden.
 
 ## Size and fullscreen
 
