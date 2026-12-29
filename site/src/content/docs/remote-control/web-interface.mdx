@@ -13,7 +13,8 @@ you enable it.
 ## Connect
 
 :::caution
-The connection is not encrypted, and an allowed browser can change any level. Use a network that you trust.
+The connection is not encrypted. An allowed browser can do what the window can: change any level, the settings of the
+card and of remote control, and allow other browsers. Use a network that you trust, and allow only your own devices.
 :::
 
 <Steps>
@@ -35,8 +36,7 @@ computer.
 
 ## Use
 
-The page has the views of the window: **Mixer**, **Matrix** and **Meters**. It also has the colours of the window's
-theme, and changes with it.
+The page has the views, the control room and the settings of the window.
 
 - **Mix to:** select the output whose mix the faders show, or tap the name of an output.
 - **Rows:** tap **Inputs**, **Playback** or **Outputs** at the left edge to hide that row, and again to show it. A
@@ -44,23 +44,36 @@ theme, and changes with it.
 - **Control room:** tap the title to fold the panel. On a phone held upright it is at the bottom.
 - **Faders and pan:** drag them. They move from their present position and do not jump to the finger. Swipe sideways for
   more channels.
-- **Level:** tap the number below a fader for a larger fader and steps of 1 dB.
-- **Matrix:** tap a cell to change its level.
-- **Meters:** the number is the highest peak. Tap a meter to reset peaks and overs on this page. **Segments**, in the
-  control room panel, divides the bars into segments.
+- **Level:** tap the number below a fader to type a level, or for a larger fader and steps of 1 dB.
+- **Strip menu:** press and hold the name of a strip, or right-click the strip. The menu has **Rename**, **Hide**,
+  **Stereo link**, the groups, **Use as** for outputs, the talkback mic, and **Learn MIDI**.
+- **Matrix:** tap a cell to change its level. With a mouse, click a cell for 0 dB or off, and drag it up or down.
+- **Meters:** the number is the highest peak. Tap a meter to reset peaks and overs on this page.
 - **Talk:** hold it. Talkback ends when you let go, leave the page, or the connection is lost.
 - **Snapshots:** tap a name to recall it, or an empty one to store. **⋯** has **Store**, **Rename** and **Clear**.
+- **MIDI Learn:** also for groups, snapshots and the buttons of the control room. Press and hold them, or right-click.
 
-The window, other browsers, MIDI and OSC follow every change of the mix. Hidden rows, the view and **Segments** are kept for
-each browser.
+The window, other browsers, MIDI and OSC follow every change of the mix.
 
-With a keyboard, <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>, <kbd>C</kbd>, <kbd>X</kbd> and <kbd>V</kbd> work as in the
-window.
+## Settings, card and help
+
+**Card**, **Settings** and **?** are at the top right. On a small screen they are in the menu **☰**.
+
+![The page with the Settings at the right: themes, size and faders](../../../assets/pictures/web-settings.png)
+
+- **For this browser only:** theme, size, faders, view buttons and meters, and also hidden channels, hidden rows and
+  per-strip outputs. The theme is that of the window until you select another.
+- **For the mixer:** MIDI assignments, OSC, the web interface and the card. These are the same settings as in the window.
+
+If you change the network or port of the web interface here, or switch it off, the page loses its connection. It asks
+first.
+
+With a keyboard, the [keys of the window](/hdspmixer-ng/reference/shortcuts/) work here, too. Browsers keep some of
+them for themselves, such as <kbd>Ctrl</kbd>+<kbd>1</kbd>.
 
 ## Only in the window
 
-Channel names, outputs for Main, Speaker B and phones, linked channels, groups, hidden channels, MIDI assignments, and the
-settings of the card and of remote control.
+The mini window, the tray icon, **Start at login**, and starting a service that does not run.
 
 ## If the connection is lost
 
