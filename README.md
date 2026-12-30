@@ -1,99 +1,164 @@
-# hdspmixer-ng
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/src/assets/logo-dark.svg">
+    <img src="site/src/assets/logo-light.svg" height="72" alt="hdspmixer-ng">
+  </picture>
+</p>
 
-A mixer for RME HDSP and HDSPe sound cards on Linux. It has mixer, matrix and meter views, a control
-room, snapshots, groups, undo and themes.
+<p align="center">
+  A modern mixer for RME HDSP and HDSPe sound cards on Linux
+</p>
 
-**[Documentation](https://adamcathersides.github.io/hdspmixer-ng/)** ·
-**[Install](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/)** ·
-**[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/)** ·
-[All releases](https://github.com/adamcathersides/hdspmixer-ng/releases)
+<p align="center">
+  <a href="https://github.com/adamcathersides/hdspmixer-ng/releases/latest"><img src="https://img.shields.io/github/v/release/adamcathersides/hdspmixer-ng?label=release" alt="Latest release"></a>
+  <a href="https://github.com/adamcathersides/hdspmixer-ng/actions/workflows/packages.yml"><img src="https://github.com/adamcathersides/hdspmixer-ng/actions/workflows/packages.yml/badge.svg?branch=main" alt="Build status"></a>
+  <a href="COPYING"><img src="https://img.shields.io/badge/licence-GPL--2.0--or--later-blue" alt="Licence: GPL-2.0-or-later"></a>
+</p>
 
-## Control it from anywhere in the studio
+<p align="center">
+  <a href="https://adamcathersides.github.io/hdspmixer-ng/"><b>Documentation</b></a> ·
+  <a href="https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/"><b>Install</b></a> ·
+  <a href="https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/"><b>Supported cards</b></a> ·
+  <a href="https://github.com/adamcathersides/hdspmixer-ng/releases"><b>Releases</b></a>
+</p>
 
-| With | How |
+<p align="center">
+  <img src="site/src/assets/pictures/theme-dark-full.png" width="660" alt="The mixer: rows of inputs, playbacks and outputs, with the control room at the right">
+</p>
+<p align="center">
+  <a href="https://adamcathersides.github.io/hdspmixer-ng/mixing/matrix/"><img src="site/src/assets/pictures/matrix.png" height="150" alt="The routing matrix, with the level of each connection"></a>
+  <a href="https://adamcathersides.github.io/hdspmixer-ng/mixing/meters/"><img src="site/src/assets/pictures/meters-view.png" height="150" alt="The meters of all inputs, playbacks and outputs"></a>
+  <a href="https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/"><img src="site/src/assets/pictures/web-interface.png" height="150" alt="The web interface on a tablet"></a>
+</p>
+<p align="center">
+  <sub>Mixer, and below it the routing matrix, the meters and the web interface</sub>
+</p>
+
+hdspmixer-ng controls the hardware mixer of the card: which inputs and playback channels go to which outputs, and how
+loud. It replaces `hdspmixer` and, for HDSP cards, `hdspconf` from alsa-tools.
+
+> [!IMPORTANT]
+> Two cards have been tried so far, see [Supported cards](#supported-cards). Keep your monitors low when you first use
+> the mixer.
+
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Remote control](#remote-control)
+- [Supported cards](#supported-cards)
+- [Replacing the alsa-tools programs](#replacing-the-alsa-tools-programs)
+- [Building from source](#building-from-source)
+- [Testing and reporting issues](#testing-and-reporting-issues)
+- [Licence](#licence)
+
+## Features
+
+- **Mixing:** a separate mix for every output, with stereo links, mute, solo and groups, in a
+  [mixer](https://adamcathersides.github.io/hdspmixer-ng/mixing/output-mixes/),
+  [matrix](https://adamcathersides.github.io/hdspmixer-ng/mixing/matrix/) or
+  [meters](https://adamcathersides.github.io/hdspmixer-ng/mixing/meters/) view.
+- **Control room:** [dim, mono](https://adamcathersides.github.io/hdspmixer-ng/control-room/dim-mono/), a
+  [second pair of speakers](https://adamcathersides.github.io/hdspmixer-ng/control-room/monitors/) and
+  [talkback](https://adamcathersides.github.io/hdspmixer-ng/control-room/talkback/).
+- **Sessions:** eight [snapshots](https://adamcathersides.github.io/hdspmixer-ng/sessions/snapshots/), and
+  [undo and redo](https://adamcathersides.github.io/hdspmixer-ng/sessions/undo/).
+- **Card settings:** [clock source, sync, SPDIF and analog levels](https://adamcathersides.github.io/hdspmixer-ng/reference/card/)
+  of HDSP cards.
+- **Remote control:** [MIDI, OSC, a web browser](#remote-control), or the window on another computer.
+- **Appearance:** six [themes](https://adamcathersides.github.io/hdspmixer-ng/themes/), a mini window and a tray icon.
+
+A small [service](https://adamcathersides.github.io/hdspmixer-ng/reference/service/) keeps the mix while the window is
+closed.
+
+## Install
+
+Packages are for x86-64. Download the one for your system, and run the command in the folder with the download.
+
+| System | Download | Command |
+|---|---|---|
+| Debian 13, Ubuntu 26.04 | [.deb](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb) | `sudo apt install ./hdspmixer-ng_amd64.deb` |
+| Fedora 45 | [.rpm](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm) | `sudo dnf install ./hdspmixer-ng.x86_64.rpm` |
+| Arch | [.pkg.tar.zst](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst) | `sudo pacman -U ./hdspmixer-ng-x86_64.pkg.tar.zst` |
+| Ubuntu 24.04, Linux Mint 22, Debian 12 | [AppImage](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.AppImage) | `chmod +x hdspmixer-ng-x86_64.AppImage`, then open it |
+
+Close the old `hdspmixer` before you start, because the two overwrite each other's levels. The
+[install guide](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/) has more, and
+[First setup](https://adamcathersides.github.io/hdspmixer-ng/getting-started/first-setup/) comes next.
+
+> [!TIP]
+> `hdspmixer-ng --sim` opens the mixer with a simulated card, to look around without RME hardware.
+
+## Remote control
+
+| With | What it does |
 |---|---|
-| A **MIDI controller** | Assign MIDI CC to multiple parameters to control them in realtime. [MIDI](https://adamcathersides.github.io/hdspmixer-ng/remote-control/midi/) |
-| **OSC** (Open Sound Control) | Any app that sends/receives OSC, such as TouchOSC or Open Stage Control. There is an Open Stage Control example in this repo: [open-stage-control.json](data/open-stage-control.json). [OSC](https://adamcathersides.github.io/hdspmixer-ng/remote-control/osc/) |
-| **Web interface** | The mixer in any browser, with nothing to install: everything the window does, with its views, menus, MIDI Learn, themes and settings. [Web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/) |
-| **Socket over SSH** | The complete mixer window on another Linux computer, such as a laptop, encrypted. [Socket over SSH](https://adamcathersides.github.io/hdspmixer-ng/remote-control/socket-over-ssh/) |
+| [MIDI](https://adamcathersides.github.io/hdspmixer-ng/remote-control/midi/) | Assigns the knobs, faders and buttons of a controller to controls of the mixer |
+| [OSC](https://adamcathersides.github.io/hdspmixer-ng/remote-control/osc/) | Works with apps such as TouchOSC and [Open Stage Control](https://adamcathersides.github.io/hdspmixer-ng/remote-control/open-stage-control/), and sends them the meters |
+| [Web interface](https://adamcathersides.github.io/hdspmixer-ng/remote-control/web-interface/) | Shows the mixer in the browser of a phone, a tablet or a computer, with nothing to install |
+| [Socket over SSH](https://adamcathersides.github.io/hdspmixer-ng/remote-control/socket-over-ssh/) | Opens the complete window on another Linux computer, over an encrypted connection |
 
-They can all be used at the same time. OSC and the web interface are off until you
-enable them, and ask before they let a device in.
+All of them can be used at the same time.
 
-<img src="site/src/assets/pictures/open-stage-control.png" width="760" alt="The example page in Open Stage Control: inputs with faders and meters">
+> [!WARNING]
+> OSC and the web interface are not encrypted. They are off until you enable them, and ask before they let a device in.
+> Use them only on a network that you trust.
 
-## One program for the mix and the card
-
-From version 0.5.0, the card is set up here as well: clock source, sync, SPDIF and analog levels.
-
-| Program from alsa-tools | With hdspmixer-ng |
-|---|---|
-| `hdspmixer` | Not needed. Do not run both |
-| `hdspconf` | Not needed for HDSP cards. Its settings are on the [**Card** page](https://adamcathersides.github.io/hdspmixer-ng/reference/card/) |
-| `hdsploader` | Still needed for a Digiface, Multiface or RPM |
-
-The **Card** page does not support HDSPe cards yet. `hdspconf` does not either.
-
-## Download the latest version
-
-[![Latest release](https://img.shields.io/github/v/release/adamcathersides/hdspmixer-ng?label=latest)](https://github.com/adamcathersides/hdspmixer-ng/releases/latest)
-
-| System | Package (x86-64) |
-|---|---|
-| Debian 13, Ubuntu 26.04 | [hdspmixer-ng_amd64.deb](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng_amd64.deb) |
-| Fedora 45 | [hdspmixer-ng.x86_64.rpm](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng.x86_64.rpm) |
-| Arch | [hdspmixer-ng-x86_64.pkg.tar.zst](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.pkg.tar.zst) |
-| Ubuntu 24.04, Linux Mint 22, Debian 12 | [hdspmixer-ng-x86_64.AppImage](https://github.com/adamcathersides/hdspmixer-ng/releases/latest/download/hdspmixer-ng-x86_64.AppImage), with its own Qt |
-
-Then follow the [install instructions](https://adamcathersides.github.io/hdspmixer-ng/getting-started/install/).
-
-![The mixer: inputs, playbacks and outputs, with the control room at the right](site/src/assets/pictures/theme-dark-full.png)
-
-<img src="site/src/assets/pictures/matrix.png" width="760" alt="The routing matrix">
-
-<img src="site/src/assets/pictures/midi-settings.png" width="320" alt="The MIDI settings, with some assignments">
-
-<img src="site/src/assets/pictures/theme-light.png" width="640" alt="The mixer in the light theme">
-
-## Tested cards
+## Supported cards
 
 | Card | Tested on a real card |
 |---|---|
 | HDSP 9652 | ✅ Yes, at 48 kHz |
 | HDSP 9632 | ✅ Yes, [reported by a user](https://github.com/adamcathersides/hdspmixer-ng/issues/10) |
-| HDSP Digiface | ❌ Not yet |
-| HDSP Multiface | ❌ Not yet |
-| HDSP RPM | ❌ Not yet |
-| HDSPe MADI, MADIface | ❌ Not yet |
-| HDSPe AES, AES32 | ❌ Not yet |
-| HDSPe RayDAT | ❌ Not yet |
-| HDSPe AIO | ❌ Not yet |
-| HDSPe AIO Pro | ❌ Not yet. Supported with the [extra driver `snd-hdspe`](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/) |
+| HDSP Digiface, Multiface, RPM | Not yet |
+| HDSPe MADI, MADIface | Not yet |
+| HDSPe AES, AES32 | Not yet |
+| HDSPe RayDAT | Not yet |
+| HDSPe AIO | Not yet |
+| HDSPe AIO Pro | Not yet. Needs the extra driver [`snd-hdspe`](https://github.com/Schroedingers-Cat/snd-hdspe) |
 
-The mixer is made for all of these, but the cards marked "Not yet" have only been tested in simulation.
+The cards marked "Not yet" have been tested in simulation only. HDSPe cards work with the driver that is part of Linux,
+`snd-hdspm`, or with `snd-hdspe`, which has not been tried on a real card either.
+[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/) and
+[HDSPe drivers](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/) have the details.
 
-**HDSPe drivers:** the mixer supports both the driver that is part of Linux, `snd-hdspm`, and the extra driver
-[`snd-hdspe`](https://github.com/Schroedingers-Cat/snd-hdspe), which the AIO Pro needs. It detects which one is in use.
-Support for `snd-hdspe` has not been tried on a real card yet either. The documentation has more about [both drivers](https://adamcathersides.github.io/hdspmixer-ng/reference/hdspe-drivers/).
+## Replacing the alsa-tools programs
 
-[Supported cards](https://adamcathersides.github.io/hdspmixer-ng/getting-started/supported-cards/) has the details.
+| Program | With hdspmixer-ng |
+|---|---|
+| `hdspmixer` | Not needed. Do not run both |
+| `hdspconf` | Not needed. Its settings are on the [**Card** page](https://adamcathersides.github.io/hdspmixer-ng/reference/card/), which like `hdspconf` supports HDSP cards only |
+| `hdsploader` | Still needed for a Digiface, Multiface or RPM |
 
-It has been tried on two cards so far. Keep your monitors low when you first try it. The project is not affiliated with RME.
+## Building from source
 
-## Testers wanted
+This needs Qt 6.6 or newer, a C++20 compiler, CMake, Ninja and the ALSA development files.
 
-Do you have a card marked "Not yet"? Then your help is especially useful, but reports from all cards are welcome:
+```sh
+git clone https://github.com/adamcathersides/hdspmixer-ng.git
+cd hdspmixer-ng
+cmake -B build -G Ninja
+cmake --build build
+build/hdspmixer-ng --sim
+```
 
-- **Test your card:** from version 0.4.0, a built-in test checks the playback channels, outputs and levels, and writes a
-  report to send. It takes a few minutes at most. See [Test your card](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/).
-- **Use it for real:** recording, mixing, headphone mixes, long sessions, MIDI controllers, OSC, or whatever
-  you normally do. [Tell us how it went](https://github.com/adamcathersides/hdspmixer-ng/issues/new), with your card and
-  sample rate. It helps to hear what works, too.
+[Build from source](https://adamcathersides.github.io/hdspmixer-ng/reference/build/) lists the packages to install, and
+explains the tests and how to build a package.
+
+## Testing and reporting issues
+
+Reports from all cards are welcome, and most of all from those marked "Not yet".
+
+- **Test your card:** the [built-in test](https://adamcathersides.github.io/hdspmixer-ng/getting-started/test-your-card/)
+  checks the playback channels, outputs and levels in a few minutes, and writes a report to
+  [send](https://github.com/adamcathersides/hdspmixer-ng/issues/new?template=card-test.yml).
+- **Report how it works:** [open an issue](https://github.com/adamcathersides/hdspmixer-ng/issues/new) with your card and
+  sample rate. What works is worth reporting, too.
 
 ## Licence
 
-GPL-2.0-or-later, see [COPYING](COPYING).
+hdspmixer-ng is free software under the GPL-2.0-or-later, see [COPYING](COPYING). It is not affiliated with RME.
 
-The font is Barlow Semi Condensed by the Barlow Project Authors, under the SIL Open
-Font License 1.1, see [OFL.txt](src/app/fonts/OFL.txt). The Classic theme uses Liberation
-Sans by Red Hat, under the same license, see [OFL-Liberation.txt](src/app/fonts/OFL-Liberation.txt).
+The fonts are Barlow Semi Condensed by the Barlow Project Authors, and Liberation Sans by Red Hat in the Classic theme.
+Both are under the SIL Open Font License 1.1, see [OFL.txt](src/app/fonts/OFL.txt) and
+[OFL-Liberation.txt](src/app/fonts/OFL-Liberation.txt).
